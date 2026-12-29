@@ -220,12 +220,12 @@ public record Ground(Form form, BlockState[] top, BlockState under, @Nullable Re
 	private static final List<String> MADE = List.of("lab-", "tutorial-grid");
 
 	/** The keys of {@link #BY_NAME}. */
-	static Set<String> names() {
+	public static Set<String> names() {
 		return BY_NAME.keySet();
 	}
 
 	/** The natural kind a tile's name asks for, or null. */
-	static @Nullable Ground named(String tile) {
+	public static @Nullable Ground named(String tile) {
 		String best = null;
 
 		for (String key : BY_NAME.keySet()) {

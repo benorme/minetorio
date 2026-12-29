@@ -11,6 +11,7 @@ import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
 /** What is being researched and how far it is, on a strip as wide as the map and right below it. */
@@ -72,10 +73,16 @@ final class Strip {
 		g.fill(left, top + 2, left + wide, top + HIGH - 2, 0xFF24272B);
 		String part = name.isEmpty() ? "" : String.format(Locale.ROOT, "%.0f%%", done * 100);
 		int room = wide - 4 - (part.isEmpty() ? 0 : font.width(part) + 4);
-		String text = name.isEmpty() ? "No research" : name;
+		// In a small window the short word has to do.
+		String text = !name.isEmpty() ? name : font.width("No research") <= room ? "No research" : "Research";
 		String cut = font.width(text) <= room ? text : font.plainSubstrByWidth(text, room - font.width("…")).stripTrailing() + "…";
 		g.text(font, cut, left + 2, top + 3, name.isEmpty() ? 0xFF9A9FA4 : 0xFFE8E8E8, false);
 		g.text(font, part, left + wide - 2 - font.width(part), top + 3, 0xFFB8BCC0, false);
+
+		if (hot && !cut.equals(name) && !name.isEmpty()) {
+			g.setTooltipForNextFrame(Component.literal(name), g.mouseX(), g.mouseY());
+		}
+
 		g.fill(left, top + HIGH - 3, left + (int) Math.round(wide * done), top + HIGH - 2, BAR);
 	}
 }

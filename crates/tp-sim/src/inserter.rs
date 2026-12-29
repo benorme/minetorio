@@ -66,6 +66,7 @@ const RIGHT_FIRST: u8 = 64;
 const PATIENT: u8 = 128;
 
 const DROP_BIT: u8 = 1 << token::DROP;
+const EXIT_BIT: u8 = 1 << token::OTHER_EXIT;
 pub(crate) const NOTHING: u32 = u32::MAX;
 /// As `dst`: ground that swallows what is dropped on it. It always has room.
 pub(crate) const PIT: u32 = u32::MAX - 1;
@@ -540,10 +541,10 @@ impl World {
         }
         self.ground_ends([h.src[0], h.dst], [n.src[0], n.dst]);
         if n.src != h.src || n.src_at != h.src_at {
-            n.waits &= DROP_BIT;
+            n.waits &= DROP_BIT | EXIT_BIT;
         }
         if (n.dst, n.dst_at) != (h.dst, h.dst_at) {
-            n.waits &= !DROP_BIT;
+            n.waits &= !(DROP_BIT | EXIT_BIT);
         }
         self.inserters.hot[i] = n;
         self.ents.enqueue(h.id);
@@ -847,8 +848,19 @@ impl World {
         if h.flags & DST_LANE != 0 {
             let n = h.count.min(self.inserters.cold[i].belt_stack);
             let net = &mut self.belts[h.surface.idx()].net;
-            let (l, floor) = drop_place(net, h.dst, h.dst_at);
-            if net.drop_near(l.seg, l.pos, floor, Payload::new(item, quality, n)) {
+            let what = Payload::new(item, quality, n);
+            // On a splitter it goes on by turns, like what comes in on a belt.
+            let exits = net.exits(LineId(h.dst), what);
+            let other = exits.map_or(LineId::NONE, |e| if e[0].0 == h.dst { e[1] } else { e[0] });
+            let own = exits.is_none_or(|e| e.contains(&LineId(h.dst)));
+            let laid = exits.unwrap_or([LineId(h.dst), LineId::NONE]).into_iter().filter(|e| e.is_some()).find(|e| {
+                let (l, floor) = drop_place(net, e.0, h.dst_at);
+                net.drop_near(l.seg, l.pos, floor, what)
+            });
+            if let Some(on) = laid {
+                if exits.is_some() {
+                    net.took_exit(on);
+                }
                 self.inserters.hot[i].count -= n;
                 if h.count == n {
                     return self.inserter_swing(i, ToPickup, at);
@@ -858,12 +870,15 @@ impl World {
                 return self.inserter_look_in(i, 1);
             }
             self.inserter_working(i, false);
-            if h.waits & DROP_BIT == 0 {
-                let net = &mut self.belts[h.surface.idx()].net;
-                if net.wait(l.seg, tp_belt::WaitKind::Gap { pos: l.pos, floor }, token::new(h.id, token::DROP)) {
-                    self.inserters.hot[i].waits |= DROP_BIT;
-                } else {
-                    self.inserter_look_in(i, 1);
+            for (line, bit, tag) in [(if own { h.dst } else { NOTHING }, DROP_BIT, token::DROP), (other.0, EXIT_BIT, token::OTHER_EXIT)] {
+                if line != NOTHING && h.waits & bit == 0 {
+                    let net = &mut self.belts[h.surface.idx()].net;
+                    let (l, floor) = drop_place(net, line, h.dst_at);
+                    if net.wait(l.seg, tp_belt::WaitKind::Gap { pos: l.pos, floor }, token::new(h.id, tag)) {
+                        self.inserters.hot[i].waits |= bit;
+                    } else {
+                        self.inserter_look_in(i, 1);
+                    }
                 }
             }
             return;

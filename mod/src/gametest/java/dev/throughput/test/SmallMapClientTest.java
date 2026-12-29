@@ -44,9 +44,11 @@ import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptio
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
+import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -229,6 +231,9 @@ public final class SmallMapClientTest implements FabricClientGameTest {
 		command("effect give @a minecraft:speed 60");
 		this.context.waitTicks(5);
 		shot("yard-effect");
+		this.context.runOnClient(mc -> SystemToast.add(mc.gui.toastManager(), new SystemToast.SystemToastId(), Component.literal("A notice"), Component.literal("of the game's own")));
+		this.context.waitTicks(30);
+		shot("yard-notice");
 
 		this.context.runOnClient(mc -> {
 			SmallMap.KEY.setKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_F7));

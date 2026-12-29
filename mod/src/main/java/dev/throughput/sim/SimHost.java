@@ -949,7 +949,7 @@ public final class SimHost implements AutoCloseable {
 			return e.widened(Cliff.REACH);
 		}
 
-		return p.name().contains("rail") ? e.widened(Math.max(p.w(), p.h()) + 4) : e.snapped(p);
+		return p.entityClass() == Layout.CLASS_TRACK || p.name().contains("rail") ? e.widened(Math.max(p.w(), p.h()) + 4) : e.snapped(p);
 	}
 
 	/** The tiles an entity event touches, or null if it touches none. */
@@ -1120,7 +1120,8 @@ public final class SimHost implements AutoCloseable {
 		Protos.EntityProto p = this.protos.entity(what.proto());
 		double dy = Scale.tiles(player.getEyeY() - what.y());
 
-		if (p == null || what.y() <= level.getMinY() || what.y() > level.getMaxY() || Math.abs(dy) > REACH || this.protos.surfaces.size() >= Surfaces.MOST
+		// A robot does not open a new level where nothing stands.
+		if (p == null || p.letGo() || what.y() <= level.getMinY() || what.y() > level.getMaxY() || Math.abs(dy) > REACH || this.protos.surfaces.size() >= Surfaces.MOST
 				|| Math.hypot(Scale.tiles(player.getX()) - what.x() / 256.0, Scale.tiles(player.getZ()) - what.z() / 256.0) > REACH + Math.max(p.w(), p.h())) {
 			return;
 		}
@@ -1209,12 +1210,12 @@ public final class SimHost implements AutoCloseable {
 
 		ChunkData.Entity e = new ChunkData.Entity(-1, proto, x, z, dir, quality, 0);
 
-		if (!Obstacles.clear(player.level(), Surfaces.partY(surface), e, p, (tx, tz) -> at(surface, tx, tz) != null)) {
+		if (!p.letGo() && !Obstacles.clear(player.level(), Surfaces.partY(surface), e, p, (tx, tz) -> at(surface, tx, tz) != null)) {
 			player.sendOverlayMessage(Component.literal(reason(Layout.REJECT_BLOCKED)).withStyle(ChatFormatting.GOLD));
 			return;
 		}
 
-		if (Surfaces.sheet(surface) != null && dry(player, Surfaces.partY(surface), e, p) || taken(player, Surfaces.partY(surface), e, p)) {
+		if (!p.letGo() && (Surfaces.sheet(surface) != null && dry(player, Surfaces.partY(surface), e, p) || taken(player, Surfaces.partY(surface), e, p))) {
 			return;
 		}
 

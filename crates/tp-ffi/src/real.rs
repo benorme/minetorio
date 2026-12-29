@@ -366,6 +366,8 @@ impl Core for Real {
                         ((c + radius - 1).div_euclid(FX) - (c - radius).div_euclid(FX) + 1).clamp(0, 255) as u8
                     }
                     EntityData::Pump { .. } if p.entity(name).is_some_and(|i| p.draws_from_ground(i)) => PUMP_GROUND,
+                    EntityData::Track { kind, .. } => kind,
+                    EntityData::Robot { .. } => LET_GO,
                     _ => 0,
                 });
                 w.u16(if let EntityData::Inserter { filter_slots, .. } = e.data { filter_slots } else { 0 });

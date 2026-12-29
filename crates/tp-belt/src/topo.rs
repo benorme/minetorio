@@ -360,7 +360,8 @@ impl BeltNet {
             hand_at: [0; 2],
             occupied: [false; 2],
             waited: [false; 2],
-            out_turn: 0,
+            // The first piece goes right. Measured: with one belt in, and with an arm that lays on it.
+            out_turn: 1,
             in_turn: 0,
             in_prio: 2,
             out_prio: 2,
@@ -453,6 +454,30 @@ impl BeltNet {
     pub fn set_splitter_turn(&mut self, id: SplitterId, lane: u8, input: u8, output: u8) {
         let l = &mut self.lanes[id.idx() * 2 + (lane & 1) as usize];
         (l.in_turn, l.out_turn) = (input & 1, output & 1);
+    }
+
+    /// The lines on which something may go that is put on `line`, if that leaves a splitter: that whose turn it is first, unless a
+    /// filter or a side that comes first decides. `NONE` for the second if there is but one. `None` for any other line.
+    pub fn exits(&self, line: LineId, payload: Payload) -> Option<[LineId; 2]> {
+        let l = &self.lines[line.idx()];
+        if l.flags & L_FROM_SPLIT == 0 {
+            return None;
+        }
+        let lane = &self.lanes[l.feed as usize];
+        let outs = &self.splitters[l.feed as usize / 2].outs;
+        let out = |side: usize| LineId(outs[side][l.feed as usize & 1]);
+        if lane.mask != 0 {
+            let side = (lane.out_prio == 1) as usize;
+            let side = if payload.0 & lane.mask == lane.key { side } else { 1 - side };
+            return Some([out(side), LineId::NONE]);
+        }
+        let first = if lane.out_prio < 2 { lane.out_prio } else { lane.out_turn } as usize;
+        Some([out(first), out(1 - first)])
+    }
+    /// Something was put on an exit that `exits` named.
+    pub fn took_exit(&mut self, line: LineId) {
+        let feed = self.lines[line.idx()].feed as usize;
+        self.lanes[feed].out_turn = (self.splitters[feed / 2].outs[0][feed & 1] == line.0) as u8;
     }
 
     pub fn remove_splitter(&mut self, id: SplitterId) {

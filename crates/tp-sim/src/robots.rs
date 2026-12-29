@@ -24,7 +24,7 @@ use crate::inventory::{sleep_on, InvId, Slot};
 use crate::job::{ClockId, Job};
 use crate::proto::*;
 use crate::snap::Snap;
-use crate::world::World;
+use crate::world::{World, EDGE};
 use tp_base::*;
 use tp_logi::*;
 
@@ -778,6 +778,23 @@ impl World {
         Ok(n as u32)
     }
 
+    /// Lets go of a robot out of the hand, anywhere and over anything: it joins the network it is in and docks, or stays in the air
+    /// where there is none. False if this builds something else.
+    pub(crate) fn release_robot(&mut self, info: &EntityInfo) -> Result<bool, Reject> {
+        if !matches!(self.protos.entities.get(info.proto.idx()).map(|p| &p.data), Some(EntityData::Robot { .. })) {
+            return Ok(false);
+        }
+        self.surfaces.get(info.surface.idx()).ok_or(Reject::NoSuchSurface)?;
+        self.protos.qualities.get(info.quality.idx()).ok_or(Reject::BadPrototype)?;
+        if info.pos.x.unsigned_abs() > EDGE || info.pos.y.unsigned_abs() > EDGE {
+            return Err(Reject::Blocked);
+        }
+        let (item, spec) = *self.robots.kinds.iter().find(|k| self.protos.items[k.0.idx()].places == info.proto).ok_or(Reject::BadPrototype)?;
+        self.robots.logi.add_flying_robot(info.surface, info.force, info.pos, spec, Key::new(item, info.quality).0, u64::MAX, None);
+        self.drain_robots(None);
+        Ok(true)
+    }
+
     // What arms see; `port.rs` calls these.
 
     pub(crate) fn roboport_kits(&self, i: usize, item: ItemId, q: QualityId, most: u32) -> Option<(InvId, u32, u32)> {
@@ -800,17 +817,22 @@ impl World {
         self.robots.logi.room_to_dock_at(row.port) > 0 || self.inv.slots(row.material).iter().any(|s| s.count == 0 || s.count < self.inv.stack_size(s.item))
     }
 
-    /// Take up to `count` docked robots of the first kind that fits.
-    pub(crate) fn take_robots(&mut self, id: EntityId, item: ItemId, count: u32) -> Result<ItemStack, Reject> {
+    /// Take up to `count` docked robots of the first kind that fits; from a place of [`crate::robot_view::RoboportView`] those of
+    /// the quality that lies there.
+    pub(crate) fn take_robots(&mut self, id: EntityId, slot: u16, item: ItemId, count: u32) -> Result<ItemStack, Reject> {
         self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
         let port = self.robots.ports[self.roboport_row(id).ok_or(Reject::NotSupported)?].port;
+        let there = if slot == ANY_SLOT { None } else { self.roboport_view(id).and_then(|v| v.robots.get(slot as usize).copied()) };
+        // The place may have changed since the player looked.
+        let quality = there.filter(|s| s.count > 0 && (item.is_none() || s.item == item)).map(|s| (s.item, s.quality));
         let mut out = ItemStack::EMPTY;
         let logi = &mut self.robots.logi;
         while out.count < count {
             let next = [RobotKind::Logistic, RobotKind::Construction].into_iter().find_map(|k| {
                 logi.docked_robots(port, k).find_map(|r| {
                     let st = robot_stack(logi.robot(r)?.tag, 1);
-                    let ok = if out.count > 0 { (st.item, st.quality) == (out.item, out.quality) } else { item.is_none() || st.item == item };
+                    let same = |k: (ItemId, QualityId)| (st.item, st.quality) == k;
+                    let ok = if out.count > 0 { same((out.item, out.quality)) } else { quality.map_or(item.is_none() || st.item == item, same) };
                     ok.then_some((r, st))
                 })
             });

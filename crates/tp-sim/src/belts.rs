@@ -49,10 +49,11 @@ state_struct! {
 }
 
 /// A lane token is the waiting entity's id with a tag in the top two bits.
-/// Tags 0 and 1 are the lanes an entity picks from, 2 is where it drops.
+/// Tags 0 and 1 are the lanes an entity picks from, 2 is where it drops, 3 the other exit where that is a splitter's.
 pub(crate) mod token {
     use tp_base::EntityId;
     pub const DROP: usize = 2;
+    pub const OTHER_EXIT: usize = 3;
     pub fn new(id: EntityId, tag: usize) -> u32 {
         id.0 | (tag as u32) << 30
     }

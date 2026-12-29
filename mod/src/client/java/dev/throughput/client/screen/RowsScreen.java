@@ -373,7 +373,7 @@ public final class RowsScreen extends Screen {
 
 			if (!there.isEmpty()) {
 				g.item(there, x + 1, y + 1);
-				g.itemDecorations(this.font, there, x + 1, y + 1, Bar.number(there));
+				g.itemDecorations(this.font, there, x + 1, y + 1);
 			} else if (p != null) {
 				int n1 = Bar.carried(this.minecraft.player, p);
 				Bar.thing(g, p.thing().create(), x + 1, y + 1, n1, n1 == 0, PALE);

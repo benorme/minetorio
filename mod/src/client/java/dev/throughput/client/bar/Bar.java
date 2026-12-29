@@ -255,9 +255,8 @@ public final class Bar {
 		List<Rows.@Nullable Place> hand = rows.row(rows.hand());
 
 		for (int s = 0; s < Rows.WIDE; s++) {
-			ItemStack there = player.getInventory().getItem(s);
 			Rows.Place p = hand.get(s);
-			carried[s] = p != null && (there.isEmpty() || p.set() && p.takes(there)) ? carried(player, p) : there.is(Throughput.ITEM) ? carried(player, there) : -1;
+			carried[s] = p != null && player.getInventory().getItem(s).isEmpty() ? carried(player, p) : -1;
 		}
 
 		if (rows.above() >= 0) {
@@ -281,21 +280,9 @@ public final class Bar {
 		return carried(player, place::takes);
 	}
 
-	private static int carried(LocalPlayer player, ItemStack like) {
-		return carried(player, s -> ItemStack.isSameItemSameComponents(s, like));
-	}
-
-	/** What to write on a stack in the bar instead of its own number, or null for that. */
-	public static @Nullable String number(ItemStack stack) {
-		LocalPlayer player = Minecraft.getInstance().player;
-
-		for (int s = 0; player != null && s < Rows.WIDE; s++) {
-			if (player.getInventory().getItem(s) == stack) {
-				return carried[s] < 0 ? null : brief(carried[s]);
-			}
-		}
-
-		return null;
+	/** What is written on a slot that only points at a thing: how much of it one carries in all. Null where a stack lies, which has its own number. */
+	public static @Nullable String number(int slot) {
+		return carried[slot] < 0 ? null : brief(carried[slot]);
 	}
 
 	/** As wide as a slot at most; nothing for a single one, as in the game. */

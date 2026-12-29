@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.throughput.world.TrackGrid;
 import java.io.InputStream;
 import java.lang.foreign.ValueLayout;
 import java.nio.file.Files;
@@ -272,6 +273,26 @@ class SectionFrameTest {
 			assertTrue(moved > 500, moved + " moves");
 			assertTrue(bent > 100, bent + " in curves");
 			assertTrue(states.contains(Layout.SIGNAL_OPEN) && states.contains(Layout.SIGNAL_CLOSED));
+			int kept = 0;
+
+			for (int cx = -2; cx < 5; cx++) {
+				for (int cz = -2; cz < 3; cz++) {
+					for (ChunkData.Entity e : w.queryChunk(0, cx, cz).entities) {
+						if (TrackGrid.keeps(p.entity(e.proto()))) {
+							// Up to half a step off it comes back to where it is, and further off it goes to the next.
+							for (int off : new int[] {0, -256, 255}) {
+								assertEquals(e.x(), TrackGrid.x(p.entity(e.proto()), e.dir(), e.x() + off));
+								assertEquals(e.z(), TrackGrid.z(p.entity(e.proto()), e.dir(), e.z() + off));
+							}
+
+							assertEquals(e.x() + 512, TrackGrid.x(p.entity(e.proto()), e.dir(), e.x() + 256));
+							kept++;
+						}
+					}
+				}
+			}
+
+			assertTrue(kept > 50, kept + " pieces and stops on their grid");
 			ChunkData.Rail first = w.queryChunk(0, 0, 0).rails[0];
 			assertEquals(Layout.RAIL_STRAIGHT, first.kind());
 			assertEquals(512, Math.abs(first.ax() - first.bx()) + Math.abs(first.az() - first.bz()));

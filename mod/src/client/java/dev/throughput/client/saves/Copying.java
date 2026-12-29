@@ -7,6 +7,7 @@ import dev.throughput.nat.NativeWorld;
 import dev.throughput.sim.RuleBook;
 import dev.throughput.world.WorldKind;
 import java.io.IOException;
+import java.nio.file.FileSystemException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -195,6 +196,27 @@ public final class Copying extends CopyJob {
 		this.made = folder;
 	}
 
+	/** On Windows a program that has just been ended holds its files for a moment longer. */
+	private static void remove(Path p) throws IOException {
+		for (int i = 0;; i++) {
+			try {
+				Files.delete(p);
+				return;
+			} catch (FileSystemException e) {
+				if (i == 20) {
+					throw e;
+				}
+			}
+
+			try {
+				Thread.sleep(100);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new IOException(e);
+			}
+		}
+	}
+
 	/** Never follows a link out of the folder. */
 	static void delete(Path folder) throws IOException {
 		if (!Files.isDirectory(folder)) {
@@ -204,13 +226,13 @@ public final class Copying extends CopyJob {
 		Files.walkFileTree(folder, new SimpleFileVisitor<>() {
 			@Override
 			public FileVisitResult visitFile(Path file, BasicFileAttributes a) throws IOException {
-				Files.delete(file);
+				remove(file);
 				return FileVisitResult.CONTINUE;
 			}
 
 			@Override
 			public FileVisitResult postVisitDirectory(Path dir, @Nullable IOException e) throws IOException {
-				Files.delete(dir);
+				remove(dir);
 				return FileVisitResult.CONTINUE;
 			}
 		});

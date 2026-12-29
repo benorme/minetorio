@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import dev.throughput.client.saves.FakeFactorio.Does;
 import dev.throughput.nat.NativeWorld;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -20,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import java.util.zip.DeflaterOutputStream;
 import java.util.zip.ZipEntry;
@@ -41,7 +43,7 @@ class ExportTest {
 	void factorio() throws IOException {
 		this.game = this.temp.resolve("factorio");
 		this.saves = Files.createDirectories(this.game.resolve("saves"));
-		this.program = Files.createDirectories(this.game.resolve("bin/x64")).resolve("factorio");
+		Files.createDirectories(this.game.resolve("bin/x64"));
 		this.work = Files.createDirectories(this.temp.resolve("ours"));
 		info("core", "0.0.0");
 		info("base", "2.1.28");
@@ -56,10 +58,8 @@ class ExportTest {
 				+ String.join(", ", Stream.of(needs).map(n -> "\"" + n + "\"").toList()) + "]}");
 	}
 
-	private void program(String does) throws IOException {
-		assumeTrue(!System.getProperty("os.name").toLowerCase().contains("win"), "the made-up program is a shell script");
-		Files.writeString(this.program, "#!/bin/sh\n" + does + "\n");
-		assertTrue(this.program.toFile().setExecutable(true));
+	private void program(FakeFactorio.Does does) throws IOException {
+		this.program = FakeFactorio.install(this.game.resolve("bin/x64"), does);
 	}
 
 	/** The beginning of a save as Factorio writes it, with nothing behind it. */
@@ -106,7 +106,8 @@ class ExportTest {
 
 		try (Stream<Path> files = Files.walk(folder)) {
 			for (Path p : (Iterable<Path>) files::iterator) {
-				out.put(folder.relativize(p).toString(), Files.size(p) + " " + Files.getLastModifiedTime(p) + " " + Files.getPosixFilePermissions(p));
+				// Windows has rights of another kind.
+				out.put(folder.relativize(p).toString(), Files.size(p) + " " + Files.getLastModifiedTime(p) + (FakeFactorio.windows() ? "" : " " + Files.getPosixFilePermissions(p)));
 			}
 		}
 
@@ -135,14 +136,14 @@ class ExportTest {
 
 	@Test
 	void aSaveThatCannotBeReadIsRefusedInPlainWords() throws IOException {
-		program("exit 0");
+		program(Does.NOTHING);
 		FactorioSave newer = save("newer", new int[] {2, 2, 0}, "base");
 		assertTrue(assertThrows(Trouble.class, () -> export().run(newer)).getMessage().startsWith("This save is from Factorio 2.2.0, and the Factorio on this computer is 2.1.28."));
 	}
 
 	@Test
 	void unknownModsAreNamed() throws IOException {
-		program("exit 0");
+		program(Does.NOTHING);
 		FactorioSave modded = save("modded", new int[] {2, 1, 0}, "base", "other-mod");
 		assertTrue(assertThrows(Trouble.class, () -> export().run(modded)).getMessage().contains("other-mod"));
 	}
@@ -154,7 +155,7 @@ class ExportTest {
 	/** Such a Factorio would leave our mod out and end without a word. */
 	@Test
 	void aFactorioThatDoesNotTakeOurModIsNotStarted() throws IOException {
-		program("touch \"$PWD/started\"");
+		program(Does.LEAVE_A_FILE);
 		FactorioSave s = save("a", new int[] {1, 1, 110}, "base");
 		info("base", "2.0.76");
 		assertEquals("The Factorio on this computer is 2.0.76, and this Minetorio can read 2.1 only. Update Factorio, then try again.", refused(s));
@@ -162,23 +163,26 @@ class ExportTest {
 		assertTrue(refused(s).endsWith("A newer Minetorio is needed."));
 		// The same for the machines alone, without a save.
 		assertTrue(refused(null).endsWith("A newer Minetorio is needed."));
-		assertFalse(Files.exists(this.work.resolve("started")));
+
+		for (String trace : new String[] {"started", "was-started", "lists/was-started"}) {
+			assertFalse(Files.exists(this.work.resolve(trace)), trace);
+		}
 	}
 
 	/** By what the real one says of such saves. */
 	@Test
 	void whatFactorioSaysOfASaveIsPutPlainly() throws IOException {
 		FactorioSave s = save("a", new int[] {0, 16, 51}, "base");
-		program("echo 'Error Util.cpp:81: Map version 0.16.51-4 cannot be loaded because it is lower than the minimum input version (1.0.0-0).'; exit 1");
+		program(Does.TOO_OLD);
 		assertEquals(ModList.TOO_OLD, refused(s));
 		this.work = Files.createDirectories(this.temp.resolve("next"));
-		program("echo 'Warning Map.cpp:372: Map loading failed: Invalid bool loaded from input file.'; exit 1");
+		program(Does.DAMAGED);
 		assertTrue(refused(s).startsWith("Factorio could not open this save."));
 	}
 
 	@Test
 	void aPartOfTheGameThatIsNotThereIsNoUnknownMod() throws IOException {
-		program("exit 0");
+		program(Does.NOTHING);
 		String said = refused(save("space", new int[] {2, 1, 0}, "base", "elevated-rails", "quality", "space-age"));
 		assertEquals("This save was played with Space Age, which the Factorio on this computer does not have.", said);
 		assertTrue(refused(save("both", new int[] {2, 1, 0}, "base", "space-age", "other-mod")).contains("does not know yet: other-mod."));
@@ -186,7 +190,7 @@ class ExportTest {
 
 	@Test
 	void aVeryOldSaveIsKnownForOne() throws IOException {
-		program("exit 0");
+		program(Does.NOTHING);
 
 		for (String inside : new String[] {"level.dat", "notes.txt"}) {
 			Path p = this.saves.resolve("old.zip");
@@ -204,7 +208,7 @@ class ExportTest {
 	@Test
 	void factorioIsStartedOnOurFoldersOnlyAndItsOwnStayAsTheyAre() throws IOException {
 		// Says what it was started with and writes where it is told to, as the real one does.
-		program("echo \"$@\" >> \"$PWD/args\"; echo Error: made up; exit 1");
+		program(Does.WRITE_ARGUMENTS);
 		FactorioSave s = save("a", new int[] {2, 1, 0}, "base");
 		Map<String, String> before = all(this.game);
 		IOException e = assertThrows(IOException.class, () -> export().run(s));
@@ -233,7 +237,7 @@ class ExportTest {
 	@Test
 	void nothingRunsAnyMoreOnceItHasFailed() throws Exception {
 		// The one that makes the lists would write when the other has long given up.
-		program("case \"$PWD\" in */lists) sleep 2; touch \"$PWD/late\";; *) echo Error: made up; exit 1;; esac");
+		program(Does.WRITE_LATE);
 		FactorioSave s = save("a", new int[] {2, 1, 0}, "base");
 		assertThrows(IOException.class, () -> export().run(s));
 		assertEquals(List.of(), running(Files.readAllLines(this.work.resolve("started")), 2));
@@ -243,7 +247,7 @@ class ExportTest {
 
 	@Test
 	void whatIsGoingOnCanBeStopped() throws Exception {
-		program("exec sleep 60");
+		program(Does.SLEEP);
 		FactorioSave s = save("a", new int[] {2, 1, 0}, "base");
 		Export e = export();
 		List<String> noted = Collections.synchronizedList(new ArrayList<>());
@@ -268,6 +272,9 @@ class ExportTest {
 		assertTrue(System.nanoTime() - start < 20_000_000_000L);
 		assertEquals(List.of(), running(noted, 2));
 		assertTrue(noted.getFirst().startsWith(ProcessHandle.current().pid() + " "), noted.toString());
+		// They wrote into it until just now.
+		Copying.delete(this.work);
+		assertFalse(Files.exists(this.work));
 	}
 
 	/** The number and the beginning of a program, as they are written down. */
@@ -276,8 +283,7 @@ class ExportTest {
 	}
 
 	private static Process sleeping() throws IOException {
-		assumeTrue(!System.getProperty("os.name").toLowerCase().contains("win"), "sleep is a program of the others");
-		return new ProcessBuilder("sleep", "60").start();
+		return FakeFactorio.start(Does.SLEEP);
 	}
 
 	/** As Minecraft leaves it when it is closed by force: Factorio reads on. */
@@ -287,13 +293,13 @@ class ExportTest {
 		Process other = sleeping();
 
 		try {
-			Process minecraft = new ProcessBuilder("sleep", "0.2").start();
+			Process minecraft = FakeFactorio.start(Does.NOTHING);
 			String gone = line(minecraft.toHandle(), 0);
 			minecraft.waitFor();
 			// The number of the second now belongs to another program than the one that was started; the last line was cut off.
 			Files.writeString(this.work.resolve("started"), gone + line(left.toHandle(), 0) + line(other.toHandle(), -60_000) + other.pid());
 			Started.end(this.work);
-			assertFalse(left.isAlive());
+			assertTrue(left.waitFor(5, TimeUnit.SECONDS));
 			assertTrue(other.isAlive());
 		} finally {
 			left.destroyForcibly();
@@ -319,7 +325,7 @@ class ExportTest {
 
 	@Test
 	void factorioIsFoundWhereItIsPut() throws IOException {
-		program("exit 0");
+		Files.createFile(this.game.resolve("bin/x64/factorio"));
 		Path home = this.temp.resolve("home");
 		Path steam = home.resolve(".local/share/Steam/steamapps");
 		Files.createDirectories(steam);
@@ -328,10 +334,32 @@ class ExportTest {
 		Path library = this.temp.resolve("disk");
 		Files.createDirectories(library.resolve("steamapps/common"));
 		Files.move(this.game, library.resolve("steamapps/common/Factorio"));
-		Files.writeString(steam.resolve("libraryfolders.vdf"), "\"libraryfolders\"\n{\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"" + library + "\"\n\t}\n}\n");
+		Files.writeString(steam.resolve("libraryfolders.vdf"), folders(library));
 		Factorio f = Factorio.find(Factorio.System.LINUX, home, Map.of());
 		assertEquals(library.resolve("steamapps/common/Factorio/bin/x64/factorio"), f.program());
 		assertEquals(home.resolve(".factorio/saves"), f.saves());
+		assertEquals(library.resolve("steamapps/common/Factorio/data"), Factorio.data(f.program()));
+	}
+
+	/** Steam's list of its folders, in which a stroke to the left is written twice. */
+	private static String folders(Path library) {
+		return "\"libraryfolders\"\n{\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"" + library.toString().replace("\\", "\\\\") + "\"\n\t}\n}\n";
+	}
+
+	@Test
+	void andOnWindows() throws IOException {
+		Path programs = this.temp.resolve("Program Files (x86)");
+		Path home = this.temp.resolve("home");
+		Path library = this.temp.resolve("disk");
+		Files.createFile(this.game.resolve("bin/x64/factorio.exe"));
+		Files.createDirectories(programs.resolve("Steam/steamapps"));
+		Files.createDirectories(home.resolve("AppData/Roaming/Factorio/saves"));
+		Files.createDirectories(library.resolve("steamapps/common"));
+		Files.move(this.game, library.resolve("steamapps/common/Factorio"));
+		Files.writeString(programs.resolve("Steam/steamapps/libraryfolders.vdf"), folders(library));
+		Factorio f = Factorio.find(Factorio.System.WINDOWS, home, Map.of("ProgramFiles(x86)", programs.toString(), "ProgramFiles", this.temp.resolve("none").toString()));
+		assertEquals(library.resolve("steamapps/common/Factorio/bin/x64/factorio.exe"), f.program());
+		assertEquals(home.resolve("AppData/Roaming/Factorio/saves"), f.saves());
 		assertEquals(library.resolve("steamapps/common/Factorio/data"), Factorio.data(f.program()));
 	}
 

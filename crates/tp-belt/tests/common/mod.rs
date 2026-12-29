@@ -680,7 +680,7 @@ pub fn random_layout(r: &mut Rng, st: &Style) -> Model {
             filter: (r.below(4) == 0).then(|| (r.below(5), Payload::ITEM_MASK)),
         };
         let k = m.splits.len();
-        m.splits.push(RefSplit { ins: [v[0], v[1]], outs: [v[2], v[3]], out_turn: 0, in_turn: 0, cfg, cut: false });
+        m.splits.push(RefSplit { ins: [v[0], v[1]], outs: [v[2], v[3]], out_turn: 1, in_turn: 0, cfg, cut: false });
         m.lines[v[0]].to = To::Split(k, 0);
         m.lines[v[1]].to = To::Split(k, 1);
         m.lines[v[2]].from_split = Some(k);

@@ -51,9 +51,11 @@ one the player has open. What is left over is cleared away then too. Tried with 
 | What | State |
 |---|---|
 | Mac with an Apple chip | works |
-| Mac with an Intel chip | the core has to be built for it; not tried |
-| Windows | the core has to be built for it, and nothing was tried. Factorio is looked for where Steam and its own installer put it |
-| Linux | our tests run there, with a made-up Factorio. Never tried with the real one |
+| Mac with an Intel chip | the core builds, and the tests of the core and of the mod pass, on a machine of GitHub's. **Not tried: the game with a window, and the real Factorio** |
+| Windows | the same, copying a save with a made-up Factorio included. **Not tried: the game with a window, and copying with the real Factorio.** Factorio is looked for where Steam and its own installer put it |
+| Linux | our tests run there, those that play the game too, with a made-up Factorio. Never tried with the real one |
+
+`scripts/try.sh <commit> "windows java" "windows rust" "intel-mac java" "intel-mac rust"` runs those tests again.
 
 A built mod carries the core for the kind of computer it was built on, and no other. On another one it has no machines.
 

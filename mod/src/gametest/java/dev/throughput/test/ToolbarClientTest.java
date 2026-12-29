@@ -115,6 +115,7 @@ public final class ToolbarClientTest implements FabricClientGameTest {
 			scene("death", this::death);
 			command("throughput start " + yard);
 			this.context.waitTicks(20);
+			scene("side by side", this::side);
 			scene("factory", this::factory);
 			scene("guest", this::guest);
 			scene("looks", this::looks);
@@ -149,7 +150,7 @@ public final class ToolbarClientTest implements FabricClientGameTest {
 		put(9, "stone", 30);
 		put(1, "dirt", 1);
 		settle();
-		check(this.context.computeOnClient(mc -> Bar.number(mc.player.getInventory().getItem(0)) == null), "the number is that of the stack");
+		same("null", onSlot(0), "the number is that of the stack");
 		number(1);
 		same(1, selected(), "a number takes a slot");
 		this.input.pressKey(o -> o.keyDrop);
@@ -244,7 +245,7 @@ public final class ToolbarClientTest implements FabricClientGameTest {
 		number(0);
 		press(Bar.KEEP);
 		check(rows().place(0, 0) != null && rows().place(0, 0).set(), "the slot is set");
-		same("13", onSlot(0), "it says how much there is in all");
+		same("null", onSlot(0), "a stack has its own number");
 
 		// Thrown away, all of it.
 		this.input.holdControl();
@@ -335,6 +336,7 @@ public final class ToolbarClientTest implements FabricClientGameTest {
 		this.context.runOnClient(mc -> Bar.set(4, stack("stone", 1)));
 		settle();
 		same("8 stone", at(0) + at(4), "it stays where it is");
+		same("null 8", onSlot(0) + " " + onSlot(4), "a slot that only points at it says how much there is in all");
 		number(4);
 		same("8 stone", at(4), "until the other is taken in hand");
 		same("", at(0), "out of the first");
@@ -620,6 +622,25 @@ public final class ToolbarClientTest implements FabricClientGameTest {
 		command("teleport @a 9 " + this.y + " 11 0 20");
 	}
 
+	/** As one arrives in a new world: more of a thing than one place holds. */
+	private void side() {
+		fresh(GameType.SURVIVAL);
+		run(s -> {
+			for (int slot : new int[] {4, 5}) {
+				ItemStack some = crate(1);
+				some.setCount(slot == 4 ? 64 : 36);
+				one(s).getInventory().setItem(slot, some);
+			}
+		});
+		settle();
+		same("64 yard-crate, 36 yard-crate", at(4) + ", " + at(5), "a hundred in two places");
+		same("null, null", onSlot(4) + ", " + onSlot(5), "each says what lies there, not twice how much there is in all");
+		shot("side-by-side");
+		number(4);
+		press(Bar.KEEP);
+		same("null", onSlot(4), "also when it is set");
+	}
+
 	/** The factory's items remember themselves. */
 	private void factory() {
 		fresh(GameType.SURVIVAL);
@@ -630,7 +651,7 @@ public final class ToolbarClientTest implements FabricClientGameTest {
 		});
 		settle();
 		number(2);
-		same("2", onSlot(2), "it says how much there is in all");
+		same("null", onSlot(2), "a stack has its own number");
 		int stood = standing();
 		build(2, 2);
 		until("built", () -> standing() == stood + 1);
@@ -955,9 +976,9 @@ public final class ToolbarClientTest implements FabricClientGameTest {
 		return -1;
 	}
 
-	/** The number that is drawn on a slot of the bar. */
+	/** What the bar writes on a slot instead of the number of the stack there. */
 	private String onSlot(int slot) {
-		return this.context.computeOnClient(mc -> String.valueOf(Bar.number(mc.player.getInventory().getItem(slot))));
+		return this.context.computeOnClient(mc -> String.valueOf(Bar.number(slot)));
 	}
 
 	/** All a player has with them, by name; what lies about counts too. */

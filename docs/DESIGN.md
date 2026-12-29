@@ -1169,10 +1169,14 @@ lays the bag out when a row is taken in hand, by changing places two at a time (
 a player's hand does it through `PlayerPurse`, which tells the toolbar when a slot is used up. The core knows nothing of it.
 
 **The small map** (`client/map`) lies at the top right, north up, a dot to a tile and every tile the same whole number of the
-window's pixels. Beside it Minecraft's own marks of effects move to the left. It is the client's own and reaches the server in no way.
+window's pixels. Beside it Minecraft's own marks of effects move to the left, and its notices come in below. It is the client's own and reaches the server in no way.
 
 - *What it shows.* Of the factory's own worlds only chunks that the player's side has seen (`SimClient.seen`): ground, ore and machines in
-  colours of ours, made from the blocks of the ground, darker and greyer, and the tones of the models, lighter: never more than 256 of them. Rocks,
+  colours of ours, made from the blocks of the ground, darker and greyer, and the tones of the models, lighter: never more than 256 of them.
+  An ore has the colour its drawing on the ground is known by, stronger (`Colours.ORES`): the mean of the drawing was brown for iron and for copper.
+  Round each field runs a darker rim one tile wide, lighter only for coal. `ColoursTest` holds every ore against every ground and every other ore, also
+  as eyes without red or green see them. An ore of another mod keeps the mean of its model and has no rim. A well is one tile, so
+  a mark of five tiles is drawn there, with a ring (`Colours.WELLS`), as long as nothing is built on it. Rocks,
   cliffs and ruins keep their tone, and a tree is a green crown three tiles wide, so that a wood shows as one. Other land stays dark, whatever is there. In an ordinary world it takes what the game has loaded, in the colours of the game's own maps, and
   keeps it for the session. The player is a white arrow, others a blue one, if they are not hidden from sight.
 - *What it costs.* A thread of its own asks for a chunk when an event told of a change, else once a minute, four a tick at most and
@@ -1181,6 +1185,8 @@ window's pixels. Beside it Minecraft's own marks of effects move to the left. It
   its number falls, so walking writes only the chunks that come into sight and a frame draws one picture.
 - *When it is there.* Not under a screen, with the game's own figures (F3) or without its interface (F1); switched by a key that is free at first; off
   from the start beside another mod with such a map. In a very small window only the buttons are left.
+- *What a guest does not have.* A guest's game holds no core, so whatever is read from it is missing: research, its page, its button and the strip.
+  Statistics are asked of the server and are the same for all.
 - *Buttons* (`Buttons`) stand below it in one ordered list. A button presses its key, and one whose key does not exist is left out.
   The order is from memory of the original, not checked.
 - *Research* (`ResearchScreen`, on Y, for T is the game's chat) is the page a lab has on a plate of its own, from anywhere. A strip below the

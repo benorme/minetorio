@@ -15,6 +15,7 @@ import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.OpenPayload;
 import dev.throughput.sim.PickPayload;
+import dev.throughput.world.Carriage;
 import dev.throughput.world.Cliff;
 import dev.throughput.world.Dig;
 import dev.throughput.world.FieldBlock;
@@ -96,12 +97,9 @@ public final class Interaction {
 		return target;
 	}
 
-	/** The view of the core that only this class reads; see {@link #carriage}. */
-	private static final int VIEW = 1;
 	/** Half a carriage across, and its height, in tiles. */
 	private static final double HALF_WIDTH = 1;
 	private static final double HEIGHT = 2.6;
-	private static final SectionFrame near = new SectionFrame();
 	/** The carriage looked at, or -1. */
 	private static int carriage = -1;
 
@@ -110,15 +108,9 @@ public final class Interaction {
 	 * from the core's own frame, unless a block is nearer.
 	 */
 	private static int carriage(Minecraft mc, ThroughputClient.View view) {
-		if (mc.player == null || !(view.sim() instanceof LocalSimClient sim)
-				|| view.sim().entities().stream().noneMatch(e -> e.entityClass() == Layout.CLASS_STOCK)) {
-			return -1;
-		}
+		SectionFrame near = mc.player == null ? null : Trains.near(view);
 
-		sim.host.setView(VIEW, view.surface(), Scale.chunk(mc.player.getBlockX()), Scale.chunk(mc.player.getBlockZ()), 1, 0);
-		sim.host.copySections(VIEW, near);
-
-		if (near.surface != view.surface()) {
+		if (near == null) {
 			return -1;
 		}
 
@@ -140,7 +132,7 @@ public final class Interaction {
 			for (int i = 0; i < s.count(Layout.KIND_CARRIAGES); i++) {
 				SectionFrame.Carriage c = s.carriage(i);
 				Protos.EntityProto p = view.sim().entity(c.proto());
-				double far = p == null || c.height() > 0 ? Double.NaN : meets(eye, look, c, Math.max(p.w(), p.h()) / 2.0);
+				double far = p == null ? Double.NaN : meets(eye, look, Trains.at(c, view), view.y(), Math.max(p.w(), p.h()) / 2.0);
 
 				if (far < most) {
 					most = far;
@@ -153,14 +145,13 @@ public final class Interaction {
 	}
 
 	/** How far along {@code look} the box of a carriage is, or NaN if it is missed. */
-	private static double meets(Vec3 eye, Vec3 look, SectionFrame.Carriage c, double half) {
-		double turn = c.orientation() / 65536.0 * Math.TAU;
+	private static double meets(Vec3 eye, Vec3 look, Carriage.Place at, int ground, double half) {
 		// Its front points along (sin, -cos).
-		double fx = Math.sin(turn);
-		double fz = -Math.cos(turn);
-		double dx = eye.x - c.x() / 256.0;
-		double dz = eye.z - c.z() / 256.0;
-		double[] from = {dx * fx + dz * fz, eye.y - HEIGHT / 2, dx * -fz + dz * fx};
+		double fx = at.sin();
+		double fz = -at.cos();
+		double dx = eye.x - Scale.tiles(at.x());
+		double dz = eye.z - Scale.tiles(at.z());
+		double[] from = {dx * fx + dz * fz, eye.y - Scale.tiles(at.y() - ground) - HEIGHT / 2, dx * -fz + dz * fx};
 		double[] way = {look.x * fx + look.z * fz, look.y, look.x * -fz + look.z * fx};
 		double[] size = {half, HEIGHT / 2, HALF_WIDTH};
 		double enter = 0;
@@ -324,6 +315,11 @@ public final class Interaction {
 	/** Whether a carriage is under the crosshair. */
 	static boolean overCarriage() {
 		return carriage >= 0;
+	}
+
+	/** The carriage under the crosshair, or -1. */
+	static int carriage() {
+		return carriage;
 	}
 
 	/** What a click would build now, or null when it would build nothing. */

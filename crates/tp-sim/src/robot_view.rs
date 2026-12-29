@@ -23,7 +23,7 @@ pub struct NetworkView {
 pub struct RoboportView {
     /// `NONE` without power.
     pub network: NetId,
-    /// Docked robots by kind and quality.
+    /// Docked robots by kind and quality, in stacks as a chest would hold them, and then the places still empty.
     pub robots: Vec<ItemStack>,
     /// Docked, `[logistic, construction]`.
     pub docked: [u32; 2],
@@ -91,16 +91,27 @@ impl World {
     pub fn roboport_view(&self, id: EntityId) -> Option<RoboportView> {
         let i = self.roboport_row(id)?;
         let (row, l) = (&self.robots.ports[i], &self.robots.logi);
-        let mut robots: Vec<ItemStack> = vec![];
+        let mut kinds: Vec<ItemStack> = vec![];
         for r in [RobotKind::Logistic, RobotKind::Construction].into_iter().flat_map(|k| l.docked_robots(row.port, k)) {
             let one = robot_stack(l.robot(r)?.tag, 1);
-            match robots.iter_mut().find(|s| (s.item, s.quality) == (one.item, one.quality)) {
+            match kinds.iter_mut().find(|s| (s.item, s.quality) == (one.item, one.quality)) {
                 Some(s) => s.count += 1,
-                None => robots.push(one),
+                None => kinds.push(one),
             }
         }
         let &EntityInfo { proto, .. } = self.ents.info(id)?;
         let EntityData::Roboport { r } = &self.protos.entities[proto.idx()].data else { return None };
+        let mut robots = vec![];
+        for mut left in kinds {
+            let stack = self.protos.items[left.item.idx()].stack_size.max(1);
+            while left.count > 0 {
+                let count = left.count.min(stack);
+                robots.push(ItemStack { count, ..left });
+                left.count -= count;
+            }
+        }
+        // Robots count one by one against what a port holds, so that a few of each kind may lie in more stacks than it has places.
+        robots.resize(robots.len().max(r.robot_slots as usize), ItemStack::EMPTY);
         let (charging, waiting) = l.pad_use(row.port);
         Some(RoboportView {
             network: l.port_network(row.port),

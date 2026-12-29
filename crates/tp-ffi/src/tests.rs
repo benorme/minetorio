@@ -2598,6 +2598,83 @@ fn java_battle_fixture_is_current() {
     assert!(sections(&w.raw_frame().unwrap()).iter().any(|s| !s.records[KIND_CREATURES].is_empty()));
 }
 
+/// Steam, benches that run on it, and turrets with something to shoot at, so that figures of every kind come up.
+fn busy() -> World {
+    use tp_sim::testing_combat::{self as c, HIVE};
+    let mut p = c::add(tp_sim::testing_fluids::protos());
+    // A new world by these rules has something to make by hand.
+    let mut recipes: Vec<(String, tp_sim::proto::RecipeProto)> = p.recipes.iter().map(|(n, r)| (n.into(), r.clone())).collect();
+    recipes.iter_mut().for_each(|r| r.1.by_hand = r.1.fluids_in.is_empty() && r.1.fluids_out.is_empty());
+    p.recipes = tp_sim::proto::Table::new(recipes).expect("the names they had");
+    p.index();
+    let mut d = tp_sim::testing::Driver::powered(p);
+    let s = SurfaceId(0);
+    for (cx, cy) in (-2..=3).flat_map(|x| (-2..=2).map(move |y| (x, y))) {
+        let tile = d.world.protos().tile(if cy == -1 && cx < 2 { "bog" } else { "turf" }).unwrap();
+        d.act(ActionKind::SetTiles { surface: s, cx, cy, tiles: vec![tile; 1024] });
+    }
+    d.act(ActionKind::DebugHive { force: HIVE, evolution: 0 });
+    d.build("dredge", 0, 0);
+    (1..=11).for_each(|y| d.build("duct", 0, y));
+    d.build_dir("scalder", 1, 11, Dir::S);
+    (2..=6).for_each(|x| d.build("duct", x, 13));
+    d.build("whirler", 1, 14);
+    d.build("mast", 4, 14);
+    for x in [6, 10] {
+        d.build("bench-wet", x, 15);
+    }
+    d.build("mast", 9, 14);
+    d.build("zzz-popper", 40, 20);
+    d.build("zzz-popper", 40, 26);
+    d.run(1);
+    let refused = d.events().into_iter().filter(|e| matches!(e, tp_sim::Event::ActionRejected { .. })).count();
+    assert_eq!(refused, 0);
+    d.put(d.at(1, 11), role::FUEL, "peat-brick", 50);
+    for x in [6, 10] {
+        d.recipe(d.at(x, 15), "press-ratchet");
+        d.put(d.at(x, 15), role::INPUT, "plate-blank", 100);
+    }
+    for y in [20, 26] {
+        d.put(d.at(40, y), role::AMMO, "zzz-pellets", 10);
+    }
+    let proto = d.world.protos().entity("zzz-nipper").unwrap();
+    d.act(ActionKind::DebugCreatures { surface: s, proto, pos: Pos::from_tile(70, 24), count: 8, force: HIVE, raid: true });
+    d.run(1);
+    d.world
+}
+
+/// The world `Kept.java` leaves and opens again. What it was asked before it is saved it answers the same afterwards, over every
+/// span, and it goes on as if it had never been saved.
+#[test]
+fn figures_of_every_kind_are_kept() {
+    let w = fixture("figures.tps", || {
+        let file = Temp::new("figures");
+        std::fs::write(&file.0, busy().save()).unwrap();
+        open_with(tp_world_load, file.str()).unwrap()
+    });
+    let kinds = ["items", "fluids", "machines", "kills", "pollution", "power"];
+    let answers = |w: &W| -> Vec<String> {
+        let ask = |q: String| String::from_utf8(w.query(|w, b, n| unsafe { tp_statistics(w, q.as_ptr(), q.len() as u32, b, n) }).unwrap()).unwrap();
+        kinds.iter().flat_map(|k| tp_sim::stats::text::SPANS.map(|s| ask(format!("kind={k}&span={s}&points=1")))).collect()
+    };
+    let file = Temp::new("figures-kept");
+    let mut now = w;
+    // Long enough for a point of the ring of an hour; and saved at odd moments, between two points of most rings.
+    for ticks in [1, 7, 500, 1003] {
+        (0..ticks).for_each(|_| now.tick());
+        let before = answers(&now);
+        assert_eq!(now.save(file.str()), OK);
+        let again = open_with(tp_world_load, file.str()).unwrap();
+        assert_eq!(answers(&again), before);
+        (0..200).for_each(|_| (now.tick(), again.tick()).0);
+        assert_eq!(answers(&again), answers(&now));
+        now = again;
+    }
+    for (k, all) in kinds.iter().zip(answers(&now).chunks(9)) {
+        assert!(all[8].contains("\"name\":"), "nothing of {k} to keep: {}", all[8]);
+    }
+}
+
 /// The snapshot the robots of `SectionFrameTest.java` fly in.
 #[test]
 fn java_robot_fixture_is_current() {
@@ -2617,15 +2694,15 @@ fn rail_yard() -> World {
     use tp_sim::rail_sched::{TrainRecord, TrainSchedule, WaitCond, WaitFor};
     use tp_sim::rail_testing::{rail_protos, Pen};
     let mut d = tp_sim::testing::Driver::new(rail_protos());
-    let mut pen = Pen::new(0, 0, Dir::E);
+    let mut pen = Pen::new(0, 1, Dir::E);
     for _ in 0..2 {
         pen.ahead(20).stop().signal(false).ahead(20).signal(false).quarter(1).quarter(1);
     }
-    assert_eq!((pen.at, pen.heading), (Pos::new(0, 0), Dir::E));
+    assert_eq!((pen.at, pen.heading), (Pos::new(0, FX), Dir::E));
     let mut laid: Vec<(String, Pos, Dir)> = pen.laid.iter().map(|l| (l.name.clone(), l.pos, l.dir)).collect();
     laid.sort_by_key(|l| !l.0.contains("tieway"));
     for (name, x) in [("hauler", 24), ("tub", 17), ("tub", 10)] {
-        laid.push((name.into(), Pos::new(x * FX, 0), Dir::E));
+        laid.push((name.into(), Pos::new(x * FX, FX), Dir::E));
     }
     for (name, pos, dir) in &laid {
         let proto = d.world.protos().entity(name).unwrap();
@@ -2776,7 +2853,7 @@ fn chunks_list_all_track_that_touches_them() {
     // Curves at every place relative to the chunk borders.
     for shift in 0..16 {
         let mut d = tp_sim::testing::Driver::new(rail_protos());
-        let mut pen = Pen::new(shift * 2, shift * 2, Dir::E);
+        let mut pen = Pen::new(shift * 2, shift * 2 + 1, Dir::E);
         for _ in 0..4 {
             pen.ahead(4).quarter(1);
         }

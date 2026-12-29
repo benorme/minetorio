@@ -54,6 +54,14 @@ pub mod rule {
     pub const NO_WAGONS: bool = true;
     /// Track blocks tiles whose centre is this close to its centre line.
     pub const TRACK_HALF_WIDTH: i32 = 243;
+    /// The room track takes to either side in regard to a ramp, and what a ramp takes to either side and along. On the ground any
+    /// track may cross any other, but none may run into the bank of a ramp. Measured: every kind, direction and distance.
+    pub const BED: i32 = 179;
+    pub const RAMP_SIDE: i32 = 409;
+    pub const RAMP_LONG: i32 = 1945;
+    /// What a machine leaves free of its outer tiles beside track, on each side. Measured with twelve kinds beside every kind of
+    /// track: exact beside straight track and ramps, and one place in two hundred is judged otherwise beside bends.
+    pub const BESIDE: i32 = 38;
     /// Rail time at tick 0, so restored trains can have waited since before.
     pub const EPOCH: u64 = 1 << 32;
 }
@@ -755,26 +763,7 @@ impl World {
     /// Whether a rail entity may be built by a player here.
     pub(crate) fn rail_check(&mut self, info: &EntityInfo, class: Class) -> Result<(), Reject> {
         match class {
-            Class::Track => {
-                let (ends, len) = self.track_shape(info).ok_or(Reject::NotSupported)?;
-                let [a, b] = ends.map(|e| e.joint());
-                let (Some(a), Some(_)) = (a, b) else { return Err(Reject::NotSupported) };
-                if let Some(net) = self.rails.nets.get(info.surface.idx()) {
-                    let same = |p: PieceId| {
-                        let r = self.piece_row(net, p);
-                        r.ends == ends || r.ends == [ends[1], ends[0]]
-                    };
-                    if net.rail.ends_at(a.joint, a.side).any(|(p, _)| same(p)) {
-                        return Err(Reject::Blocked);
-                    }
-                }
-                let on_ground = ends.iter().any(|e| e.layer == 0);
-                let s = &self.surfaces[info.surface.idx()];
-                if on_ground && self.any_tile_under(&ends, len, |x, y| s.at(x, y).is_some() && !self.is_gate(s.at(x, y))) {
-                    return Err(Reject::Blocked);
-                }
-                Ok(())
-            }
+            Class::Track => self.track_fits(info),
             Class::RailSignal => {
                 let (p, e) = self.signal_place(info).ok_or(Reject::NotSupported)?;
                 match self.rails.nets[info.surface.idx()].rail.has_signal(p, e) {
@@ -795,6 +784,65 @@ impl World {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Whether a piece of track may lie here, by the rules of track alone.
+    pub(crate) fn track_fits(&self, info: &EntityInfo) -> Result<(), Reject> {
+        let EntityData::Track { kind, .. } = self.protos.entities[info.proto.idx()].data else { return Err(Reject::NotSupported) };
+        let (ends, len) = self.track_shape(info).ok_or(Reject::NotSupported)?;
+        if !geom::grid(kind, info.dir).is_some_and(|odd| geom::on_grid(info.pos, odd)) {
+            return Err(Reject::NotSupported);
+        }
+        let [a, b] = ends.map(|e| e.joint());
+        let (Some(a), Some(_)) = (a, b) else { return Err(Reject::NotSupported) };
+        if let Some(net) = self.rails.nets.get(info.surface.idx()) {
+            let same = |p: PieceId| {
+                let r = self.piece_row(net, p);
+                r.ends == ends || r.ends == [ends[1], ends[0]]
+            };
+            if net.rail.ends_at(a.joint, a.side).any(|(p, _)| same(p)) {
+                return Err(Reject::Blocked);
+            }
+        }
+        if self.meets_a_ramp(info.surface, &ends, len) {
+            return Err(Reject::Blocked);
+        }
+        let on_ground = ends.iter().any(|e| e.layer == 0);
+        if on_ground && self.bed_is_taken(info.surface, &ends, len) {
+            return Err(Reject::Blocked);
+        }
+        Ok(())
+    }
+
+    /// Whether a new piece would run into the bank of a ramp, or is a ramp and would stand on other track.
+    fn meets_a_ramp(&self, s: SurfaceId, ends: &[RailEnd; 2], len: u32) -> bool {
+        self.tracks_near(s, extent(ends).grown(3)).into_iter().any(|e| {
+            let (_, i) = self.ents.locate(e).expect("live track");
+            let t = &self.rails.tracks[i];
+            is_ramp(ends) && runs_into(&t.ends, t.len, ends) || is_ramp(&t.ends) && runs_into(ends, len, &t.ends)
+        })
+    }
+
+    /// Whether a machine stands where a new piece would lie. A gate may.
+    fn bed_is_taken(&self, s: SurfaceId, ends: &[RailEnd; 2], len: u32) -> bool {
+        let mut last = EntityId::NONE;
+        extent(ends).grown(2).tiles().any(|(x, y)| {
+            let e = self.surfaces[s.idx()].at(x, y);
+            if e.is_none() || e == last || self.is_gate(e) {
+                return false;
+            }
+            last = e;
+            self.ents.info(e).is_some_and(|i| bed_meets(ends, len, self.rect(i)))
+        })
+    }
+
+    /// Whether a machine on these tiles would stand on track or in the bank of a ramp.
+    pub(crate) fn on_track(&self, s: SurfaceId, r: TileRect) -> bool {
+        self.rails.nets.get(s.idx()).is_some() && self.tracks_near(s, r.grown(2)).into_iter().any(|e| {
+            let (_, i) = self.ents.locate(e).expect("live track");
+            let t = &self.rails.tracks[i];
+            t.ends.iter().any(|e| e.layer == 0) && bed_meets(&t.ends, t.len, r)
+        })
     }
 
     fn piece_row(&self, net: &SurfaceRail, p: PieceId) -> &TrackRow {
@@ -1407,6 +1455,47 @@ fn crosses(a: &TrackRow, b: &TrackRow) -> bool {
                 let span = |a: i32, b: i32, c: i32, d: i32| a.min(b) <= c.max(d) && c.min(d) <= a.max(b);
                 span(p.x, q.x, r.x, s.x) && span(p.y, q.y, r.y, s.y)
             }
+        })
+    })
+}
+
+fn is_ramp(ends: &[RailEnd; 2]) -> bool {
+    ends[0].layer != ends[1].layer
+}
+
+/// The tiles between both ends.
+fn extent(ends: &[RailEnd; 2]) -> TileRect {
+    let [a, b] = ends.map(|e| e.pos);
+    let ((x0, y0), (x1, y1)) = (Pos::new(a.x.min(b.x), a.y.min(b.y)).tile(), Pos::new(a.x.max(b.x), a.y.max(b.y)).tile());
+    TileRect { x0, y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }
+}
+
+/// Whether the bed of a piece touches the bank of a ramp.
+fn runs_into(ends: &[RailEnd; 2], len: u32, ramp: &[RailEnd; 2]) -> bool {
+    let [p, q] = ramp.map(|e| e.pos);
+    // A ramp climbs along an axis.
+    let (w, h) = if p.x == q.x { (rule::RAMP_SIDE, rule::RAMP_LONG) } else { (rule::RAMP_LONG, rule::RAMP_SIDE) };
+    bed_in(ends, len, (p.x + q.x, p.y + q.y), (2 * w, 2 * h))
+}
+
+/// Whether the bed of a piece touches a machine on these tiles.
+fn bed_meets(ends: &[RailEnd; 2], len: u32, r: TileRect) -> bool {
+    bed_in(ends, len, ((2 * r.x0 + r.w) * FX, (2 * r.y0 + r.h) * FX), (r.w * FX - 2 * rule::BESIDE, r.h * FX - 2 * rule::BESIDE))
+}
+
+/// Whether some of the bed of a piece, cut off square at its ends, lies in a box, given by twice its middle and by its size.
+fn bed_in(ends: &[RailEnd; 2], len: u32, twice: (i32, i32), size: (i32, i32)) -> bool {
+    let inside = |x: i32, y: i32| (2 * x - twice.0).abs() < size.0 && (2 * y - twice.1).abs() < size.1;
+    let wide: &[i32] = if is_ramp(ends) { &[rule::RAMP_SIDE, 256, 100, 0] } else { &[rule::BED, 90, 0] };
+    let steps = len.div_ceil(32).max(1);
+    let at = |i: u32| point_on(ends, len, i * len / steps).pos;
+    (0..=steps).any(|i| {
+        let (here, from, to) = (at(i), at(i.saturating_sub(1)), at((i + 1).min(steps)));
+        let (dx, dy) = ((to.x - from.x) as i64, (to.y - from.y) as i64);
+        let l = ((dx * dx + dy * dy) as u64).isqrt().max(1) as i64;
+        wide.iter().any(|&w| {
+            let (ax, ay) = ((-dy * w as i64 / l) as i32, (dx * w as i64 / l) as i32);
+            inside(here.x + ax, here.y + ay) || inside(here.x - ax, here.y - ay)
         })
     })
 }

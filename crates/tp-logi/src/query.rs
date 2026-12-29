@@ -9,6 +9,8 @@ pub struct RobotView {
     pub robot: RobotId,
     pub spec: RobotSpecId,
     pub tag: u32,
+    /// `NONE` far from every network.
+    pub net: NetId,
     pub state: State,
     pub pos: Pos,
     /// End of the current leg, for its heading; equal to `pos` when hovering.
@@ -61,6 +63,7 @@ impl Logi {
             robot: id,
             spec: RobotSpecId(rob.spec),
             tag: rob.tag,
+            net: NetId(rob.net),
             state,
             pos: self.position(id.0),
             to: rob.to,

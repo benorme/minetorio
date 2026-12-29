@@ -455,6 +455,8 @@ public final class Layout {
 
 	/** A pump that draws from the tile before it, not from a pipe. */
 	public static final int PUMP_GROUND = 1;
+	/** A robot: it is built by letting go of it, and then stands nowhere. */
+	public static final int LET_GO = 1;
 
 	public static final int PF_BELT = 1;
 	public static final int PF_ARM = 2;

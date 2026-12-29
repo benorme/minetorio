@@ -44,6 +44,11 @@ public final class Protos {
 			return (this.flags & flag) != 0;
 		}
 
+		/** A robot: it is built by letting go of it, and then stands nowhere. */
+		public boolean letGo() {
+			return this.entityClass == Layout.CLASS_INERT && this.variant == Layout.LET_GO;
+		}
+
 		public boolean makes(RecipeProto r) {
 			return (this.categories & r.categories()) != 0;
 		}

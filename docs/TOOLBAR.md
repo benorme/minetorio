@@ -18,7 +18,7 @@ Whoever uses none of this has Minecraft's toolbar, unchanged, in a world with a 
 
 | | An item of the factory | A thing of Minecraft's | Either, in a slot the player has set |
 |---|---|---|---|
-| Number on the slot | all one carries | that of the stack | all one carries |
+| Number on the slot | that of the stack; on a pale icon all one carries | that of the stack | as for the factory's |
 | The last piece is used | next stack from the bag; none left: a pale icon stays | slot is empty | as for the factory's |
 | Some come in again | go to the pale icon's slot | first free slot | go to their slot |
 | Something else is picked up | goes past the pale icon, as long as there is other room | first free slot | goes past it |
@@ -82,4 +82,5 @@ not have. It needs neither the small map nor the free mouse and stands on `main`
 
 What the original does is from its public wiki (*Quickbar*) as far as a search shows it: this machine may not open
 `wiki.factorio.com` or `lua-api.factorio.com`. **Not found there, so from memory and to be checked against the game:** that the number counts the
-whole bag, and how pale the icon is.
+whole bag, and how pale the icon is. There a thing is on the bar once; here two stacks of it can lie side by side, and the whole number on both
+would count them twice. So a stack has its own number.

@@ -26,8 +26,25 @@ public final class Carried {
 	private static final double STEP = 1;
 	private static double last = Double.NaN;
 	private static double pace = PACE;
+	/** How far they were carried in this tick, by belts and trains. */
+	private static double east;
+	private static double south;
 
 	private Carried() {
+	}
+
+	/** Before any of it. */
+	public static void begin() {
+		east = south = 0;
+	}
+
+	/** What the player was carried east in this tick, which the game would take for walking: legs would run and the body turn. */
+	public static double east() {
+		return east;
+	}
+
+	public static double south() {
+		return south;
 	}
 
 	/** After the player's own step, within their tick. */
@@ -56,13 +73,21 @@ public final class Carried {
 			return;
 		}
 
-		// Moved, but not walking: what follows from a step of their own stays as it was.
+		move(player, way);
+	}
+
+	/** Moved, but not walking: what follows from a step of their own stays as it was. */
+	static void move(LocalPlayer player, Vec3 way) {
 		Vec3 own = player.getDeltaMovement();
 		boolean ground = player.onGround();
 		boolean against = player.horizontalCollision;
 		float walked = player.moveDist;
 		player.moveDist = -Float.MAX_VALUE;
+		double x = player.getX();
+		double z = player.getZ();
 		player.move(MoverType.SELF, way);
+		east += player.getX() - x;
+		south += player.getZ() - z;
 		player.moveDist = walked;
 		player.horizontalCollision = against;
 		player.setDeltaMovement(own);

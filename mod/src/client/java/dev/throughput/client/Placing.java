@@ -17,9 +17,11 @@ import dev.throughput.world.Reach;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Shore;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.TrackGrid;
 import dev.throughput.world.Volume;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
@@ -191,6 +193,10 @@ public final class Placing {
 			return null;
 		}
 
+		if (held.p.letGo()) {
+			return at.machine ? null : letGo(mc, held, at);
+		}
+
 		int dir = held.p.is(Layout.PF_TURNS) ? ahead(mc) + turned & 15 : 0;
 
 		if (last != null && last.proto == held.proto && run.contains(key(at.tx, at.tz))) {
@@ -214,6 +220,10 @@ public final class Placing {
 		if (held.stock()) {
 			x = centre(at.tx, at.x, w);
 			z = centre(at.tz, at.z, d);
+		} else if (TrackGrid.keeps(held.p)) {
+			// Not rounded yet: its own grid is wider.
+			x = (int) Math.floor(at.x * 256);
+			z = (int) Math.floor(at.z * 256);
 		}
 
 		int[] before = at.face == Direction.UP ? before(mc, held, x, at.y, z, w, d) : null;
@@ -225,6 +235,16 @@ public final class Placing {
 		}
 
 		return g.clear || !at.machine ? g : null;
+	}
+
+	/** A robot flies off from where it is let go, over whatever is there. One held towards a machine leaves that its click, or a roboport could not be opened to put it in. */
+	private static @Nullable Ghost letGo(Minecraft mc, Held held, Pointed at) {
+		ThroughputClient.View view = ThroughputClient.view(mc.level, at.y);
+		// From the middle of the tile under the cross, or the outline would lie beside it.
+		int x = at.tx * 256 + 128;
+		int z = at.tz * 256 + 128;
+		boolean near = view != null && SimHost.inReach(mc.player, view.surface(), new ChunkData.Entity(-1, held.proto, x, z, 0, 0, 0), held.p);
+		return near ? new Ghost(held.proto, held.quality, x, at.y, z, 0, 1, 1, held.p.height(), true) : null;
 	}
 
 	/** What is this large is not built over whoever builds it, but before them, or they would see nothing else. In tiles, and in blocks. */
@@ -309,8 +329,10 @@ public final class Placing {
 	}
 
 	/** The item in hand at a place, and whether it can be built there as far as can be told here. */
-	private static Ghost at(Minecraft mc, Held held, int x, int y, int z, int dir) {
+	private static Ghost at(Minecraft mc, Held held, int nearX, int y, int nearZ, int dir) {
 		Protos.EntityProto p = held.p;
+		int x = TrackGrid.x(p, dir, nearX);
+		int z = TrackGrid.z(p, dir, nearZ);
 		boolean sideways = (dir & 7) == 4;
 		Ghost g = new Ghost(held.proto, held.quality, x, y, z, dir, sideways ? p.h() : p.w(), sideways ? p.w() : p.h(), p.height(), true);
 		return clear(mc, held, g) ? g : new Ghost(g.proto, g.quality, x, y, z, dir, g.w, g.d, g.height, false);
@@ -362,11 +384,24 @@ public final class Placing {
 			}
 		}
 
+		ChunkData.Rail piece = TrackGrid.piece(p, g.x, g.z, g.dir);
+
+		for (int cz = g.minZ() - 3 >> 5; view != null && p.entityClass() != Layout.CLASS_GATE && cz <= g.minZ() + g.d + 3 >> 5; cz++) {
+			for (int cx = g.minX() - 3 >> 5; cx <= g.minX() + g.w + 3 >> 5; cx++) {
+				SimClient.Statics s = view.statics().peek(view.surface(), cx, cz);
+
+				if (s != null && Arrays.stream(s.rails()).anyMatch(r -> piece != null ? TrackGrid.meet(piece, r) : TrackGrid.under(r, g.minX(), g.minZ(), g.w, g.d))) {
+					return false;
+				}
+			}
+		}
+
 		for (int tz = g.minZ(); view != null && tz < g.minZ() + g.d; tz++) {
 			for (int tx = g.minX(); tx < g.minX() + g.w; tx++) {
 				ChunkData.Entity o = view.statics().peekAt(view.surface(), tx, tz);
+				Protos.EntityProto there = o == null ? null : view.sim().entity(o.proto());
 
-				if (o != null && !shares(p, g, o, view.sim().entity(o.proto()))) {
+				if (o != null && !shares(p, there) && (piece == null || there == null || TrackGrid.under(piece, o.minX(there), o.minZ(there), o.width(there), o.depth(there)))) {
 					return false;
 				}
 			}
@@ -378,12 +413,11 @@ public final class Placing {
 	}
 
 	/** Track crosses track, and a gate stands on it; nothing else shares a tile. */
-	private static boolean shares(Protos.EntityProto p, Ghost g, ChunkData.Entity o, Protos.@Nullable EntityProto there) {
+	private static boolean shares(Protos.EntityProto p, Protos.@Nullable EntityProto there) {
 		int a = p.entityClass();
 		int b = there == null ? -1 : there.entityClass();
-		boolean same = o.x() == g.x && o.z() == g.z && (o.dir() - g.dir & 7) == 0;
-		return a == Layout.CLASS_TRACK && b == Layout.CLASS_TRACK && !same || a == Layout.CLASS_TRACK && b == Layout.CLASS_GATE
-				|| a == Layout.CLASS_GATE && b == Layout.CLASS_TRACK;
+		// What has to do with track has been asked before, by the ends of the pieces.
+		return b == Layout.CLASS_TRACK || a == Layout.CLASS_TRACK && b == Layout.CLASS_GATE;
 	}
 
 	// ---- what is pointed at ----
@@ -561,6 +595,14 @@ public final class Placing {
 	}
 
 	private static void press(Minecraft mc, Held held, Ghost g) {
+		if (held.p.letGo()) {
+			// One for each press, and nothing will ever stand there to be waited for.
+			send(mc, g);
+			mc.player.swing(InteractionHand.MAIN_HAND, held.stack.getInteractAnimation(), false);
+			spent = mc.player.getInventory().getSelectedSlot();
+			return;
+		}
+
 		Pointed at = pointed(mc);
 
 		if (at == null || last == null || last.proto != g.proto || last.y != g.y || !run.contains(key(at.tx, at.tz))) {

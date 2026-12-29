@@ -10,7 +10,7 @@ use tp_rail::SignalState;
 use tp_sim::entity::EntityInfo;
 use tp_sim::proto::*;
 use tp_sim::rail_build::{CarSetup, Guard, StopSetup, TrainSetup};
-use tp_sim::rail_geom::{shape, track, RailEnd};
+use tp_sim::rail_geom::{grid, on_grid, shape, track, RailEnd};
 use tp_sim::rail_sched::{TrainRecord, TrainSchedule, WaitCond, WaitFor};
 use tp_sim::rail_testing::rail_protos;
 use tp_sim::*;
@@ -209,6 +209,7 @@ fn the_table_has_the_shape_of_every_exported_piece() {
         let (rel, len) = shape(kind, up, d).unwrap_or_else(|| panic!("no shape for {kind} {up} {d:?}"));
         let abs = rel.map(|r| RailEnd { pos: Pos::new(r.pos.x + c.x, r.pos.y + c.y), ..r });
         assert_eq!((abs, len as i64), (ends(e), e.get("length").int()), "{kind} {up} {d:?}");
+        assert!(on_grid(c, grid(kind, d).unwrap()), "{kind} {up} {d:?} at {c:?}");
         *seen.entry((kind, up, d.0)).or_default() += 1;
     }
     println!("{} shapes seen on {} pieces", seen.len(), seen.values().sum::<u32>());

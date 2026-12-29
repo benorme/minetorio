@@ -64,6 +64,17 @@ public final class Volume {
 		return n == 0 ? 0 : n - 1 + quarters(column, n - 1) / 4.0;
 	}
 
+	/** How high each block of the footprint stands, in blocks, row by row, facing north. */
+	float[] heights() {
+		float[] out = new float[this.fill.length];
+
+		for (int i = 0; i < out.length; i++) {
+			out[i] = (float) top(this.fill[i]);
+		}
+
+		return out;
+	}
+
 	/** How high the highest column stands, in blocks. */
 	public double top() {
 		double top = 0;
@@ -179,7 +190,7 @@ public final class Volume {
 			v.rock = trunk == null ? m.rocks() : new ModelInfo.Rock[] {trunk};
 		}
 
-		boolean flat = p.is(Layout.PF_BELT) && p.variant() == Layout.BELT_PLAIN || p.name().contains("rail") && m == null;
+		boolean flat = p.is(Layout.PF_BELT) && p.variant() == Layout.BELT_PLAIN || m == null && (p.entityClass() == Layout.CLASS_TRACK || p.name().contains("rail"));
 
 		if (m != null && !flat) {
 			for (ModelBox b : m.boxes()) {

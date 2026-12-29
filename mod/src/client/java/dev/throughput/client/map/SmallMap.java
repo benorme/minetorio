@@ -328,7 +328,7 @@ public final class SmallMap {
 			} else if (out[i] == Colours.TREE) {
 				continue;
 			} else if (ore != 0) {
-				out[i] = of(ModelInfo.of(protos.resources.get(ore - 1).name()));
+				out[i] = Colours.ore(protos.resources.get(ore - 1).name());
 			} else {
 				out[i] = tile == Layout.TILE_NONE ? Colours.NOTHING : ground.computeIfAbsent(tile, t -> Colours.ground(protos.tiles.get(t)));
 			}
@@ -430,11 +430,35 @@ public final class SmallMap {
 	}
 
 	private static void show(Land l, byte[] dots) {
+		byte[] before = l.dots;
 		l.dots = dots;
 
 		if (texture != null && lands.get(key(l.cx, l.cz)) == l && texture.holds(l.cx, l.cz)) {
-			texture.put(l.cx, l.cz, dots);
+			put(l);
+
+			// The field of ore next door may end here, or go on.
+			for (int i = 0; i < 9; i++) {
+				int dx = i % 3 - 1;
+				int dz = i / 3 - 1;
+				Land n = lands.get(key(l.cx + dx, l.cz + dz));
+
+				if (i != 4 && n != null && n.dots != null && texture.holds(n.cx, n.cz)
+						&& (Colours.reaches(n.dots, -dx, -dz) || Colours.reaches(before, dx, dz) || Colours.reaches(dots, dx, dz))) {
+					put(n);
+				}
+			}
 		}
+	}
+
+	private static void put(Land l) {
+		byte[][] nine = new byte[9][];
+
+		for (int i = 0; i < 9; i++) {
+			Land n = lands.get(key(l.cx + i % 3 - 1, l.cz + i / 3 - 1));
+			nine[i] = n == null ? null : n.dots;
+		}
+
+		texture.put(l.cx, l.cz, Colours.drawn(nine));
 	}
 
 	private static void forget() {
@@ -467,6 +491,11 @@ public final class SmallMap {
 	private static int under(int height) {
 		int side = side(height);
 		return side == 0 ? MARGIN : side + 2 * MARGIN + (Strip.shown() ? Strip.HIGH + 1 : 0);
+	}
+
+	/** Where map, strip and buttons end, from the top; 0 without a map. */
+	public static int foot() {
+		return shown == 0 || covered() ? 0 : under(Minecraft.getInstance().getWindow().getGuiScaledHeight()) + Buttons.SIZE + 2;
 	}
 
 	/** Whether the mouse is on the strip below the map. */
@@ -547,7 +576,12 @@ public final class SmallMap {
 			for (int cx = Math.floorDiv((int) Math.floor(x - half), Layout.CHUNK); cx <= Math.floorDiv((int) Math.floor(x + half), Layout.CHUNK); cx++) {
 				if (!texture.holds(cx, cz)) {
 					Land l = lands.get(key(cx, cz));
-					texture.put(cx, cz, l == null ? null : l.dots);
+
+					if (l == null || l.dots == null) {
+						texture.put(cx, cz, null);
+					} else {
+						put(l);
+					}
 				}
 			}
 		}
@@ -591,8 +625,14 @@ public final class SmallMap {
 		for (int pass = 0; pass < 2; pass++) {
 			int out = 1 - pass;
 
-			for (int row = 0; row < 6; row++) {
-				g.fill(-row - out, 2 * row - 7 - out, row + 1 + out, 2 * row - 5 + out, pass == 0 ? 0xFF000000 : colour);
+			// Longer than wide and with a notch at the back, or one of the other corners could be its point.
+			for (int row = 0; row < 8; row++) {
+				int wide = (5 * row + 3) / 7;
+				int gap = row - 4;
+				int top = 2 * row - 9;
+				int fill = pass == 0 ? 0xFF000000 : colour;
+				g.fill(-wide - out, top - out, (gap < 1 ? 1 : 1 - gap) + out, top + 2 + out, fill);
+				g.fill(Math.max(0, gap) - out, top - out, wide + 1 + out, top + 2 + out, fill);
 			}
 		}
 

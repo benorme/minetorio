@@ -776,7 +776,7 @@ pub const TABLE_ITEMS: u32 = 1;
 /// w u8, h u8 (tiles, facing north), height u8 (blocks), flags u8 (PF_*),
 /// class u8 (CLASS_*), module_slots u16, categories u64 (recipes it can make),
 /// variant u8 (BELT_* for belts, the side of the square a drill works in tiles,
-/// PUMP_GROUND for a pump that draws from the ground, else 0),
+/// PUMP_GROUND for a pump that draws from the ground, RAIL_* for track, LET_GO for a robot, else 0),
 /// filter_slots u16, mask u64 (the ground it cannot stand on, see TABLE_TILES),
 /// speed u16 (of a belt, 1/256 tile a tick, else 0), points u8 (where an arrow on
 /// one that faces north points, in sixteenths; 255 = it has no front)
@@ -846,6 +846,8 @@ pub const BELT_LANE_SPLITTER: u8 = 5;
 
 /// A pump that draws from the tile before it, not from a pipe.
 pub const PUMP_GROUND: u8 = 1;
+/// `variant` of a robot: it is built by letting go of it, and then stands nowhere.
+pub const LET_GO: u8 = 1;
 
 pub const PF_BELT: u8 = 1;
 pub const PF_ARM: u8 = 2;

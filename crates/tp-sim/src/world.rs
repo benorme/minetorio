@@ -785,7 +785,10 @@ impl World {
             }
             ActionKind::Build { surface, proto, pos, dir, quality, force } => {
                 let force = self.acting_force(player, force)?; // world-fix
-                self.build(EntityInfo { pos, proto, surface, dir, quality, force }, player)?;
+                let info = EntityInfo { pos, proto, surface, dir, quality, force };
+                if !self.release_robot(&info)? {
+                    self.build(info, player)?;
+                }
             }
             ActionKind::Mine { entity } => {
                 let proto = self.ents.info(entity).map(|i| i.proto);
@@ -816,8 +819,13 @@ impl World {
                 let n = self.put_robots(entity, stack, u64::MAX)?;
                 self.give(player, ItemStack { count: stack.count - n, ..stack });
             }
-            ActionKind::TakeStack { entity, role: role::ROBOTS, item, count, .. } => {
-                let st = self.take_robots(entity, item, count)?;
+            // Whoever only says "into it" need not know that a roboport keeps robots apart from the rest.
+            ActionKind::PutStack { entity, slot: ANY_SLOT, stack, .. } if self.roboport_row(entity).is_some() && self.robots.spec_of(stack.item).is_some() => {
+                let n = self.put_robots(entity, stack, u64::MAX)?;
+                self.give(player, ItemStack { count: stack.count - n, ..stack });
+            }
+            ActionKind::TakeStack { entity, role: role::ROBOTS, slot, item, count } => {
+                let st = self.take_robots(entity, slot, item, count)?;
                 self.give(player, st);
             }
             kind @ (ActionKind::SetRequests { .. }
@@ -1041,7 +1049,7 @@ impl World {
         // --- rail ---
         // A gate may stand on track. --- combat ---
         let gate = matches!(p.data, EntityData::Gate {});
-        if p.solid && !gate && self.track_in(info.surface, self.rect(info)) {
+        if p.solid && !gate && self.on_track(info.surface, self.rect(info)) {
             return Err(Reject::Blocked);
         }
         self.ground_fits(info)?; // space
@@ -1300,6 +1308,7 @@ impl World {
             (Class::Drill | Class::Lab, role::MODULES) if self.protos.items[st.item.idx()].is_module => 1,
             // The slots' own filters sort the packs.
             (Class::Lab, role::INPUT) => stack,
+            (Class::Roboport, role::MAIN) if self.roboport_row(id).is_some_and(|p| self.roboport_kits(p, st.item, st.quality, 1).is_some()) => stack, // robots
             // --- rail ---
             (Class::Stock, role::MAIN) => stack,
             (Class::Turret, role::AMMO) if self.turret_eats(i, st.item) => stack, // combat

@@ -1,9 +1,10 @@
 -- Follow a small set of entities through time.
--- config: ticks, every, and either units = {unit numbers} or
+-- config: ticks, every, and either robots = true, units = {unit numbers} or
 -- box = {x0, y0, x1, y1} in tiles with surface = name or index.
 local entity = require("lib.entity")
 local export = require("lib.export")
 local out = require("lib.out")
+local robots = require("lib.robots")
 
 local trace = {}
 
@@ -11,7 +12,9 @@ local writer, watched, samples, rows, finished
 
 function trace.start(config)
   watched, samples, rows, finished = {}, 0, 0, false
-  if config.units then
+  if config.robots then
+    -- Not single things: every network as a whole.
+  elseif config.units then
     for _, id in ipairs(config.units) do
       local e = game.get_entity_by_unit_number(id)
       if not e then error("trace: no entity with unit number " .. id) end
@@ -48,6 +51,7 @@ function trace.sample(config, elapsed)
   if finished then return end
   if elapsed % config.every == 0 then
     samples = samples + 1
+    if config.robots then rows = rows + robots.sample(function(r) writer:put(r) end) end
     for _, e in ipairs(watched) do
       if e.valid then
         local r = entity.record(e, entity.context())

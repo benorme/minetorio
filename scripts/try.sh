@@ -64,6 +64,10 @@ while [ "$(wc -w <<<"$done")" -lt $# ] && [ "$(date +%s)" -lt $ends ]; do
 		line=${*:$((n + 1)):1}
 		if [ "$(cat "$out/$n/exit" 2>/dev/null)" = 0 ]; then
 			echo "PASS  $line  ($out/$n)"
+		elif [ ! -s "$out/$n/exit" ]; then
+			# The machine was stopped from outside, by its time limit or by GitHub: that says nothing about the commit.
+			failed=1
+			echo "CUT OFF, not failed: send it again  $line  ($out/$n/log)"
 		else
 			failed=1
 			echo "FAIL  $line  ($out/$n/log)"
@@ -73,7 +77,7 @@ while [ "$(wc -w <<<"$done")" -lt $# ] && [ "$(date +%s)" -lt $ends ]; do
 	done
 done
 if [ "$(wc -w <<<"$done")" -lt $# ]; then
-	echo "FAIL  not all came back in time; look at the repository's Actions page, branch try/$name"
+	echo "CUT OFF, not failed: not all came back in time; look at the repository's Actions page, branch try/$name"
 	exit 1
 fi
 g push -q origin ":refs/heads/try/$name"

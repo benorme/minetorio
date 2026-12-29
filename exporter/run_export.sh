@@ -2,18 +2,19 @@
 # Export a save into a Throughput bundle, or trace a few entities over time.
 #
 #   run_export.sh <save.zip> <bundle-out-dir>
-#   run_export.sh <save.zip> <out-dir> --trace <box|units> --ticks <n> --every <k>
+#   run_export.sh <save.zip> <out-dir> --trace <box|units|robots> --ticks <n> --every <k>
 #   run_export.sh <save.zip> <bundle-dir> --charted   adds charted.jsonl to a bundle of that save
 #
 #   box    surface:x0,y0,x1,y1   in tiles, e.g. nauvis:-20,-20,20,20
 #   units  units:12,34,56        unit numbers
+#   robots                       what the robots of every network do
 #
 # The save is copied first and never written. The game runs headless with its
 # own config, mod folder and write folder under $TP_WORK (default
 # <repo>/local/factorio-run). FACTORIO overrides the binary.
 set -euo pipefail
 
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 die() { echo "run_export: $*" >&2; exit 1; }
 
 here="$(cd "$(dirname "$0")" && pwd)"
