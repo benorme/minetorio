@@ -29,7 +29,7 @@ The owner on the graphs: drawn at the screen's full real resolution, not in bloc
 |---|---|---|
 | 9 | Steam from steam engines and turbines, smoke from boilers, and the like wherever it fits (furnaces, refineries, drills' dust, welding sparks, rocket silo, locomotives) | in the main version, waits for the owner's look: engines, turbines, boilers, exchangers, furnaces, foundries, plants, drills, silo, locomotives. Later: the cloud of a rocket launch, smoking chimneys on Vulcanus |
 | 10 | Arms do not clip into what stands beside them | the arm bends at its joints: cuts of 112 cm become 5 cm at most, by calculation; being built. The owner on the pictures: "looking good". **Asked for with it:** the gripper faces the building when it puts something in, and there is a move of putting down that one can see, not only a swing there and back. The arm must not get slower by it. **And** (the owner, on the bulk inserter at the lab): **an arm must not go through itself either**, and the same is looked at for everything else that moves: turrets, silo, recycler, pumpjack, roboport and so on. Being built: its own parts count as obstacles, and a test keeps it so |
-| 11 | What one bumps into fits what one sees, for every object | trees done; measured for the rest (solar panels, poles, signals, assemblers stop one too early); after the arms, from the drawn bodies |
+| 11 | What one bumps into fits what one sees, for every object | every machine: built and tested against 780 machines from four sides (`land/solid-parts`), in the check now. Trees and trains are in the main version |
 | 12 | Pick-block takes the item of what one points at. Written once, and it does not work for the owner: find out why, in creative and in survival, for machines, belts, track, floors, trains | in the main version, waits for the owner's look: machines, belts, arms, carriages, bent track and ore, in creative and in survival, with the key set in Minecraft's controls. Open question to the owner: a picked belt turns along when one turns round; in the original it goes on pointing the same way |
 | 13 | Are trains too fast? **Measure against the real game first**; if they are right, leave them | **measured: speeds are right** (82.8 tiles a second at most in both). They stopped too late, 3 to 11 % more track: mended, in the main version |
 | 14 | Better movement of biters | not begun |
@@ -45,7 +45,7 @@ The owner on the graphs: drawn at the screen's full real resolution, not in bloc
 | 18 | **What the Alt key does in the original, in 3D**: every machine gets a small soft black spot with what it makes and its modules, exactly as there (with filters, fluids and the rest that it shows). Drawn over the machine, always facing the player, flat pictures will do. Alt, which is Option on a Mac; to be changed in Minecraft's controls | in `main` since 2026-12-28 (key: left Alt, changeable); open: the owner's word on size, darkness and the violet diamonds for quality |
 | 19 | **Rule for all of the interface:** the same buttons in the same places as in the original, worked into Minecraft's look | rule for all screens from now on. **in the main version since 2026-12-29**: the menus of all machines anew. Waits for the owner to look at them. More buttons follow (`land/menu-buttons`) |
 | 20 | Minecraft's toolbar stays, and can do all that the original's can | **in the main version since 2026-12-28**: ten rows. Waits for the owner to try it |
-| 21 | The small map at the top right, with the original's option buttons by it | the map is **in the main version since 2026-12-28**, its buttons for statistics and research and the strip with the research since the 29th. Ores and wells in colours one can tell apart (790 to 792) come next |
+| 21 | The small map at the top right, with the original's option buttons by it | the map is **in the main version since 2026-12-28**, its buttons, the strip with the research and the colours of ores and wells (790 to 792) since the 29th |
 
 ## Opening and starting worlds (asked for 2026-12-28, wanted in the next version to play)
 
@@ -69,10 +69,10 @@ effects), **D** (the roboport, waits for a yes to drawings), **E** (trains, toge
 
 | # | Wish | State |
 |---|---|---|
-| 28 | **The original's inventory in creative mode**: its groups, rows and order, inside Minecraft's creative screen | built (`land/creative-tabs`): a tab for each group, search, a button for each quality. One proof is left |
+| 28 | **The original's inventory in creative mode**: its groups, rows and order, inside Minecraft's creative screen | built (`land/creative-tabs`): a tab for each group, search, a button for each quality; all proofs done, in the check now. Picture 794 |
 | 29 | Belt corners of the fastest belts have gaps and cut into themselves | **in the main version since 2026-12-29** (743, "Belts have my OK."). Waits for the owner to see it in the game |
-| 30 | Roboports: open them, see their robots and repair packs, and **put logistic and construction robots in by hand**, as in the original | built and tested in the game in survival and creative (`land/robots`), in the check now. A robot in the hand can be let go and flies to its network |
-| 31 | Only few robots are seen flying, perhaps only those in flight when the save was copied | **the original measured**: of 42,909 logistic robots on the main planet 125 on average are in the air, of 67,205 construction robots 12. Ours over the same ten minutes is being compared |
+| 30 | Roboports: open them, see their robots and repair packs, and **put logistic and construction robots in by hand**, as in the original | **in the main version since 2026-12-29**. A robot in the hand can be let go and flies to its network. Waits for the owner to try it |
+| 31 | Only few robots are seen flying, perhaps only those in flight when the save was copied | **measured, the same save, the same ten minutes**: on the main planet 125 of 42,909 logistic robots are in the air in the original and 161 in ours, on Vulcanus 17 and 19. So few is right. Being mended: robots far away are partly left out when drawn, and ours deliver more often than the original's |
 | 32 | A machine beside a pole does not always get power | **in the main version since 2026-12-29**: who has power is as in the original for 73,648 of 73,648 machines |
 | 33 | **The area a pole supplies is shown** when a pole, or anything that needs power, is about to be placed near it | built (`land/placing`), all its tests pass; lands together with the opening of older worlds |
 | 34 | Removing a pole does not always remove all its cables | **in the main version since 2026-12-29**: cables go with their pole |
@@ -90,10 +90,10 @@ effects), **D** (the roboport, waits for a yes to drawings), **E** (trains, toge
 | 46 | **The roboport drawn anew**: antennas in the present manner, but a round tower that bulges in the middle and is thicker at the ground than at the top; one large round opening at the top through which robots fly in and out; the antennas near the top, where they look good; robots charge hovering over small spikes with wire wound round them, and electricity arcs across to them | **765 approved** by the owner on 2026-12-29. In the mod's files (`land/roboport`); cost, art check and a film are left |
 | 47 | More movement of robots in and round roboports | built with 46: queueing, charging with arcs, sinking in, rising out |
 | 48 | **Laying track as in the original**: place the first piece, then the unplaced track grows after the player in blue, with curves where one goes left or right | built (`land/lay-track`): which piece may follow which is right in all 48 cases measured; not yet seen to work in the game |
-| 49 | Track can be placed inside other track | built with 30: 99.5 % of two million pairs of pieces as in the original |
+| 49 | Track can be placed inside other track | **in the main version since 2026-12-29**: 99.5 % of two million pairs of pieces as in the original |
 | 50 | **Wagons fill up visibly** with the very goods that are in them | built (`land/wagon-loads`), tests pass; needs pictures and the owner's yes |
 | 51 | Pumps attach to the wagon itself when they fill or empty it, with a small animation | package E, trains |
-| 52 | Locomotives and wagons cannot be taken away, and one walks through them | built and tested in the game (`land/solid-trains`), in the check now: one stands on trains, and a carriage is taken away with what is in it |
+| 52 | Locomotives and wagons cannot be taken away, and one walks through them | **in the main version since 2026-12-29**: one stands on trains, and a wagon is taken away with what is in it, proven with the original's rules. The same for a locomotive is still to be seen |
 | 53 | Standing over an ore field, a line of text by the crosshair says which ore it is | built (`land/placing`), all its tests pass; lands together with the opening of older worlds |
 | 54 | **The burner drill in a new world does not seem to work at the original's speed**, nor does the bar in its menu | **in the main version since 2026-12-29** as far as the drill and its speed go. **Cause found**: new creative worlds began with the bonuses of the owner's factory. The bar in the menu moves with the machine since the 29th |
 | 55 | Production figures are kept for ever, also after leaving the save | **proven** in the game: leaving, ending the game, a killed game (only what came after the last save is gone, five minutes at most), a game killed in the middle of saving. Left: the same with a copy of the owner's factory |
@@ -107,11 +107,11 @@ Gaps against the original that the tester and the agents met. They come after th
 | Gap | State |
 |---|---|
 | A better thing built over a lesser one (belt, chest, assembler, furnace), with all that was in it | the original is measured; being built (`land/build-over`) |
-| Wires laid and cut by hand | being built (`land/wires-by-hand`) |
+| Wires laid and cut by hand; copper, red and green wires hang on one line and cannot be told apart | being built (`land/wires-by-hand`) |
 | The settings of one machine copied to another | begun (`land/copy-settings`) |
 | Copy, cut and paste of an area, blueprints, planners, undo | planned after the two above |
 | No part in the electric network yet: agricultural tower, fusion reactor and generator, lightning rod and collector, railgun turret | next for the agent of the power poles |
-| Arms that lay onto a splitter fed one side only | mended, in the check now. Drills and machines that lay onto one by themselves: to be measured |
+| Arms that lay onto a splitter fed one side only | **in the main version since 2026-12-29**. Drills and machines that lay onto one by themselves: to be measured |
 | An arm that takes at the entry of an underground belt got too little or nothing | cause found, being mended (`land/arm-at-tunnel`); it is why green circuits come 3 to 4 % slow |
 | Worlds of an older version of the mod did not open in a newer one | being built (`land/older-worlds`); the next demo waits for it |
 
