@@ -58,8 +58,8 @@ The owner on the graphs: drawn at the screen's full real resolution, not in bloc
 
 | # | Wish | State |
 |---|---|---|
-| 22 | Laying concrete, landfill and other floors, and taking them up again | built (`land/floors-2`): laying, taking up, R turns the stripes; tests pass; in the version after this one. The edge of a real space platform is still to be proven |
-| 23 | **Landfill makes its ground under the water when a player lays it**, with the bed rising round it, as it is round landfill that came with the save | built with 22: the bed slopes off under water, and a lake can be filled and dug out again |
+| 22 | Laying concrete, landfill and other floors, and taking them up again | **in the main version since 2026-12-29**: laying, taking up, R turns the stripes. The edge of a real space platform has not been looked at yet. Waits for the owner to try it |
+| 23 | **Landfill makes its ground under the water when a player lays it**, with the bed rising round it, as it is round landfill that came with the save | **in the main version since 2026-12-29** with 22. Waits for the owner to try it |
 | 24 | Ore in worlds Minecraft makes: the owner asked how deep it goes and whether one can destroy it for good | answered; what digging by hand does is to be as in the original: a piece at a time, the ore stays until it is used up. **In the main version, with 4** |
 
 ## Found by the owner while playing the fourth demo (2026-12-28, evening)
@@ -86,18 +86,18 @@ effects), **D** (the roboport, waits for a yes to drawings), **E** (trains, toge
 | 42 | Placing an inserter: **a line across, one tile away, where it takes from, and the arrow one tile away, where it puts down**, not an arrow at the inserter's own front | **in the main version since 2026-12-29**. Waits for the owner to try it |
 | 43 | **The small lamps on assemblers go red when nothing is made**, and so on every machine that can have it | built (`land/lamps`): green, red, dark without power (744), amber when goods cannot leave (745). **Needs the owner's yes** to 744, 745, 746 |
 | 44 | Placing an underground belt outlines the part under the ground in blue on the surface; the outline goes when the other end is too far | **in the main version since 2026-12-29**. Waits for the owner to try it |
-| 45 | **Steam from steam engines is far too small: massive and billowing.** Boiler smoke is better, but denser and a bit larger. Both last longer as they rise | built (`land/big-steam`), film shown; its cost close by was a little over the limit, mended and being measured again |
-| 46 | **The roboport drawn anew**: antennas in the present manner, but a round tower that bulges in the middle and is thicker at the ground than at the top; one large round opening at the top through which robots fly in and out; the antennas near the top, where they look good; robots charge hovering over small spikes with wire wound round them, and electricity arcs across to them | drawn anew three times; **765 approved** on 2026-12-29 and built (`land/roboport`), film ready; last measurement of its cost |
-| 47 | More movement of robots in and round roboports | built with 46: queueing, charging with arcs, sinking in, rising out |
-| 48 | **Laying track as in the original**: place the first piece, then the unplaced track grows after the player in blue, with curves where one goes left or right | built (`land/lay-track`): which piece may follow which is right in all 48 cases measured; not yet seen to work in the game |
+| 45 | **Steam from steam engines is far too small: massive and billowing.** Boiler smoke is better, but denser and a bit larger. Both last longer as they rise | built (`land/big-steam`), filmed over the owner's turbines; its cost is compared with today's steam, then it lands |
+| 46 | **The roboport drawn anew**: antennas in the present manner, but a round tower that bulges in the middle and is thicker at the ground than at the top; one large round opening at the top through which robots fly in and out; the antennas near the top, where they look good; robots charge hovering over small spikes with wire wound round them, and electricity arcs across to them | **in the main version since 2026-12-29**: drawing 765, approved on 2026-12-29. Waits for the owner to see it in the game |
+| 47 | More movement of robots in and round roboports | **in the main version since 2026-12-29** with 46: queueing, charging with arcs, sinking in, rising out |
+| 48 | **Laying track as in the original**: place the first piece, then the unplaced track grows after the player in blue, with curves where one goes left or right | built (`land/lay-track`), all tests pass; in the next version |
 | 49 | Track can be placed inside other track | **in the main version since 2026-12-29**: 99.5 % of two million pairs of pieces as in the original |
-| 50 | **Wagons fill up visibly** with the very goods that are in them | built (`land/wagon-loads`), tests pass; needs pictures and the owner's yes |
+| 50 | **Wagons fill up visibly** with the very goods that are in them | built (`land/wagon-loads`). Drawn anew because a full wagon looked like an empty one from the ground: 800, with 801 (smoke as hard as the engine works) and 802 (the cab). **Needs the owner's yes** |
 | 51 | Pumps attach to the wagon itself when they fill or empty it, with a small animation | drawn and filmed: 771. **Needs the owner's yes** |
 | 52 | Locomotives and wagons cannot be taken away, and one walks through them | **in the main version since 2026-12-29**: one stands on trains, and a wagon is taken away with what is in it, proven with the original's rules. The same for a locomotive is still to be seen |
 | 53 | Standing over an ore field, a line of text by the crosshair says which ore it is | **in the main version since 2026-12-29**. Waits for the owner to try it |
 | 54 | **The burner drill in a new world does not seem to work at the original's speed**, nor does the bar in its menu | **in the main version since 2026-12-29** as far as the drill and its speed go. **Cause found**: new creative worlds began with the bonuses of the owner's factory. The bar in the menu moves with the machine since the 29th |
 | 55 | Production figures are kept for ever, also after leaving the save | **proven** in the game: leaving, ending the game, a killed game (only what came after the last save is gone, five minutes at most), a game killed in the middle of saving. Left: the same with a copy of the owner's factory |
-| 56 | **The view stutters while one turns**: it stops at intervals | package B, first of all. On a quiet Mac with the owner's mods and without, picture by picture. Not to be put down to our tests until that is shown. First runs: the stutter is gone when Distant Horizons is left out. Whether our mod makes it work harder is being measured |
+| 56 | **The view stutters while one turns**: it stops at intervals | **measured on a quiet Mac**, three times each, turning in the owner's factory: 120 pictures a second with the edge smoothing of Distant Horizons off, 105 to 107 with it on, when the view also stands still for one picture some 14 times a second. Ours takes 0.15 to 0.45 ms of 9. Whether that was the stutter, only the owner can say |
 | 57 | **The owner's Mac stays free for the owner**, and everything can be stopped even when Claude cannot answer | `local/night/stop-all.py` stops all and keeps queued tests from starting. From now on tests run on GitHub; here only what needs the owner's Factorio or save, on few cores |
 
 ## Found by us, not asked for by the owner
@@ -106,14 +106,17 @@ Gaps against the original that the tester and the agents met. They come after th
 
 | Gap | State |
 |---|---|
-| A better thing built over a lesser one (belt, chest, assembler, furnace), with all that was in it | the original is measured; being built (`land/build-over`) |
-| Wires laid and cut by hand; copper, red and green wires hang on one line and cannot be told apart | being built (`land/wires-by-hand`) |
-| The settings of one machine copied to another | begun (`land/copy-settings`) |
-| Copy, cut and paste of an area, blueprints, planners, undo | planned after the two above |
+| A better thing built over a lesser one (belt, chest, assembler, furnace), with all that was in it | built (`land/build-over-2`): 64,640 pairs asked, none told otherwise than in the original; in the next version |
+| Wires laid and cut by hand; copper, red and green wires hang on one line and cannot be told apart | **in the main version since 2026-12-29** (key J) |
+| The settings of one machine copied to another | built (`land/copy-settings`, key V): 111 kinds, 12,321 pairs as in the original but for what does not exist here yet; in the next version |
+| Copy, cut and paste of an area, blueprints, planners, undo | things planned but not built yet stand there and can be built or taken back (`land/ghosts`); copy and paste follow |
 | No part in the electric network yet: agricultural tower, fusion reactor and generator, lightning rod and collector, railgun turret | next for the agent of the power poles |
 | Arms that lay onto a splitter fed one side only | **in the main version since 2026-12-29**. Drills and machines that lay onto one by themselves: to be measured |
-| An arm that takes at the entry of an underground belt got too little or nothing | cause found, being mended (`land/arm-at-tunnel`); it is why green circuits come 3 to 4 % slow |
-| Worlds of an older version of the mod did not open in a newer one | being built (`land/older-worlds`); the next demo waits for it |
+| An arm that takes at the entry of an underground belt got too little or nothing | mended with the fluids (`land/fluids`): processing units 576 for 577 in ten minutes of the owner's factory; in the next version |
+| Worlds of an older version of the mod did not open in a newer one | **in the main version since 2026-12-29**. Worlds under the mod's first name open under the new one |
+| With a shader pack in Iris, goods on belts, arms, wires, creatures and shots are not drawn | open; the owner has Iris, so it matters |
+| Interrupts of trains and platforms, a new platform from a silo, dropping goods from a hub: no button | built (`land/menu-interrupts`, `land/menu-platform`, `land/menu-drop`); the first in the next version |
+| Robots make far more trips than the original's (922 for 358): there a robot books a full load where it fetches | being built |
 
 Standing: it must run fast, the simulation above all; nothing may make multiplayer harder; nothing of the original game's in here.
 
