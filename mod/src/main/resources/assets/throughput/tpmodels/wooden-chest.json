@@ -1,4 +1,4 @@
-{"format":1,"name":"wooden-chest","footprint":[1,1],"height":21,"texture":"throughput:block/machine/wooden-chest","texture_size":[128,128],"pixels_per_block":32,"shape_key":"none","parts":[
+{"format":1,"name":"wooden-chest","footprint":[1,1],"height":21,"texture":"throughput:block/machine/wooden-chest","texture_size":[128,80],"pixels_per_block":32,"shape_key":"none","parts":[
 {"name":"body","boxes":[
 {"from":[6,0,3],"to":[10,4,29],"faces":{"up":[1,1,5,27],"west":[89,44,115,48],"east":[1,59,27,63],"north":[117,44,121,48],"south":[123,44,127,48]}},
 {"from":[22,0,3],"to":[26,4,29],"faces":{"up":[7,1,11,27],"west":[29,59,55,63],"east":[57,59,83,63],"north":[1,65,5,69],"south":[7,65,11,69]}},

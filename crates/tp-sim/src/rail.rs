@@ -18,7 +18,7 @@
 
 use crate::action::{role, ActionKind, Event, Reject};
 use crate::entity::{Class, EntityInfo, WaitKind};
-use crate::inventory::{cancel_waits, InvId, Inventories};
+use crate::inventory::{cancel_link, cancel_waits, InvId, Inventories};
 use crate::proto::*;
 use crate::stats::Count;
 use crate::rail_geom::{self as geom, nearest, point_on, RailEnd, Spot};
@@ -66,6 +66,9 @@ pub mod rule {
     pub const EPOCH: u64 = 1 << 32;
 }
 
+/// The colour of a stop or carriage nobody has painted.
+pub const NO_COLOUR: u32 = u32::MAX;
+
 state_struct! {
     #[derive(Clone, Copy, Debug)]
     pub struct TrackRow {
@@ -89,6 +92,8 @@ state_struct! {
         pub(crate) limit: u32,
         pub(crate) priority: u8,
         pub(crate) enabled: bool,
+        /// `0xRRGGBB` or [`NO_COLOUR`].
+        pub(crate) colour: u32 [since form::BUTTONS, else NO_COLOUR],
     }
 }
 state_struct! {
@@ -116,6 +121,8 @@ state_struct! {
         pub(crate) heat: u64,
         pub(crate) since: u64,
         pub(crate) burning: ItemId,
+        /// As that of a stop.
+        pub(crate) colour: u32 [since form::BUTTONS, else NO_COLOUR],
     }
 }
 state_struct! {
@@ -380,6 +387,20 @@ impl World {
         }
     }
 
+    /// The contents of a wagon were put in order. Arms may find room now, and it may
+    /// count as full, but its train has waited no less for that.
+    pub(crate) fn stock_sorted(&mut self, i: usize) {
+        let c = self.rails.stock[i];
+        if c.berthed {
+            cancel_link(&mut self.ents, &mut self.inv, c.id, 1);
+        }
+        self.inv.wake_remove(&mut self.ents, c.main);
+        if c.berthed {
+            self.listen(i);
+            self.rails.nets[c.surface.idx()].rail.touch(c.train, false);
+        }
+    }
+
     /// Sleep on both sides of a berthed carriage's inventory.
     fn listen(&mut self, i: usize) {
         let c = self.rails.stock[i];
@@ -625,7 +646,7 @@ impl World {
             Class::TrainStop => {
                 let id = self.ents.add(info, class, self.rails.stops.len() as u32);
                 let name = self.rails.name("").0;
-                let row = StopRow { id, stop: StopId::NONE, name, limit: tr::NO_LIMIT, priority: 50, enabled: true };
+                let row = StopRow { id, stop: StopId::NONE, name, limit: tr::NO_LIMIT, priority: 50, enabled: true, colour: NO_COLOUR };
                 self.rails.stops.push(row);
                 id
             }
@@ -656,6 +677,7 @@ impl World {
                     heat: 0,
                     since: 0,
                     burning: ItemId::NONE,
+                    colour: NO_COLOUR,
                 });
                 id
             }
@@ -762,17 +784,17 @@ impl World {
         match class {
             Class::Track => self.track_fits(info),
             Class::RailSignal => {
-                let (p, e) = self.signal_place(info).ok_or(Reject::NotSupported)?;
+                let (p, e) = self.signal_place(info).ok_or(Reject::NoTrack)?;
                 match self.rails.nets[info.surface.idx()].rail.has_signal(p, e) {
                     true => Err(Reject::Blocked),
                     false => Ok(()),
                 }
             }
-            Class::TrainStop => self.stop_place(info).map(|_| ()).ok_or(Reject::NotSupported),
+            Class::TrainStop => self.stop_place(info).map(|_| ()).ok_or(Reject::NoTrack),
             Class::Stock => {
                 // By its joints alone: the margin of a neighbour it is to couple
                 // with reaches over it.
-                let (part, head) = self.stock_place(info, 0).ok_or(Reject::NotSupported)?;
+                let (part, head) = self.stock_place(info, 0).ok_or(Reject::NoTrack)?;
                 let rail = &mut self.rails.nets[info.surface.idx()].rail;
                 match rail.is_vacant(head, part.joint_distance) {
                     Ok(true) => Ok(()),
@@ -1321,9 +1343,27 @@ impl World {
                 }
                 self.changed(entity);
             }
+            ActionKind::SetColour { entity, colour } => {
+                self.ents.locate(entity).ok_or(Reject::NoSuchEntity)?;
+                if !self.set_colour(entity, colour) {
+                    return Err(Reject::NotSupported);
+                }
+                self.changed(entity);
+            }
             _ => return Err(Reject::NotSupported),
         }
         Ok(())
+    }
+
+    /// Paint a stop or a carriage. False for anything else.
+    fn set_colour(&mut self, id: EntityId, colour: u32) -> bool {
+        let row = match self.ents.locate(id) {
+            Some((Class::TrainStop, i)) => &mut self.rails.stops[i].colour,
+            Some((Class::Stock, i)) => &mut self.rails.stock[i].colour,
+            _ => return false,
+        };
+        *row = if colour > 0xFF_FFFF { NO_COLOUR } else { colour };
+        true
     }
 
     pub(crate) fn stop_set(&mut self, id: EntityId, name: &str, limit: u32, priority: u8, enabled: bool) -> bool {

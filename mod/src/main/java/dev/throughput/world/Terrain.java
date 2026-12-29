@@ -3,9 +3,14 @@ package dev.throughput.world;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import java.util.HashSet;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Stream;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -36,6 +41,8 @@ public final class Terrain {
 	public static final class Rules {
 		private final Ground[] table;
 		private final Planet[] planets;
+		/** All that natural ground is made of here. */
+		private final Set<Block> natural = new HashSet<>();
 		/** Differs between worlds whose tile ids mean different things. */
 		final int stamp;
 
@@ -49,10 +56,31 @@ public final class Terrain {
 			}
 
 			this.stamp = h;
+
+			for (Ground g : this.table) {
+				if (g != null && g.natural() && g.form() != Ground.Form.NONE) {
+					Stream.concat(Stream.of(g.top()), Stream.of(g.under())).filter(Objects::nonNull).forEach(s -> this.natural.add(s.getBlock()));
+				}
+			}
+
+			for (Planet p : this.planets) {
+				Stream.of(p.shore, p.bed, p.deepBed).filter(Objects::nonNull).flatMap(Stream::of).forEach(s -> this.natural.add(s.getBlock()));
+				Stream.of(p.wild).filter(Objects::nonNull).flatMap(g -> Stream.of(g.top())).forEach(s -> this.natural.add(s.getBlock()));
+			}
+		}
+
+		/** Whether a block in the ground is somebody's own, and is not to vanish when a floor takes its place. */
+		boolean foreign(BlockState s) {
+			return !s.isAir() && s.getFluidState().isEmpty() && !s.canBeReplaced() && !Obstacles.ours(s) && !this.natural.contains(s.getBlock());
 		}
 
 		public Planet planet(int surface) {
 			return surface < this.planets.length ? this.planets[surface] : Planet.GREEN;
+		}
+
+		/** What a tile is made of, or null if it is none. */
+		@Nullable Ground ground(int tile) {
+			return tile >= 0 && tile < this.table.length ? this.table[tile] : null;
 		}
 
 		public Relief relief(ChunkData[] around, int surface) {
@@ -75,11 +103,30 @@ public final class Terrain {
 	@Nullable BlockState fluid;
 	/** Grows on top, or in the lowest block of water; or null. */
 	@Nullable BlockState plant;
+	/** Blocks of water if the tile is a lake's, 0 where the shore takes a block of it; -1 for all other ground. */
+	int depth;
 
 	Terrain(Planet planet, Relief relief, Tiles tiles) {
 		this.planet = planet;
 		this.relief = relief;
 		this.tiles = tiles;
+	}
+
+	/** What the tile of a block is made of. */
+	Ground kind(int x, int z) {
+		return this.relief.kind(Scale.tile(x), Scale.tile(z));
+	}
+
+	/** The column of a lake where the water is so deep; 0 is the shore. */
+	void pool(Ground lake, int x, int z, int depth) {
+		int share = share(x, z, Noise.at(x, z, 1));
+		this.depth = depth;
+		this.solid = Surfaces.GROUND_Y - depth;
+		this.fluid = depth == 0 ? null : lake.fluid();
+		this.top = (depth <= 2 ? this.planet.shore : depth <= 7 ? this.planet.bed : this.planet.deepBed)[share];
+		this.under = this.top;
+		this.soil = depth == 0 ? 2 : 1;
+		this.plant = depth >= 2 && lake.region() == Region.SEA && Noise.at(x, z, 3) < 0.35f * (Noise.patch(x, z, 9, 4) - 0.6f) ? SEAGRASS : null;
 	}
 
 	/** Works out one column of blocks. */
@@ -90,6 +137,7 @@ public final class Terrain {
 		this.fluid = null;
 		this.plant = null;
 		this.soil = 0;
+		this.depth = -1;
 
 		if (own.form() == Ground.Form.NONE) {
 			this.solid = -1;
@@ -110,10 +158,7 @@ public final class Terrain {
 
 		if (own.wet()) {
 			if (this.relief.taken(x, z)) {
-				this.solid = Surfaces.GROUND_Y;
-				this.top = this.planet.shore[share(x, z, grain)];
-				this.under = this.top;
-				this.soil = 2;
+				pool(own, x, z, 0);
 				return;
 			}
 
@@ -122,17 +167,7 @@ public final class Terrain {
 			// Past the edge the land itself decides where the water ends.
 			if (!unknown || deep > 0.5f) {
 				float rough = 1 + (Noise.smooth(x, z, 6, 2) - 0.5f) * 0.5f;
-				int depth = Math.clamp(Math.round(deep * rough), 1, own == Ground.LAVA ? 3 : Relief.DEEPEST);
-				this.solid = Surfaces.GROUND_Y - depth;
-				this.fluid = own.fluid();
-				this.top = (depth <= 2 ? this.planet.shore : depth <= 7 ? this.planet.bed : this.planet.deepBed)[share(x, z, grain)];
-				this.under = this.top;
-				this.soil = 1;
-
-				if (depth >= 2 && own.region() == Region.SEA && Noise.at(x, z, 3) < 0.35f * (Noise.patch(x, z, 9, 4) - 0.6f)) {
-					this.plant = SEAGRASS;
-				}
-
+				pool(own, x, z, Math.clamp(Math.round(deep * rough), 1, own == Ground.LAVA ? 3 : Relief.DEEPEST));
 				return;
 			}
 		}

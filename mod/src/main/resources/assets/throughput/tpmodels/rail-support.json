@@ -1,4 +1,4 @@
-{"format":1,"name":"rail-support","footprint":[3,3],"height":81,"texture":"throughput:block/machine/rail-support","texture_size":[256,256],"pixels_per_block":32,"shape_key":"none","parts":[
+{"format":1,"name":"rail-support","footprint":[3,3],"height":81,"texture":"throughput:block/machine/rail-support","texture_size":[256,240],"pixels_per_block":32,"shape_key":"none","parts":[
 {"name":"trestle","boxes":[
 {"from":[1,0,32],"to":[20,3,64],"faces":{"up":[114,69,133,101],"west":[209,207,241,210],"east":[1,214,33,217],"north":[1,219,20,222],"south":[22,219,41,222]}},
 {"from":[8,3,35],"to":[14,9,41],"faces":{"north":[237,173,243,179],"south":[245,173,251,179],"west":[181,182,187,188],"east":[189,182,195,188]}},

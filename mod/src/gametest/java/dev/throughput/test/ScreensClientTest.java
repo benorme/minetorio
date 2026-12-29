@@ -8,6 +8,7 @@ import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.screen.HandScreen;
 import dev.throughput.client.screen.SimScreen;
+import dev.throughput.client.screen.State;
 import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.nat.Circuit;
 import dev.throughput.nat.EntityDetail;
@@ -26,6 +27,7 @@ import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,6 +36,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
@@ -43,6 +46,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptio
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.render.GuiRenderer;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import net.minecraft.world.item.Items;
@@ -112,6 +117,10 @@ public final class ScreensClientTest implements FabricClientGameTest {
 				open(Path.of("../../../src/test/resources/line.tps").toAbsolutePath().normalize().toString());
 				scene("slots of a line", this::everySlot);
 				scene("pole", () -> pole("pole"));
+				scene("packs into a lab with Shift", this::packs);
+				scene("states of a line", this::states);
+				open(Path.of("../../../src/test/resources/rail.tps").toAbsolutePath().normalize().toString());
+				scene("colours on a small railway", this::colours);
 			}
 		}
 
@@ -460,6 +469,22 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			away();
 			shot("circuit-chest");
 		});
+		scene("sort a few", () -> {
+			Protos p = SimHost.active().protos();
+			visit(8);
+
+			for (int[] put : new int[][] {{1, 2}, {2, 0}, {3, 2}}) {
+				command("give @a throughput:item[throughput:sim_item=\"" + p.items.get(put[1]).name() + "\"] 3");
+				this.context.waitTicks(2);
+				this.context.runOnClient(mc -> ThroughputClient.sim().push(Action.putStack(8, Layout.ROLE_MAIN, put[0], put[1], p.baseQuality, 3)));
+			}
+
+			until("three stacks and a gap", () -> disorder(entity(8)) > 1 && contents(8).values().stream().mapToInt(n -> n).sum() == 9);
+			close();
+			sort(8);
+			check(contents(8).values().stream().mapToInt(n -> n).sum() == 9, "nothing is lost: " + contents(8));
+		});
+		scene("states of circuits", this::states);
 		scene("chest-full", () -> fullChest(8));
 	}
 
@@ -584,6 +609,10 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			shot("rail-signal");
 		});
 		scene("roboport", this::roboport);
+		scene("states", this::states);
+		scene("sort", () -> sort(find("a chest in disorder", Layout.CLASS_CHEST, d -> !d.has(Part.SHIP) && !d.has(Part.DOCK) && disorder(d) > 1)));
+		scene("throw a fluid away", this::throwAway);
+		scene("colours", this::colours);
 		scene("requester", () -> {
 			int id = find("a requester chest", Layout.CLASS_CHEST, d -> d.has(Part.LOGISTIC_CHEST) && d.part(Part.LOGISTIC_CHEST).mode() == Part.LogisticChest.REQUESTER
 					&& d.part(Part.LOGISTIC_CHEST).sections().stream().anyMatch(s -> !s.filters.isEmpty()));
@@ -847,6 +876,114 @@ public final class ScreensClientTest implements FabricClientGameTest {
 	}
 
 	/** The same screen in a middle, a small and a large window. */
+	private void sort(int id) {
+		visit(id);
+		away();
+		shot("menu-sort-before");
+		Map<Integer, Integer> was = contents(id);
+		press("Sort");
+		until("order", () -> disorder(entity(id)) == 0);
+		away();
+		shot("menu-sort-after");
+		// Arms go on putting in and taking out meanwhile.
+		check(contents(id).keySet().containsAll(was.keySet()) || was.size() > 3, "nothing is lost: " + was + " and now " + contents(id));
+	}
+
+	private void throwAway() {
+		int id = find("a full tank", Layout.CLASS_PIPE, d -> SimHost.active().protos().entity(d.entity().proto()).w() == 3 && d.part(Part.FLUIDS).getFirst().amount() > 0);
+		visit(id);
+		Part.Tank was = part(id, Part.FLUIDS).getFirst();
+		aim(this.context.computeOnClient(mc -> centre(mc, "Throw it away")), "the cross");
+		this.context.waitTicks(4);
+		shot("menu-tank-throw-away");
+		press("Throw it away");
+		until("an emptier tank", () -> part(id, Part.FLUIDS).getFirst().amount() < was.amount() / 2);
+	}
+
+	private void colours() {
+		int id = find("a stop nobody painted", Layout.CLASS_TRAIN_STOP, d -> d.has(Part.STOP) && d.part(Part.STOP).colour() < 0);
+		visit(id);
+		press("Painted");
+		until("a colour", () -> part(id, Part.STOP).colour() >= 0);
+		int first = part(id, Part.STOP).colour();
+		press("Green");
+		until("another green", () -> (part(id, Part.STOP).colour() ^ first) << 16 >>> 24 != 0 && ((part(id, Part.STOP).colour() ^ first) & 0xFF00FF) == 0);
+		sizes("stop-painted");
+		press("Painted");
+		until("no colour", () -> part(id, Part.STOP).colour() < 0);
+		close();
+		int engine = find("a locomotive", Layout.CLASS_STOCK, d -> d.has(Part.TRAIN) && d.has(Part.CARRIAGE) && d.part(Part.CARRIAGE).kind() == 0);
+		boolean manual = part(engine, Part.TRAIN).manual();
+		// It has to stand while one looks at it.
+		this.context.runOnClient(mc -> ThroughputClient.sim().push(Action.setTrainManual(engine, true)));
+		until("a train that stands", () -> part(engine, Part.TRAIN).speed() == 0);
+		visit(engine);
+		sizes("locomotive");
+		this.context.runOnClient(mc -> ThroughputClient.sim().push(Action.setTrainManual(engine, manual)));
+	}
+
+	/** How often a thing stands behind one it should stand before, or behind a gap. */
+	private static int disorder(EntityDetail d) {
+		int out = 0;
+		Set<Integer> done = new HashSet<>();
+		int last = -1;
+		boolean gap = false;
+
+		for (EntityDetail.Slot slot : d.inventory(Layout.ROLE_MAIN) == null ? List.<EntityDetail.Slot>of() : d.inventory(Layout.ROLE_MAIN).slots()) {
+			if (slot.count() == 0) {
+				gap = true;
+				continue;
+			}
+
+			int kind = slot.item() << 8 | slot.quality();
+			out += gap || kind != last && !done.add(kind) ? 1 : 0;
+			last = kind;
+		}
+
+		return out;
+	}
+
+	private Map<Integer, Integer> contents(int id) {
+		Map<Integer, Integer> out = new TreeMap<>();
+		entity(id).inventory(Layout.ROLE_MAIN).slots().stream().filter(s -> s.count() > 0).forEach(s -> out.merge(s.item(), s.count(), Integer::sum));
+		return out;
+	}
+
+	/** What all of these can say of themselves, by class. */
+	private static final Set<Integer> TELLS = Set.of(Layout.CLASS_CRAFTER, Layout.CLASS_DRILL, Layout.CLASS_LAB, Layout.CLASS_INSERTER, Layout.CLASS_PUMP, Layout.CLASS_BOILER,
+			Layout.CLASS_GENERATOR, Layout.CLASS_SOURCE, Layout.CLASS_REACTOR, Layout.CLASS_RADAR, Layout.CLASS_TURRET, Layout.CLASS_ROBOPORT, Layout.CLASS_BEACON, Layout.CLASS_DEVICE,
+			Layout.CLASS_THRUSTER, Layout.CLASS_COLLECTOR);
+
+	/** Whatever runs says what it is doing, or why it does nothing; what each kind says is noted. */
+	private void states() {
+		Map<Integer, List<EntityDetail>> some = new TreeMap<>();
+		int n = SimHost.active().stats().entities() * 2;
+
+		for (int id = 0; id < n; id++) {
+			EntityDetail d = entity(id);
+
+			if (d != null && TELLS.contains(d.entityClass())) {
+				List<EntityDetail> of = some.computeIfAbsent(d.entity().proto(), k -> new ArrayList<>());
+
+				if (of.size() < 200) {
+					of.add(d);
+				}
+			}
+		}
+
+		List<String> silent = new ArrayList<>();
+		some.forEach((proto, all) -> {
+			Set<String> said = this.context.computeOnClient(mc -> all.stream().map(d -> State.of(d).text().replaceAll("[0-9]+", "#")).collect(Collectors.toCollection(TreeSet::new)));
+			String name = SimHost.active().protos().entity(proto).name();
+			log("says " + name + ": " + String.join(" | ", said));
+
+			if (said.contains("")) {
+				silent.add(name);
+			}
+		});
+		check(silent.isEmpty(), "these say nothing of themselves: " + silent);
+	}
+
 	private void sizes(String name) {
 		for (int[] size : new int[][] {{960, 720, 3}, {1920, 1080, 3}, {1280, 800, 3}}) {
 			size(size[0], size[1], size[2]);
@@ -861,6 +998,7 @@ public final class ScreensClientTest implements FabricClientGameTest {
 
 	private void showroom() {
 		scene("every slot", this::everySlot);
+		scene("states of the showroom", this::states);
 		scene("splitter", () -> {
 			int id = find("a splitter", Layout.CLASS_BELT, d -> d.fact(Layout.FACT_IN_SIDE, -1) >= 0);
 			visit(id);
@@ -1166,6 +1304,35 @@ public final class ScreensClientTest implements FabricClientGameTest {
 				&& part(id, Part.TRAIN).schedule().stops.get(n - 1).wait.getFirst().count == 2000);
 		press("Remove stop " + n);
 		until("the stop gone", () -> part(id, Part.TRAIN).schedule().stops.size() == n);
+	}
+
+	private void packs() {
+		int id = find("a lab", Layout.CLASS_LAB, d -> true);
+		Protos p = SimHost.active().protos();
+		int pack = p.techs.stream().flatMap(t -> t.packs().stream()).findFirst().orElseThrow().item();
+		command("clear @a");
+		visit(id);
+		// Not in the hotbar alone: what is made by hand lies in the bag.
+		for (String place : new String[] {"hotbar.1", "inventory.1"}) {
+			command("item replace entity @a " + place + " with throughput:item[throughput:sim_item=\"" + p.items.get(pack).name() + "\"] 5");
+			this.context.waitTicks(4);
+			int had = holds(id, pack);
+			double[] at = this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).playerSlotCentre(place.startsWith("hotbar") ? 28 : 1));
+			aim(at, place);
+			this.context.waitTicks(2);
+			this.context.runOnClient(mc -> {
+				MouseButtonEvent e = new MouseButtonEvent(at[0], at[1], new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.MOD_SHIFT));
+				mc.gui.screen().mouseClicked(e, false);
+				mc.gui.screen().mouseReleased(e);
+			});
+			until("packs out of " + place + " in the lab, which had " + had, () -> holds(id, pack) > had);
+		}
+
+		shot("lab-packs");
+	}
+
+	private static int holds(int id, int item) {
+		return entity(id).inventory(Layout.ROLE_INPUT).slots().stream().filter(k -> k.item() == item).mapToInt(EntityDetail.Slot::count).sum();
 	}
 
 	private void wagon(int id) {

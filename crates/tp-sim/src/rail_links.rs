@@ -13,6 +13,7 @@
 //! SEAM: a stop does not put its train's contents, identity or count on its
 //! wires, and does not take its limit or priority from them.
 
+use crate::action::{Reject, ANY_BOX};
 use crate::entity::Class;
 use crate::proto::stock;
 use crate::rail_geom::Spot;
@@ -115,6 +116,21 @@ impl World {
             self.pipes.net.remove_tap(tap);
             pour(&mut self.pipes.net, c.node, c.id, c.fluid, c.amount, c.temp);
         }
+    }
+
+    /// Throw away what a fluid wagon holds, and with `all` what the pipes at its
+    /// platform do.
+    pub(crate) fn wagon_flush(&mut self, i: usize, slot: u8, all: bool) -> Result<(), Reject> {
+        let c = &mut self.rails.stock[i];
+        if c.kind != stock::FLUID || !matches!(slot, 0 | ANY_BOX) {
+            return Err(Reject::NotSupported);
+        }
+        if c.node.is_some() {
+            self.pipes.net.flush(c.node, all); // `wagon_level` follows
+        } else {
+            (c.fluid, c.amount, c.temp) = (FluidId::NONE, 0, 0);
+        }
+        Ok(())
     }
 
     // --- circuit waits --------------------------------------------------------

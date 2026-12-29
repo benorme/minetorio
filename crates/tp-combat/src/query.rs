@@ -47,6 +47,9 @@ pub struct TurretView {
     /// Clock value of the next shot, if it has a target.
     pub ready: Option<u64>,
     pub unfolded: bool,
+    /// Enemies it finished off, and what it took off them, in [`HP`].
+    pub kills: u32,
+    pub dealt: u64,
 }
 
 /// Where creatures looked different in the last tick, for a renderer that keeps
@@ -164,6 +167,8 @@ impl Combat {
             rounds: t.rounds,
             ready: t.engaged.then_some(t.ready),
             unfolded: self.now <= t.warm,
+            kills: t.kills,
+            dealt: t.dealt,
         })
     }
     /// Position, force and tag of any living body.

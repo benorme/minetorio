@@ -5,6 +5,7 @@ use crate::proto::Prototypes;
 use crate::snap::Snap;
 use crate::stats::{Count, Stats};
 use std::collections::BTreeMap;
+use std::ops::Range;
 use tp_base::*;
 
 dense_id!(/// Index of an inventory. Stays valid while its owner lives, even when
@@ -88,6 +89,21 @@ impl<T: Snap> Snap for RangePool<T> {
         self.data.feed(h);
         self.free.feed(h);
     }
+}
+
+/// Slots a sorted stack may go to.
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    /// Those with a filter for the item.
+    Meant,
+    /// Those without a filter.
+    Free,
+    Any,
+}
+impl Place {
+    /// What to try. The first is how it should be. The second always finds a way,
+    /// for a filter may be set over something else.
+    const ORDERS: [&[Place]; 2] = [&[Place::Meant, Place::Free], &[Place::Meant, Place::Free, Place::Any]];
 }
 
 /// `filters` value: slots are reserved by the item they name.
@@ -441,6 +457,80 @@ impl Inventories {
         got
     }
 
+    /// Put like things together in the order of `rank`, full stacks before what is
+    /// left over. The bar parts the slots: each side is put in order by itself.
+    /// Filters stay where they are: a stack goes to the first slot meant for it,
+    /// else to the first one meant for nothing. Measured in small scenes. True if
+    /// anything moved; waking whoever waits is up to the caller.
+    pub(crate) fn sort<K: Ord>(&mut self, id: InvId, rank: impl Fn(ItemId, QualityId) -> K) -> bool {
+        if self.head[id.idx()].filters == PINNED {
+            return false;
+        }
+        let (bar, len) = (self.bar(id) as usize, self.slots(id).len());
+        let mut moved = false;
+        for side in [0..bar, bar..len] {
+            let Some(new) = self.sorted(id, side.clone(), &rank) else { continue };
+            moved |= self.slots(id)[side.clone()] != new;
+            self.slots_mut(id)[side].copy_from_slice(&new);
+        }
+        moved
+    }
+
+    /// Some of the slots as they should be, or nothing if what they hold does not fit
+    /// in proper stacks, as an import may have it.
+    fn sorted<K: Ord>(&self, id: InvId, side: Range<usize>, rank: impl Fn(ItemId, QualityId) -> K) -> Option<Vec<Slot>> {
+        let mut held: Vec<(ItemId, QualityId, u64)> = vec![];
+        for s in self.slots(id)[side.clone()].iter().filter(|s| s.count > 0) {
+            match held.iter_mut().find(|k| (k.0, k.1) == (s.item, s.quality)) {
+                Some(k) => k.2 += s.count as u64,
+                None => held.push((s.item, s.quality, s.count as u64)),
+            }
+        }
+        held.sort_by_cached_key(|&(item, quality, _)| (rank(item, quality), item, quality));
+        let mut stacks = vec![];
+        for (item, quality, mut left) in held {
+            let most = self.stack_size(item).max(1) as u64;
+            while left > 0 {
+                if stacks.len() == side.len() {
+                    return None;
+                }
+                stacks.push(Slot { count: left.min(most) as u32, item, quality });
+                left -= left.min(most);
+            }
+        }
+        Place::ORDERS.iter().find_map(|order| self.laid_out(id, side.clone(), &stacks, order))
+    }
+
+    /// The slots with each stack at the first place that will have it, or nothing
+    /// if one has none. Stacks of an item have to follow each other.
+    fn laid_out(&self, id: InvId, side: Range<usize>, stacks: &[Slot], order: &[Place]) -> Option<Vec<Slot>> {
+        let mut out = vec![Slot::EMPTY; side.len()];
+        // Where to look on, for each place: what lies before is taken or unfit.
+        let mut from = vec![0; order.len()];
+        let mut last = ItemId::NONE;
+        for s in stacks {
+            let at = order.iter().zip(&mut from).find_map(|(&place, from)| {
+                if place == Place::Meant && s.item != last {
+                    *from = 0;
+                }
+                let fits = |i: &usize| {
+                    let f = self.filter(id, (side.start + *i) as u16);
+                    out[*i].count == 0
+                        && match place {
+                            Place::Meant => f == s.item,
+                            Place::Free => f.is_none(),
+                            Place::Any => true,
+                        }
+                };
+                *from = (*from..side.len()).find(fits).unwrap_or(side.len());
+                (*from < side.len()).then_some(*from)
+            })?;
+            out[at] = *s;
+            last = s.item;
+        }
+        Some(out)
+    }
+
     /// Take `need` micro-joules from a burner's store, lighting items of its
     /// fuel inventory as required, each of which counts as used in that row of the
     /// statistics. False if the fuel runs out first; what was lit stays in the store.
@@ -496,7 +586,7 @@ pub(crate) fn sleep_on(ents: &mut Entities, inv: &mut Inventories, id: EntityId,
     }
 }
 
-fn cancel_link(ents: &mut Entities, inv: &mut Inventories, id: EntityId, link: usize) {
+pub(crate) fn cancel_link(ents: &mut Entities, inv: &mut Inventories, id: EntityId, link: usize) {
     let key = ents.waiting_on(id, link);
     if key != WaitKey::NONE {
         if let Some(list) = inv.list_mut(key) {
@@ -561,5 +651,75 @@ mod tests {
         let again = v.alloc(2, false);
         assert_eq!((again, v.slots.data.len()), (id, bytes));
         assert_eq!(v.slots(again), &[Slot::EMPTY; 2]);
+    }
+
+    /// `(item, count)` by slot.
+    fn seen(v: &Inventories, id: InvId) -> Vec<(ItemId, u32)> {
+        v.slots(id).iter().map(|s| (s.item, s.count)).collect()
+    }
+    const NOTHING: (ItemId, u32) = (ItemId::NONE, 0);
+
+    #[test]
+    fn sorting_merges_and_keeps_to_filters_and_bar() {
+        let (mut v, mut e, id) = setup(6, false);
+        let fill = |v: &mut Inventories, s: [(ItemId, u32); 6]| {
+            let slots = s.map(|(item, count)| if count > 0 { st(item, count) } else { ItemStack::EMPTY });
+            for (to, s) in v.slots_mut(id).iter_mut().zip(slots) {
+                *to = Slot { count: s.count, item: s.item, quality: s.quality };
+            }
+        };
+        let by_id = |i: ItemId, q: QualityId| (i, q);
+        let mess = [(B, 30), (A, 20), NOTHING, (B, 90), (A, 45), (A, 5)];
+        fill(&mut v, mess);
+        assert!(v.sort(id, by_id));
+        let tidy = [(A, 50), (A, 20), (B, 100), (B, 20), NOTHING, NOTHING];
+        assert_eq!(seen(&v, id), tidy);
+        assert!(!v.sort(id, by_id), "in order already");
+        assert!(v.sort(id, |i, q| (std::cmp::Reverse(i), q)));
+        assert_eq!(seen(&v, id), [(B, 100), (B, 20), (A, 50), (A, 20), NOTHING, NOTHING]);
+
+        // Each side of the bar for itself, as measured.
+        v.set_bar(&mut e, id, 3);
+        fill(&mut v, [(B, 30), (A, 20), NOTHING, (B, 90), (A, 45), (A, 5)]);
+        assert!(v.sort(id, by_id));
+        assert_eq!(seen(&v, id), [(A, 20), (B, 30), NOTHING, (A, 50), (B, 90), NOTHING]);
+        v.set_bar(&mut e, id, 6);
+
+        // A slot meant for B takes the first of them.
+        v.set_filter(&mut e, id, 1, B);
+        v.set_filter(&mut e, id, 5, A);
+        fill(&mut v, mess);
+        assert!(v.sort(id, by_id));
+        assert_eq!(seen(&v, id), [(A, 20), (B, 100), (B, 20), NOTHING, NOTHING, (A, 50)]);
+        // With a bar as well.
+        v.set_bar(&mut e, id, 3);
+        fill(&mut v, mess);
+        assert!(v.sort(id, by_id));
+        assert_eq!(seen(&v, id), [(A, 20), (B, 30), NOTHING, (B, 90), NOTHING, (A, 50)]);
+        // Too few free slots: then a stack lies where something else is meant.
+        v.set_bar(&mut e, id, 6);
+        fill(&mut v, [(A, 49), (A, 50), (A, 50), (A, 50), (A, 50), (A, 50)]);
+        assert!(v.sort(id, by_id));
+        assert_eq!(seen(&v, id), [(A, 50), (A, 49), (A, 50), (A, 50), (A, 50), (A, 50)]);
+        // B holds slots that are meant for something else. Nothing gets lost.
+        (0..6).for_each(|i| v.set_filter(&mut e, id, i, A));
+        fill(&mut v, [(B, 7), NOTHING, (A, 10), (B, 100), (A, 41), (B, 2)]);
+        assert!(v.sort(id, by_id));
+        assert_eq!(seen(&v, id), [(A, 50), (A, 1), (B, 100), (B, 9), NOTHING, NOTHING]);
+    }
+
+    #[test]
+    fn sorting_leaves_what_it_cannot_lay_out() {
+        let (mut v, mut e, id) = setup(2, false);
+        // More than two proper stacks, as only an import could have put there.
+        v.insert(&mut e, id, st(A, 170), 500, None);
+        assert!(!v.sort(id, |i, q| (i, q)));
+        assert_eq!(seen(&v, id), [(A, 170), NOTHING]);
+        let pinned = v.alloc(0, true);
+        v.reshape(pinned, [Slot::reserved(B, Q), Slot::reserved(A, Q)].into_iter());
+        assert!(!v.sort(pinned, |i, q| (i, q)));
+        assert_eq!(v.slots(pinned)[0], Slot::reserved(B, Q));
+        let none = v.alloc(0, false);
+        assert!(!v.sort(none, |i, q| (i, q)));
     }
 }

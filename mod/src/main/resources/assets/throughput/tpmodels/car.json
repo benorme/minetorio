@@ -1,4 +1,4 @@
-{"format":1,"name":"car","footprint":[2,2],"height":37,"texture":"throughput:block/machine/car","texture_size":[256,256],"pixels_per_block":32,"emissive":"throughput:block/machine/car_e","shape_key":"none","overhang":true,"pose":{"aim":-0.5,"travel":0},"glass":"throughput:block/machine/car_g","emissive_size":[16,16],"parts":[
+{"format":1,"name":"car","footprint":[2,2],"height":37,"texture":"throughput:block/machine/car","texture_size":[256,176],"pixels_per_block":32,"emissive":"throughput:block/machine/car_e","shape_key":"none","overhang":true,"pose":{"aim":-0.5,"travel":0},"glass":"throughput:block/machine/car_g","emissive_size":[16,16],"parts":[
 {"name":"body","boxes":[
 {"from":[26,9,-2],"to":[28,13,67],"faces":{"down":[1,1,3,70],"west":[52,123,121,127],"east":[123,123,192,127],"south":[103,142,105,146]}},
 {"from":[36,9,-2],"to":[38,13,67],"faces":{"down":[5,1,7,70],"west":[1,130,70,134],"east":[72,130,141,134],"south":[107,142,109,146]}},

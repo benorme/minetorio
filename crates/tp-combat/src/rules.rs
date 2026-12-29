@@ -12,6 +12,9 @@
 //! - A turret reconsiders its target when a shot is due and right after it: if
 //!   the target is dead or out of reach it takes the one with the lowest score,
 //!   which is distance plus penalties.
+//! - A turret is credited with the health its shots, and the fires they light,
+//!   take off its enemies, never with more than was left, and with those that
+//!   die of it. A fire is that of whoever fed it last.
 //! - A turret does not hold fire for damage that is already on its way.
 //! - Projectiles fly at constant speed; homing ones hit where the target is on
 //!   arrival, others where it was (or was predicted to be) at launch.

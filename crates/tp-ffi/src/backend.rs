@@ -71,6 +71,10 @@ pub trait Core: Send + Sync {
     fn marks_of(&self, _ids: &[u32], _from: u32, _out: &mut Marks) -> Option<u32> {
         None
     }
+    /// See `tp_query_wiring`. `None` if there is no such entity as `to`.
+    fn wiring(&self, _kind: u8, _from: u32, _to: u32) -> Option<Vec<u8>> {
+        None
+    }
     fn table(&self, kind: u32) -> Option<Vec<u8>>;
     fn player_force(&self, player: u16) -> u8;
     /// See `tp_query_seen`.

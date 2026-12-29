@@ -77,7 +77,7 @@
  "cargo-wagon": {"design": "fp-loco-b", "hash": "4ee3d24aaa5db1dd"},
  "fluid-wagon": {"design": "fp-wagon-fluid", "hash": "655b518cbc314b68"},
  "artillery-wagon": {"design": "fp-wagon-artillery-c", "hash": "131df0330958bbc2"},
- "roboport": {"design": "fp-roboport-b", "hash": "1052f544d84d18f5"},
+ "roboport": {"design": "roboport-765", "hash": "24c002ce7147a61f"},
  "logistic-robot": {"design": "fp-robots", "hash": "05a28100e1469b68"},
  "construction-robot": {"design": "fp-robots", "hash": "5e525cb496991cae"},
  "small-lamp": {"design": "fp-circuit-fixtures", "hash": "3b1b8759aca793c6"},

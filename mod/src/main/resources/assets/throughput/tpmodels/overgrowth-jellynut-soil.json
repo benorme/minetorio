@@ -1,4 +1,4 @@
-{"format":1,"name":"overgrowth-jellynut-soil","footprint":[1,1],"height":1,"texture":"throughput:block/machine/overgrowth-jellynut-soil","texture_size":[256,128],"pixels_per_block":32,"shape_key":"variant","variants":16,"parts":[
+{"format":1,"name":"overgrowth-jellynut-soil","footprint":[1,1],"height":1,"texture":"throughput:block/machine/overgrowth-jellynut-soil","texture_size":[240,112],"pixels_per_block":32,"shape_key":"variant","variants":16,"parts":[
 {"name":"edge","boxes":[
 {"from":[0,0,0],"to":[32,1,32],"faces":{"north":[69,69,101,70],"south":[69,69,101,70],"west":[69,69,101,70],"east":[69,69,101,70]}}]},
 {"name":"top0","shapes":[0],"boxes":[

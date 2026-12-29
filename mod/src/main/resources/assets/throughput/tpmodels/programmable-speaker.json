@@ -1,4 +1,4 @@
-{"format":1,"name":"programmable-speaker","footprint":[1,1],"height":68,"texture":"throughput:block/machine/programmable-speaker","texture_size":[256,128],"pixels_per_block":32,"emissive":"throughput:block/machine/programmable-speaker_e","shape_key":"none","emissive_size":[16,16],"parts":[
+{"format":1,"name":"programmable-speaker","footprint":[1,1],"height":68,"texture":"throughput:block/machine/programmable-speaker","texture_size":[256,96],"pixels_per_block":32,"emissive":"throughput:block/machine/programmable-speaker_e","shape_key":"none","emissive_size":[16,16],"parts":[
 {"name":"body","boxes":[
 {"from":[-3,0,14],"to":[35,3,18],"faces":{"up":[109,75,147,79],"north":[149,75,187,78],"south":[189,75,227,78],"west":[251,60,255,63],"east":[229,75,233,78]},"rotation":{"axis":[0.0,1.0,0.0],"angle":45,"origin":[16,0,16]}},
 {"from":[0,3,15],"to":[32,25,16],"faces":{"north":[25,1,57,23],"south":[59,1,91,23]},"rotation":{"axis":[0.0,1.0,0.0],"angle":45,"origin":[16,0,16]}},

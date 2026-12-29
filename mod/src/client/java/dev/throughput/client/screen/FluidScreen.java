@@ -44,7 +44,14 @@ final class FluidScreen extends MachineScreen {
 		}
 
 		for (Part.Tank t : tanks == null ? List.<Part.Tank>of() : tanks) {
-			gauge(ui, p, 0, y, INNER, t.fluid(), t.amount(), t.capacity());
+			boolean some = t.fluid() >= 0 && t.amount() > 0;
+			gauge(ui, p, 0, y, some ? INNER - 18 : INNER, t.fluid(), t.amount(), t.capacity());
+
+			if (some) {
+				ui.remove(INNER - 14, y + 2, "Throw it away", "Shift-click: out of its pipes as well",
+						() -> push(Action.flush(this.menu.entity, t.box(), this.minecraft.hasShiftDown())));
+			}
+
 			y += 22;
 
 			if (t.fluid() >= 0) {

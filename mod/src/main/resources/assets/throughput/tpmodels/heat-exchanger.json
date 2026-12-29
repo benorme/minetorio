@@ -1,4 +1,4 @@
-{"format":1,"name":"heat-exchanger","footprint":[3,2],"height":93,"texture":"throughput:block/machine/heat-exchanger","texture_size":[512,256],"pixels_per_block":32,"emissive":"throughput:block/machine/heat-exchanger_e","shape_key":"none","pose":{"work":0.3},"emissive_size":[16,32],"parts":[
+{"format":1,"name":"heat-exchanger","footprint":[3,2],"height":93,"texture":"throughput:block/machine/heat-exchanger","texture_size":[512,192],"pixels_per_block":32,"emissive":"throughput:block/machine/heat-exchanger_e","shape_key":"none","pose":{"work":0.3},"emissive_size":[16,32],"parts":[
 {"name":"body","boxes":[
 {"from":[14,0,8],"to":[82,8,44],"faces":{"up":[25,55,93,91],"north":[25,135,93,143],"south":[95,135,163,143],"west":[463,147,499,155],"east":[265,157,301,165]}},
 {"from":[14,0,44],"to":[36,8,60],"faces":{"up":[413,96,435,112],"south":[303,157,325,165],"west":[495,135,511,143],"east":[351,157,367,165]}},

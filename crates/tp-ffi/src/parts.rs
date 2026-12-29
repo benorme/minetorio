@@ -127,11 +127,13 @@ pub fn put(w: &World, id: EntityId, info: &EntityInfo, class: Class, out: &mut W
     }
 
     // Fluids.
-    let boxes: Vec<_> = (0..w.fluid_boxes(id)).filter_map(|b| w.fluid_view(id, b)).collect();
+    let boxes: Vec<_> = (0..w.fluid_boxes(id)).filter_map(|b| Some((b, w.fluid_view(id, b)?))).collect();
     if !boxes.is_empty() {
         p.add(PART_FLUIDS, |o| {
             o.u32(boxes.len() as u32);
-            for f in boxes {
+            for (b, f) in boxes {
+                // Those its recipe has no use for are left out, so each has its number.
+                o.u8(b as u8);
                 o.u16(f.fluid.0);
                 o.u16(f.filter.0);
                 [f.amount, f.capacity, f.total, f.total_capacity].iter().for_each(|v| o.u64(*v));
@@ -172,6 +174,7 @@ pub fn put(w: &World, id: EntityId, info: &EntityInfo, class: Class, out: &mut W
             o.bool(s.enabled);
             o.u32(s.trains);
             o.u32(s.rail.map_or(u32::MAX, |r| r.0 .0));
+            o.u32(w.colour(id).unwrap_or(NO_COLOUR));
         });
     }
     if let Some((block, occupied, claimed)) = w.signal_block(id) {
@@ -204,6 +207,7 @@ pub fn put(w: &World, id: EntityId, info: &EntityInfo, class: Class, out: &mut W
             o.u16(fluid.0);
             o.u64(amount);
             o.u64(s.capacity);
+            o.u32(w.colour(id).unwrap_or(NO_COLOUR));
         });
     }
 

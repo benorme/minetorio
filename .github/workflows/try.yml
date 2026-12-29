@@ -3,6 +3,7 @@
 #     run <gradle task>        any other start of the game, for example `run kept`
 #     java [gradle options]    the mod's unit tests
 #     rust [cargo options]     the core's tests
+#     meets <commit>           a guest with that older version at a host with this one, and the other way round
 #     bless                    the samples of the core's tests, written anew; they come back as out/blessed
 # `windows` or `intel-mac` before `java` or `rust` takes such a machine instead of Linux.
 # The log and the pictures come back as refs/results/<name>/<line>, which no clone fetches by itself.

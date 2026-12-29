@@ -1,4 +1,4 @@
-{"format":1,"name":"landing-pad-unloading-bay","footprint":[4,4],"height":57,"texture":"throughput:block/machine/landing-pad-unloading-bay","texture_size":[512,512],"pixels_per_block":32,"emissive":"throughput:block/machine/landing-pad-unloading-bay_e","shape_key":"none","overhang":true,"pose":{"work":0.55},"hold":{"work":0},"emissive_size":[128,128],"parts":[
+{"format":1,"name":"landing-pad-unloading-bay","footprint":[4,4],"height":57,"texture":"throughput:block/machine/landing-pad-unloading-bay","texture_size":[512,416],"pixels_per_block":32,"emissive":"throughput:block/machine/landing-pad-unloading-bay_e","shape_key":"none","overhang":true,"pose":{"work":0.55},"hold":{"work":0},"emissive_size":[128,128],"parts":[
 {"name":"body","boxes":[
 {"from":[5,0,5],"to":[19,3,19],"faces":{"north":[373,395,387,398],"south":[389,395,403,398],"west":[405,395,419,398],"east":[421,395,435,398]}},
 {"from":[5,0,109],"to":[19,3,123],"faces":{"south":[405,395,419,398],"west":[405,395,419,398],"north":[437,395,451,398],"east":[453,395,467,398]}},

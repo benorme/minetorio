@@ -1,4 +1,4 @@
-{"format":1,"name":"train-stop","footprint":[2,2],"height":124,"texture":"throughput:block/machine/train-stop","texture_size":[512,256],"pixels_per_block":32,"emissive":"throughput:block/machine/train-stop_e","shape_key":"expected","overhang":true,"emissive_size":[16,16],"parts":[
+{"format":1,"name":"train-stop","footprint":[2,2],"height":124,"texture":"throughput:block/machine/train-stop","texture_size":[512,208],"pixels_per_block":32,"emissive":"throughput:block/machine/train-stop_e","shape_key":"expected","overhang":true,"emissive_size":[16,16],"parts":[
 {"name":"body","boxes":[
 {"from":[3,0,4],"to":[62,7,60],"faces":{"up":[165,1,224,57],"north":[155,172,214,179],"south":[216,172,275,179],"west":[277,172,333,179],"east":[335,172,391,179]}},
 {"from":[37,7,36],"to":[61,21,59],"faces":{"up":[38,112,62,135],"north":[33,140,57,154],"south":[59,140,83,154],"west":[85,140,108,154],"east":[110,140,133,154]}},

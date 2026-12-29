@@ -283,14 +283,14 @@ public final class HandScreen extends AbstractContainerScreen<InventoryMenu> imp
 	private void next(Protos p, ForceDetail f, int w, int y) {
 		int n = Math.min(p.techs.size(), f.research().techs().size());
 		int[] open = IntStream.range(0, n).filter(t -> !p.techs.get(t).deed().lab() && f.research().techs().get(t).level() == 0
-				&& p.techs.get(t).needs().stream().allMatch(o -> f.research().techs().get(o).level() > 0)).limit(2).toArray();
+				&& p.techs.get(t).needs().stream().allMatch(o -> f.research().techs().get(o).level() > 0)).limit(Hands.now().jobs().isEmpty() ? 2 : 1).toArray();
 
 		if (open.length == 0 && f.research().current() < 0) {
 			this.ui.text(0, y + 4, "New things come out of a lab now:", Grey.TEXT);
 			this.ui.text(0, y + 15, "put science in and choose one there", Grey.TEXT);
 		}
 
-		if (open.length > 0 && Hands.now().jobs().isEmpty()) {
+		if (open.length > 0) {
 			this.ui.text(0, y + 4, "What opens new things:", Grey.DIM);
 			y += 13;
 		}

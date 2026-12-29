@@ -86,8 +86,8 @@ public final class WorldsPictures implements FabricClientGameTest {
 			first = all.filter(Files::isDirectory).findFirst().orElseThrow();
 		}
 
-		world(first, worlds.resolve("Mainland"), "Mainland", at(28, 11, 2), new WorldKind(WorldKind.Kind.SAVE, "Mainland", at(27, 21, 10), at(28, 9, 15)));
-		world(first, worlds.resolve("Rail world"), "Rail world", at(27, 16, 40), new WorldKind(WorldKind.Kind.SAVE, "Rail world", at(26, 20, 0), at(27, 10, 0)));
+		world(first, worlds.resolve("Mainland"), "Mainland", at(28, 11, 2), new WorldKind(WorldKind.Kind.SAVE, "Mainland", at(27, 21, 10), at(28, 9, 15), 0));
+		world(first, worlds.resolve("Rail world"), "Rail world", at(27, 16, 40), new WorldKind(WorldKind.Kind.SAVE, "Rail world", at(26, 20, 0), at(27, 10, 0), 0));
 		world(first, worlds.resolve("Out on the plain"), "Out on the plain", at(28, 13, 30), WorldKind.of(WorldKind.Kind.FLAT));
 		world(first, worlds.resolve("Iron in the hills"), "Iron in the hills", at(26, 18, 11), WorldKind.of(WorldKind.Kind.FIELDS));
 		world(first, worlds.resolve("Survival"), "Survival", at(20, 20, 20), WorldKind.PLAIN);

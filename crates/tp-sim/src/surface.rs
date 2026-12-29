@@ -1,5 +1,6 @@
 //! Surfaces: chunked tiles and the occupancy grid.
 
+use crate::floors::{Under, NOTHING_UNDER};
 use crate::proto::ResourceId;
 use crate::snap::Snap;
 use std::collections::BTreeMap;
@@ -25,6 +26,11 @@ pub struct Chunk {
     pub(crate) piles: Vec<(u16, u32)>,
     /// `(tile, amount)`, sorted: what each infinite ore began with.
     pub(crate) wells: Vec<(u16, u32)>,
+    /// `(tile, what lies under it)`, sorted: where something was laid. See `floors.rs`.
+    // Empty in what comes from an older world, for nobody wrote down what was there: its
+    // floors and filled lakes stay and can be built and laid upon, but do not come up again,
+    // as `take_floor` leaves alone what it knows nothing under.
+    pub(crate) under: Vec<(u16, Under)>,
     // --- combat ---
     /// How hard it is for creatures to cross, zero if they cannot. Follows from
     /// the tiles; see `World::survey`.
@@ -43,6 +49,7 @@ impl Default for Chunk {
             watch: vec![],
             piles: vec![],
             wells: vec![],
+            under: vec![],
             walk: 1, // combat
         }
     }
@@ -104,12 +111,15 @@ impl Snap for Chunk {
         self.watch.put(w);
         self.piles.put(w);
         self.wells.put(w);
+        self.under.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let (tiles, cover, overlay) = (get_runs(r)?, get_runs(r)?, Snap::get(r)?);
         let (ore, ore_left) = if r.bool()? { (get_runs(r)?, get_runs(r)?) } else { (vec![], vec![]) };
-        let (poles, watch, piles, wells) = (Snap::get(r)?, Snap::get(r)?, Snap::get(r)?, Snap::get(r)?);
-        Ok(Chunk { tiles, cover, overlay, ore, ore_left, poles, watch, piles, wells, walk: 1 })
+        let (poles, watch, piles) = (Snap::get(r)?, Snap::get(r)?, Snap::get(r)?);
+        let wells = Snap::get(r)?;
+        let under = if r.form() < form::FLOORS { vec![] } else { Snap::get(r)? };
+        Ok(Chunk { tiles, cover, overlay, ore, ore_left, poles, watch, piles, wells, under, walk: 1 })
     }
     fn feed(&self, h: &mut Hasher64) {
         for t in self.tiles.chunks_exact(4) {
@@ -125,6 +135,7 @@ impl Snap for Chunk {
         self.watch.feed(h);
         self.piles.feed(h);
         self.wells.feed(h);
+        self.under.feed(h);
     }
 }
 
@@ -277,6 +288,34 @@ impl Surface {
     }
     pub(crate) fn set_tiles(&mut self, cx: i32, cy: i32, tiles: &[TileId]) {
         self.chunks.entry((cx, cy)).or_default().tiles.copy_from_slice(tiles);
+    }
+    /// A tile and what lies under it.
+    pub fn floor(&self, x: i32, y: i32) -> (TileId, Under) {
+        let (c, i) = split(x, y);
+        self.chunks.get(&c).map_or((TileId::NONE, NOTHING_UNDER), |c| {
+            let under = c.under.binary_search_by_key(&(i as u16), |u| u.0);
+            (c.tiles[i], under.map_or(NOTHING_UNDER, |at| c.under[at].1))
+        })
+    }
+    /// Kept only where there is something.
+    pub(crate) fn set_under(&mut self, x: i32, y: i32, under: Under) {
+        let (c, i) = split(x, y);
+        let list = &mut self.chunks.entry(c).or_default().under;
+        match list.binary_search_by_key(&(i as u16), |u| u.0) {
+            Ok(at) if under == NOTHING_UNDER => {
+                list.remove(at);
+            }
+            Ok(at) => list[at].1 = under,
+            Err(_) if under == NOTHING_UNDER => {}
+            Err(at) => list.insert(at, (i as u16, under)),
+        }
+    }
+    /// The tiles of a chunk are about to be these: where one is another than
+    /// before, nobody knows what lies under it.
+    pub(crate) fn forget_under(&mut self, cx: i32, cy: i32, tiles: &[TileId]) {
+        if let Some(c) = self.chunks.get_mut(&(cx, cy)) {
+            c.under.retain(|u| c.tiles[u.0 as usize] == tiles[u.0 as usize]);
+        }
     }
     // --- combat ---
     pub(crate) fn chunk_mut(&mut self, cx: i32, cy: i32) -> Option<&mut Chunk> {

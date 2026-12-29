@@ -1,4 +1,4 @@
-{"format":1,"name":"rocket-silo-rocket","footprint":[4,4],"height":479,"texture":"throughput:block/machine/rocket-silo-rocket","texture_size":[1024,512],"pixels_per_block":32,"shape_key":"none","parts":[
+{"format":1,"name":"rocket-silo-rocket","footprint":[4,4],"height":479,"texture":"throughput:block/machine/rocket-silo-rocket","texture_size":[1024,352],"pixels_per_block":32,"shape_key":"none","parts":[
 {"name":"body","boxes":[
 {"from":[58,-1,113],"to":[69,28,114],"faces":{"south":[173,261,184,290]},"rotation":{"axis":[-1.0,0.0,0.0],"angle":12.09476,"origin":[63.5,13.75,111.6402]}},
 {"from":[64,-1,113],"to":[75,28,114],"faces":{"south":[186,261,197,290]},"rotation":{"axis":[-0.246492,0.963752,0.1021],"angle":46.51537,"origin":[66.9297,13.0476,111.5647]}},

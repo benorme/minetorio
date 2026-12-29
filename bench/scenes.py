@@ -35,7 +35,7 @@ class Data:
             for name, v in group.items():
                 if isinstance(v, dict) and "stack_size" in v:
                     self.stack[name] = v["stack_size"]
-        self.save = {}
+        self.save, self.robots = {}, {}
         for line in (export / "forces.jsonl").read_text().splitlines():
             f = json.loads(line)
             if f["name"] == "player":
@@ -45,6 +45,7 @@ class Data:
                     "lab_speed": f["laboratory_speed_modifier"], "lab_productivity": f["laboratory_productivity_bonus"],
                     "braking": f["train_braking_force_bonus"],
                 }
+                self.robots = {"robot_cargo": round(f["worker_robots_storage_bonus"]), "robot_speed": f["worker_robots_speed_modifier"]}
 
     def entity(self, name):
         return self.root[self.kinds[name]][name]
@@ -430,6 +431,34 @@ def outlets(d):
         after = s.put("assembling-machine-2", x, y - 2, recipe="copper-cable", name="next", look=600)
         s.recipes.append("inserter")
         s.wrong = (after, {"recipe": "inserter"} if what == "recycler" else {"is": "electric-furnace", "recipe": None})
+        yield s.done()
+
+    # Onto a splitter: each of its exits has chests of its own.
+    def exits(s, x, y, way, side, full=False):
+        """A splitter whose half on `side` (4 is right) lies before the outlet."""
+        dx, dy = STEP[way]
+        rx, ry = STEP[(way + 4) % 16]
+        rows = {side: (x, y), 16 - side: (x + (rx if side == 12 else -rx), y + (ry if side == 12 else -ry))}
+        s.put("splitter", min(r[0] for r in rows.values()), min(r[1] for r in rows.values()), way)
+        s.belt(x - 2 * dx, y - 2 * dy, way, 2)
+        for at, (bx, by) in rows.items():
+            s.belt(bx + dx, by + dy, way, 14)
+            if not (full and at == side):
+                s.drain(bx + 12 * dx, by + 12 * dy, way, 3, name={12: "left", 4: "right"}[at], sides=(at,))
+
+    for what in ("recycler", *drills):
+        for way, side, said in ((E, 4, "right"), (W, 12, "left")):
+            s, x, y = start(what, "splitter-" + said, "onto a splitter that passes to the " + said)
+            exits(s, x, y, way, side)
+            yield s.done()
+        s, x, y = start(what, "splitter-one-full", "onto a splitter whose nearer exit is full")
+        exits(s, x, y, E, 4, full=True)
+        yield s.done()
+        s, x, y = start(what, "splitter-away", "onto a splitter that leads away from it")
+        s.put("splitter", x, y, N)
+        for k in (0, 1):
+            s.belt(x + k, y - 1, N, 13)
+            s.drain(x + k, y - 11, N, 3, name=("left", "right")[k], sides=((12, 4)[k],))
         yield s.done()
 
     # The recycler, faster than a belt, and into a chest.
@@ -1400,8 +1429,100 @@ def trains(d):
     yield s.done()
 
 
+# --- step 6: robots ---------------------------------------------------------------
+
+def robots(d):
+    """One roboport, a chest that gives and one that asks; then more of each."""
+    PORT = "roboport"
+
+    def start(tag, about, *, many=10, bonus=None, ticks=(MINUTE, TEN)):
+        s = Scene(d, "robots-" + tag, 6, "robots", about, bonus={**HANDS, **(bonus or {})}, ticks=ticks)
+        s.head["robots"] = True
+        s.port = s.put(PORT, 0, 0, name="port", holds=[["logistic-robot", many]])
+        s.wrong = (s.port, {"holds": [["logistic-robot", 1]]})
+        return s
+
+    def gives(s, x, y, item="iron-plate", is_="passive-provider-chest", slots=48, name="gives"):
+        return s.put(is_, x, y, holds=[[item, d.stack[item] * slots]], name=name)
+
+    def asks(s, x, y, what=(("iron-plate", 100),), is_="requester-chest", name="asks", **more):
+        return s.put(is_, x, y, requests=[list(w) for w in what], name=name, watch=True, **more)
+
+    four = {"robot_cargo": 3}
+    for bonus, tag, told in ((None, "", ""), (four, "-by-four", ", four to a robot"), (d.robots, "-save", ", with the save's research")):
+        s = start("fill" + tag, "a chest that asks for 100 plates%s" % told, bonus=bonus, ticks=(MINUTE,))
+        gives(s, -12, 1)
+        asks(s, 15, 1)
+        yield s.done()
+        # Something takes them out again: whether a robot leaves for each plate that is missing.
+        for arm in ("inserter", "fast-inserter", "bulk-inserter"):
+            s = start("keep-%s%s" % (arm, tag), "a chest that asks for 50 plates, emptied by %s%s" % (plain(arm), told), bonus=bonus)
+            gives(s, -12, 1)
+            asks(s, 15, 1, (("iron-plate", 50),))
+            s.arm(16, 1, W, arm)
+            s.chest(17, 1)
+            yield s.done()
+        # Little to give: whether a robot leaves for each plate that comes in.
+        for arm in ("inserter", "fast-inserter"):
+            s = start("little-%s%s" % (arm, tag), "a chest that gives what %s brings%s" % (plain(arm), told), bonus=bonus)
+            s.chest(-14, 1, "iron-plate", name="in")
+            s.arm(-13, 1, W, arm)
+            s.put("passive-provider-chest", -12, 1, name="gives")
+            asks(s, 15, 1, (("iron-plate", 2000),))
+            yield s.done()
+    # A machine that asks for what it uses, and gives what it makes.
+    for bonus, tag in ((None, ""), (four, "-by-four")):
+        s = start("machine" + tag, "an assembler that is brought plates and copper cable for circuits, and gives them away", bonus=bonus)
+        gives(s, -12, 0)
+        gives(s, -12, 2, "copper-cable", name="gives-cable")
+        m = s.put("assembling-machine-3", 14, 0, recipe="electronic-circuit", name="machine")
+        asks(s, 12, 0, (("iron-plate", 4), ("copper-cable", 12)))
+        s.arm(13, 0, W)
+        s.arm(17, 0, W)
+        s.put("passive-provider-chest", 18, 0, name="made")
+        asks(s, -12, -4, (("electronic-circuit", 400),), name="end")
+        yield s.done()
+    # Who is served first, and from where.
+    s = start("two-takers", "two chests that ask for what a fast inserter brings", bonus=four)
+    s.chest(-14, 1, "iron-plate", name="in")
+    s.arm(-13, 1, W)
+    s.put("passive-provider-chest", -12, 1, name="gives")
+    asks(s, 8, 1, (("iron-plate", 1000),), name="near")
+    asks(s, 18, 1, (("iron-plate", 1000),), name="far")
+    yield s.done()
+    s = start("two-givers", "a chest that asks, two that give at unlike distances", bonus=four, ticks=(MINUTE,))
+    near, far = gives(s, 6, 1, slots=1, name="near"), gives(s, -16, 1, slots=2, name="far")
+    asks(s, 15, 1, (("iron-plate", 250),))
+    yield s.done()
+    s = start("two-kinds", "a chest that asks for two kinds", bonus=four, ticks=(MINUTE,))
+    gives(s, -12, 1)
+    gives(s, -12, 3, "copper-plate", name="gives-copper")
+    asks(s, 15, 1, (("iron-plate", 90), ("copper-plate", 60)))
+    yield s.done()
+    s = start("few", "two robots and a chest that never has enough", many=2, bonus=four)
+    gives(s, -20, 1)
+    asks(s, 22, 1, (("iron-plate", 4000),))
+    s.wrong = (s.port, {"holds": [["logistic-robot", 3]]})
+    yield s.done()
+    s = start("many", "fifty robots and a chest that never has enough", many=50, bonus=four)
+    gives(s, -20, 1)
+    asks(s, 22, 1, (("iron-plate", 4000),))
+    s.wrong = (s.port, {"holds": [["logistic-robot", 20]]})
+    yield s.done()
+    # The other chests.
+    s = start("active-to-storage", "a chest that wants to be rid of its plates, and one that stores", bonus=four, ticks=(MINUTE,))
+    gives(s, -12, 1, is_="active-provider-chest", slots=2)
+    s.put("storage-chest", 15, 1, name="stores", watch=True)
+    yield s.done()
+    s = start("buffer", "a buffer chest that serves a requester", bonus=four, ticks=(MINUTE,))
+    gives(s, -20, 1)
+    asks(s, 10, 1, (("iron-plate", 100),), is_="buffer-chest", name="buffer")
+    asks(s, 18, 1, (("iron-plate", 100),), from_buffers=True)
+    yield s.done()
+
+
 def expand(data):
-    all_ = [s for part in (machines, outlets, onto_belts, belts, arms, arms_that_burn, pumps, fluids, pipes, trains) for s in part(data)]
+    all_ = [s for part in (machines, outlets, onto_belts, belts, arms, arms_that_burn, pumps, fluids, pipes, trains, robots) for s in part(data)]
     names = [s["name"] for s in all_]
     double = {n for n in names if names.count(n) > 1}
     assert not double, "two scenes called %s" % sorted(double)

@@ -1,4 +1,4 @@
-{"format":1,"name":"crash-site-spaceship-wreck-small-5","footprint":[2,1],"height":24,"texture":"throughput:block/machine/crash-site-spaceship-wreck-small-5","texture_size":[128,128],"pixels_per_block":32,"shape_key":"variant","variants":1,"overhang":true,"solid":{"0":[[0.0,1.0,1.0,0.0],[0.0,1.0,1.0,0.0]]},"wild":{"turns":1,"scale":[1,1]},"parts":[
+{"format":1,"name":"crash-site-spaceship-wreck-small-5","footprint":[2,1],"height":24,"texture":"throughput:block/machine/crash-site-spaceship-wreck-small-5","texture_size":[128,112],"pixels_per_block":32,"shape_key":"variant","variants":1,"overhang":true,"solid":{"0":[[0.0,1.0,1.0,0.0],[0.0,1.0,1.0,0.0]]},"wild":{"turns":1,"scale":[1,1]},"parts":[
 {"name":"ruin0@0","shapes":[0],"boxes":[
 {"from":[3,-13,18],"to":[32,22,19],"faces":{"south":[1,1,30,36]},"rotation":{"axis":[-0.98422,-0.13572,0.113539],"angle":101.06627,"origin":[17.4533,6.1016,20.0098]}},
 {"from":[3,-1,9],"to":[20,3,10],"faces":{"south":[15,92,32,96]},"rotation":{"axis":[0.036351,-0.988914,0.143972],"angle":151.96104,"origin":[11.4583,1.0087,9.57]}},

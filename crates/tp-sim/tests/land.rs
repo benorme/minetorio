@@ -199,6 +199,45 @@ fn paving_comes_after_the_land() {
     assert!(d.events().iter().any(|e| matches!(e, Event::ActionRejected { .. })));
 }
 
+#[test]
+fn a_floor_on_made_up_land_stays_and_comes_up_again() {
+    use tp_sim::floors::{Floor, Lays};
+    let mut p = l::protos();
+    let mut rows: Vec<(String, tp_sim::proto::TileProto)> = p.tiles.iter().map(|(n, t)| (n.into(), t.clone())).collect();
+    rows.push(("zz-flags".into(), Default::default()));
+    p.tiles = tp_sim::proto::Table::new(rows).unwrap();
+    p.index();
+    let (flags, item) = (p.tile("zz-flags").unwrap(), p.item("ratchet").unwrap());
+    let on = (0..p.tiles.len()).map(|i| TileId(i as u16)).filter(|t| p.tiles[t.idx()].mask & 1 == 0).collect();
+    p.extra.floors.lays.insert(item, Lays { tile: flags, on, space: false });
+    p.extra.floors.made.insert(flags, Floor { item, count: 1, ground: false, next: flags });
+    let mut d = Driver::new(p);
+    d.act(ActionKind::OpenLand { name: "land".into(), land: Settings::usual(9_000) });
+    d.run(1);
+
+    // Over the rim of the middle chunk, into one that nobody has looked at.
+    open(&mut d, vec![(0, 0)]);
+    let at: Vec<Pos> = (30..34).map(|x| Pos::new(x, 5)).collect();
+    assert!(!is_open(&d.world, (1, 0)));
+    let quality = d.world.protos().quality("b-fine").unwrap();
+    d.act(ActionKind::LayFloor { surface: S, item, quality, turns: 0, tiles: at.clone() });
+    d.run(1);
+    assert!(is_open(&d.world, (1, 0)) && !d.events().iter().any(|e| matches!(e, Event::ActionRejected { .. })));
+    let row = |w: &World| (30..34).map(|x| tiles(w, (x / CHUNK, 0))[(5 * CHUNK + x % CHUNK) as usize]).collect::<Vec<_>>();
+    assert_eq!(row(&d.world), [flags; 4]);
+
+    // Kept with the world, where opening the land once more leaves it alone; and under it is what was there before.
+    d.world = World::load(&d.world.save()).unwrap();
+    open(&mut d, vec![(0, 0), (1, 0), (2, 0)]);
+    assert_eq!(row(&d.world), [flags; 4]);
+    d.act(ActionKind::TakeFloor { surface: S, tiles: at });
+    d.run(1);
+    let mut plain = site(9_000);
+    open(&mut plain, vec![(0, 0), (1, 0)]);
+    let named = |w: &World| row(w).iter().map(|t| w.protos().tiles.name(t.idx()).to_string()).collect::<Vec<_>>();
+    assert_eq!(named(&d.world), named(&plain.world));
+}
+
 /// `cargo test --profile quick -p tp-sim --test land cost -- --ignored --nocapture`
 #[test]
 #[ignore]
@@ -221,4 +260,34 @@ fn cost_of_opening() {
     let worst: Vec<_> = (0..500).filter(|i| ticks[*i] > 600.0).map(|i| (i, ticks[i] as u32)).collect();
     ticks.sort_by(f64::total_cmp);
     println!("a tick that opens two chunks: {:.0} us half of them, {:.0} us one of 100, {:.0} us at most; {:.0} us with all open; {worst:?}", ticks[250], ticks[495], ticks[499], idle.iter().sum::<f64>() / 500.0);
+}
+
+/// One begun before the land's numbers had generations, saved half seen and opened again. That the land of generation 0
+/// is that of those days is held by the checksums in `tp-land/tests/generations.rs`.
+#[test]
+fn a_world_goes_on_with_the_land_it_began_with() {
+    let new = Settings::usual(77_000);
+    let old = Settings::read(&new.write()[..Settings::BYTES_AT_FIRST]).unwrap();
+    let begin = |land: &Settings| {
+        let mut d = Driver::new(l::protos());
+        d.act(ActionKind::OpenLand { name: "land".into(), land: land.clone() });
+        d.run(1);
+        d.events();
+        d
+    };
+    let mut d = begin(&old);
+    open(&mut d, vec![(0, 0), (1, 0)]);
+    let mut again = World::load(&d.world.save()).unwrap();
+    assert!(is_open(&again, (0, 0)) && !is_open(&again, (2, 0)));
+    let ahead = || (-6..=6).flat_map(|y| (-6..=6).map(move |x| (x, y))).filter(|c| !matches!(c, (0 | 1, 0)));
+    let told = |w: &World| ahead().map(|c| w.unopened(S, c.0, c.1).expect("not open yet").look()).collect::<Vec<_>>();
+    assert_eq!(told(&again), told(&begin(&old).world));
+    let other = told(&begin(&new).world);
+    assert!(told(&again).iter().zip(&other).filter(|(a, b)| a != b).count() > 10, "the generations are not alike");
+    // And what then opens is what was foretold.
+    let c = ahead().zip(told(&again)).find(|(_, (_, ore))| !ore.is_empty()).unwrap().0;
+    let foretold = again.unopened(S, c.0, c.1).unwrap().look().0;
+    again.push_action(Action { tick: again.now(), player: PlayerId(0), seq: 999, kind: ActionKind::OpenChunks { surface: S, chunks: vec![c] } }).unwrap();
+    (0..3).for_each(|_| again.tick());
+    assert_eq!(tiles(&again, c), &foretold[..]);
 }

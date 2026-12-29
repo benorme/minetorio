@@ -41,7 +41,7 @@ public record Action(byte kind, byte[] payload) {
 	public int limit() {
 		return switch (this.kind) {
 		case Layout.AC_SET_CONTROL, Layout.AC_SET_COMBINATOR, Layout.AC_SET_DEVICE, Layout.AC_SET_REQUESTS, Layout.AC_SET_STOP,
-				Layout.AC_SET_SCHEDULE -> MAX_SETTINGS;
+				Layout.AC_SET_SCHEDULE, Layout.AC_LAY_FLOOR, Layout.AC_TAKE_FLOOR -> MAX_SETTINGS;
 		default -> MAX_PAYLOAD;
 		};
 	}
@@ -191,6 +191,32 @@ public record Action(byte kind, byte[] payload) {
 		return new Action(Layout.AC_OPEN_SURFACE, buf(4 + utf.length).putInt(utf.length).put(utf).array());
 	}
 
+	/** Puts the stacks of a chest or cargo wagon in order. {@code role} is a {@code Layout.ROLE_*}. */
+	public static Action sort(int entity, int role) {
+		return new Action(Layout.AC_SORT, buf(5).putInt(entity).put((byte) role).array());
+	}
+
+	/** A tile of the ground. */
+	public record Spot(int x, int z) {
+	}
+
+	/** Lays an item's floor, turned so many times: one item to a tile. */
+	public static Action layFloor(int surface, int item, int quality, int turns, List<Spot> tiles) {
+		ByteBuffer b = buf(10 + tiles.size() * 8).putShort((short) surface).putShort((short) item).put((byte) quality).put((byte) turns);
+		return new Action(Layout.AC_LAY_FLOOR, spots(b, tiles));
+	}
+
+	/** Takes up what has been laid, down to what is under it. */
+	public static Action takeFloor(int surface, List<Spot> tiles) {
+		return new Action(Layout.AC_TAKE_FLOOR, spots(buf(6 + tiles.size() * 8).putShort((short) surface), tiles));
+	}
+
+	private static byte[] spots(ByteBuffer b, List<Spot> tiles) {
+		b.putInt(tiles.size());
+		tiles.forEach(t -> b.putInt(t.x).putInt(t.z));
+		return b.array();
+	}
+
 	/** A new surface whose land is made up, chunk by chunk as they are opened. */
 	public static Action openLand(String name, Land.Settings land) {
 		byte[] utf = name.getBytes(StandardCharsets.UTF_8);
@@ -298,6 +324,14 @@ public record Action(byte kind, byte[] payload) {
 		return settings(Layout.AC_SET_COLLECTOR, entity, o -> o.list(chunks, (c, to) -> to.u16(c)));
 	}
 
+	/**
+	 * Throws fluid away: of one box, numbered as {@code Part.Tank.box}, or of every
+	 * one for {@code Layout.ANY_BOX}; with {@code all}, of what they are joined to as well.
+	 */
+	public static Action flush(int entity, int box, boolean all) {
+		return settings(Layout.AC_FLUSH, entity, o -> o.u8(box).bool(all));
+	}
+
 	// ---- robots ----
 
 	/** Replaces all sections; others of the same group follow. */
@@ -362,6 +396,11 @@ public record Action(byte kind, byte[] payload) {
 	public static Action joinTrain(int entity) {
 		return settings(Layout.AC_JOIN_TRAIN, entity, o -> {
 		});
+	}
+
+	/** Paints a stop or a carriage, 0xRRGGBB; -1 takes the paint off. */
+	public static Action setColour(int entity, int colour) {
+		return settings(Layout.AC_SET_COLOUR, entity, o -> o.i32(colour));
 	}
 
 	/** Tick 0 means the next tick. */

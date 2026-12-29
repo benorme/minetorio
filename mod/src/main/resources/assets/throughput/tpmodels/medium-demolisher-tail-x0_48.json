@@ -1,4 +1,4 @@
-{"format":1,"name":"medium-demolisher-tail-x0_48","footprint":[3,3],"height":26,"texture":"throughput:block/machine/medium-demolisher-tail-x0_48","texture_size":[128,128],"shape_key":"none","overhang":true,"parts":[
+{"format":1,"name":"medium-demolisher-tail-x0_48","footprint":[3,3],"height":26,"texture":"throughput:block/machine/medium-demolisher-tail-x0_48","texture_size":[128,112],"shape_key":"none","overhang":true,"parts":[
 {"name":"ring","boxes":[
 {"from":[7,0,0],"to":[41,3,48],"faces":{"west":[1,96,49,99],"east":[1,96,49,99],"north":[1,106,35,109],"south":[37,106,71,109]}},
 {"from":[7,23,0],"to":[41,26,48],"faces":{"up":[91,1,125,49],"west":[51,96,99,99],"east":[51,96,99,99],"north":[73,106,107,109],"south":[73,106,107,109]}},

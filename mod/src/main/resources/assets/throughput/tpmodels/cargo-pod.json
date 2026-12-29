@@ -1,4 +1,4 @@
-{"format":1,"name":"cargo-pod","footprint":[1,1],"height":56,"texture":"throughput:block/machine/cargo-pod","texture_size":[256,256],"pixels_per_block":32,"emissive":"throughput:block/machine/cargo-pod_e","shape_key":"none","overhang":true,"pose":{"progress":1},"emissive_size":[16,16],"parts":[
+{"format":1,"name":"cargo-pod","footprint":[1,1],"height":56,"texture":"throughput:block/machine/cargo-pod","texture_size":[256,144],"pixels_per_block":32,"emissive":"throughput:block/machine/cargo-pod_e","shape_key":"none","overhang":true,"pose":{"progress":1},"emissive_size":[16,16],"parts":[
 {"name":"body","boxes":[
 {"from":[11,0,31],"to":[21,14,32],"faces":{"south":[129,76,139,90]},"rotation":{"axis":[1.0,0.0,0.0],"angle":68.96249,"origin":[16.0,7.114,31.386]}},
 {"from":[17,-1,29],"to":[27,13,30],"faces":{"south":[141,76,151,90]},"rotation":{"axis":[0.94346,0.273247,-0.187666],"angle":72.10606,"origin":[22.1732,6.0754,30.4804]}},

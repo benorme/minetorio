@@ -1,4 +1,4 @@
-{"format":1,"name":"rail-signal","footprint":[1,1],"height":93,"texture":"throughput:block/machine/rail-signal","texture_size":[128,128],"pixels_per_block":32,"emissive":"throughput:block/machine/rail-signal_e","shape_key":"signal","emissive_size":[16,256],"parts":[
+{"format":1,"name":"rail-signal","footprint":[1,1],"height":93,"texture":"throughput:block/machine/rail-signal","texture_size":[128,112],"pixels_per_block":32,"emissive":"throughput:block/machine/rail-signal_e","shape_key":"signal","emissive_size":[16,256],"parts":[
 {"name":"body","boxes":[
 {"from":[16,2,17],"to":[18,47,18],"faces":{"south":[1,1,3,46]},"rotation":{"axis":[0.0,1.0,0.0],"angle":22.5,"origin":[17.5412,24.5,18.3066]}},
 {"from":[17,2,16],"to":[19,47,17],"faces":{"south":[1,1,3,46]},"rotation":{"axis":[0.0,1.0,0.0],"angle":67.5,"origin":[18.0583,24.5,16.7895]}},

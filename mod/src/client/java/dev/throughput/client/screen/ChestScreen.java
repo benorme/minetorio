@@ -28,6 +28,11 @@ final class ChestScreen extends SimScreen {
 		return d.has(Part.SHIP) ? List.of(hub, new Page("Orders", Icons.own(Items.CLOCK), true, this::orders)) : List.of(hub);
 	}
 
+	@Override
+	protected List<Tool> tools(EntityDetail d) {
+		return List.of(sort(d, Layout.ROLE_MAIN, Layout.ROLE_TRASH));
+	}
+
 	// ---- the orders of the platform it is the hub of ----
 
 	private Part.@Nullable Ship ship() {

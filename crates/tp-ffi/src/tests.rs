@@ -305,6 +305,7 @@ fn names_match_the_sim() {
         (REJECT_UNSUPPORTED, Reject::NotSupported),
         (REJECT_BAD_RECIPE, Reject::BadRecipe),
         (REJECT_FLUID_MIX, Reject::FluidMix),
+        (REJECT_NO_TRACK, Reject::NoTrack),
         (REJECT_WRONG_FORCE, Reject::WrongForce),
         (REJECT_LOCKED, Reject::Locked),
         // --- space ---
@@ -423,6 +424,12 @@ fn samples() -> (Vec<ActionKind>, Vec<Event>) {
         ActionKind::OpenSurface { name: "meadow@70".into() },
         ActionKind::OpenLand { name: "meadow".into(), land: tp_land::Settings { least: [0, 1, 2, 3, 400, 0x2726], ..tp_land::Settings::usual(0x0102030405060708) } },
         ActionKind::OpenChunks { surface: s, chunks: vec![(-2, 3), (4, -5)] },
+        ActionKind::LayFloor {
+            surface: SurfaceId(0x0506), item: ItemId(0x0708), quality: QualityId(3), turns: 1, tiles: vec![Pos::new(-5, 6), Pos::new(7, -8)],
+        },
+        ActionKind::TakeFloor { surface: SurfaceId(0x0506), tiles: vec![Pos::new(-5, 6)] },
+        ActionKind::See { surface: s, force: ForceId(1), cx: -6, cy: 7, reach: 2 },
+        ActionKind::Sort { entity: e, role: role::TRASH },
     ];
     let events = vec![
         Event::SurfaceCreated { surface: s },
@@ -495,6 +502,7 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_SET_DEVICE, ActionKind::SetDevice { entity: e, settings }),
         (AC_SET_FILTERING, ActionKind::SetFiltering { entity: e, on: true }),
         (AC_SET_PUMP_FILTER, ActionKind::SetPumpFilter { entity: e, fluid: FluidId(0x2122) }),
+        (AC_FLUSH, ActionKind::Flush { entity: e, slot: ANY_BOX, all: true }),
         (AC_SET_REQUESTS, ActionKind::SetRequests { entity: e, sections }),
         (AC_SET_REQUEST_RULES, ActionKind::SetRequestRules { entity: e, rules }),
         (AC_SET_STORAGE_FILTER, ActionKind::SetStorageFilter { entity: e, item: ItemId(0x2324), quality: QualityId::NONE }),
@@ -507,7 +515,7 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_SEND_TRAIN, ActionKind::SendTrain { entity: e, record: 2 }),
         (AC_PART_TRAIN, ActionKind::PartTrain { entity: e }),
         (AC_JOIN_TRAIN, ActionKind::JoinTrain { entity: e }),
-        (AC_SEE, ActionKind::See { surface, force: ForceId(1), cx: -6, cy: 7, reach: 2 }),
+        (AC_SET_COLOUR, ActionKind::SetColour { entity: e, colour: 0x3B3C3D }),
         (AC_DROP_RESEARCH, ActionKind::DropResearch { force: ForceId(1), tech: TechId(0x1D1E) }),
         (AC_HANDMADE, ActionKind::Handmade { surface, recipe: RecipeId(0x1F20), quality: QualityId(2), times: 0x292A }),
         (AC_GATHER, ActionKind::Gather { surface, pos, reach: 0x1B1C }),
@@ -569,7 +577,7 @@ fn later_lines() -> String {
     // Every tag past the first block that decodes has a sample here.
     let known: Vec<u8> = actions.iter().map(|a| a.0).collect();
     let tags = |head: usize, tag: u8| [&[0; 64][..head], &[tag], &[0; 200]].concat();
-    for tag in AC_OPEN_CHUNKS + 1..=u8::MAX {
+    for tag in AC_SORT + 1..=u8::MAX {
         assert_eq!(Action::load(&mut Reader::new(&tags(ACTION_HEADER - 1, tag))).is_ok(), known.contains(&tag), "action {tag}");
         let known = events.iter().any(|e| e.0 == tag);
         assert_eq!(tag > EV_ORE_GONE && Event::load(&mut Reader::new(&tags(0, tag))).is_ok(), known, "event {tag}");
@@ -621,7 +629,7 @@ fn golden_wire_file_round_trips_every_kind() {
     assert!(Action::load(&mut Reader::new(&next(ACTION_HEADER - 1, n_actions))).is_err(), "add a sample");
     assert!(Event::load(&mut Reader::new(&next(0, n_events))).is_err(), "add a sample");
     assert_eq!(HOST, tp_sim::action::HOST.0);
-    assert_eq!((AC_OPEN_CHUNKS + 1, EV_ORE_GONE + 1), (n_actions, n_events));
+    assert_eq!((AC_SORT + 1, EV_ORE_GONE + 1), (n_actions, n_events));
 
     let first: String = lines.iter().map(|(k, b)| format!("{k} {}\n", hex(b))).collect();
     let text = first + &later_lines();
@@ -716,9 +724,31 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
         let at = ents.iter().position(|e| e.0 == name).unwrap();
         items.push((format!("yard-{name}"), ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
     }
+    // What fills a bog, and paves that and the turf: one plain floor and one with stripes to either side.
+    use tp_sim::floors::{Floor, Lays};
+    let mut tiles = rows(&p.tiles);
+    for name in ["landfill", "concrete", "hazard-concrete-left", "hazard-concrete-right"] {
+        tiles.push((name.into(), tp_sim::proto::TileProto { mask: 0, ground: 7, swallows: false, holds: true }));
+    }
+    for name in ["fill", "paving", "stripes"] {
+        items.push((format!("yard-{name}"), ItemProto { stack_size: 100, ..Default::default() }));
+    }
+    p.tiles = Table::new(tiles).unwrap();
     p.items = Table::new(items).unwrap();
     p.entities = Table::new(ents).unwrap();
     // By name, as only the sorted table knows its ids.
+    let kinds = [("fill", vec!["landfill"], vec!["bog"]), ("paving", vec!["concrete"], vec![]), ("stripes", vec!["hazard-concrete-left", "hazard-concrete-right"], vec![])];
+    for (name, lays, on) in kinds {
+        let item = p.item(&format!("yard-{name}")).unwrap();
+        let tiles: Vec<TileId> = lays.iter().map(|t| p.tile(t).unwrap()).collect();
+        let ground = !on.is_empty();
+        let dry = (0..p.tiles.len()).map(|i| TileId(i as u16)).filter(|t| p.tiles[t.idx()].mask & 1 == 0);
+        let on = if ground { on.iter().map(|t| p.tile(t).unwrap()).collect() } else { dry.collect() };
+        p.extra.floors.lays.insert(item, Lays { tile: tiles[0], on, space: false });
+        for (i, &t) in tiles.iter().enumerate() {
+            p.extra.floors.made.insert(t, Floor { item, count: 1, ground, next: tiles[(i + 1) % tiles.len()] });
+        }
+    }
     for name in built {
         let item = p.item(&format!("yard-{name}")).unwrap();
         assert!(p.entities.edit(name, |e| e.mined = vec![tp_sim::proto::Product::plain(item, 1)]));
@@ -1110,7 +1140,7 @@ fn readers_never_block_or_change_the_sim() {
                 let len = busy.chunk_into(cx, cz, &mut buf);
                 assert!(len >= 0);
                 let count = u32_at(&buf, CHUNK_TILES_BYTES) as usize;
-                assert_eq!(len as usize, CHUNK_TILES_BYTES + 16 + count * ENTITY);
+                assert_eq!(len as usize, CHUNK_TILES_BYTES + 20 + count * ENTITY);
                 if n == 0 {
                     reading.fetch_add(1, Relaxed);
                 }
@@ -1257,7 +1287,7 @@ fn real_entity_detail_chunk_and_stats() {
     assert_eq!((u16_at(&k, 0), u32_at(&k, CHUNK_TILES_BYTES)), (TILE_NONE, 2));
     let e = CHUNK_TILES_BYTES + 4;
     assert_eq!((u32_at(&k, e), u32_at(&k, e + 6), u32_at(&k, e + 10)), (0, 1408, 1408));
-    assert_eq!(w.chunk(900, 0).unwrap().len(), CHUNK_TILES_BYTES + 16);
+    assert_eq!(w.chunk(900, 0).unwrap().len(), CHUNK_TILES_BYTES + 20);
     assert_eq!(w.chunk(i32::MAX, 0), Err(E_ARG));
 
     let s = w.query(|w, b, n| unsafe { tp_stats(w, b, n) }).unwrap();
@@ -1576,10 +1606,10 @@ fn every_class_describes_itself() {
     let k = w.chunk(0, 0).unwrap();
     let ore = CHUNK_TILES_BYTES + 4 + u32_at(&k, CHUNK_TILES_BYTES) as usize * ENTITY;
     assert_eq!((u32_at(&k, ore), u16_at(&k, ore + 4), u16_at(&k, ore + 6)), (25, 6 * 32, 1));
-    // Three copper wires join the four masts, and no rail.
+    // Three copper wires join the four masts; no rail and no paint.
     let wires = ore + 4 + 25 * ORE;
     let n = u32_at(&k, wires) as usize;
-    assert_eq!((k.len(), u32_at(&k, wires + 4 + n * WIRE)), (wires + 8 + n * WIRE, 0));
+    assert_eq!((k.len(), u64_at(&k, wires + 4 + n * WIRE)), (wires + 12 + n * WIRE, 0));
     let masts = part::MAST..part::MAST + 4;
     for o in (0..n).map(|i| wires + 4 + i * WIRE) {
         let (a, b) = (u32_at(&k, o), u32_at(&k, o + 4));
@@ -1956,6 +1986,119 @@ fn java_circuit_fixture_is_current() {
     let tail = Detail::tail(&b);
     let tags: Vec<u16> = tail.iter().map(|p| p.0).collect();
     assert_eq!(tags, [PART_COMBINATOR, PART_SIGNALS, PART_DEVICE]);
+}
+
+/// The world the client test of wires by hand opens: things that take wires, under the names our models have, so that they look like
+/// themselves. In a row, three tiles apart, each wired in red to the one before it, then two poles and a chest far off. To the north, two
+/// of every kind of pole with all three wires between them, and one more medium pole north of the last.
+#[test]
+fn java_wires_fixture_is_current() {
+    use tp_sim::proto::Table;
+    let looks = [("teller", "constant-combinator"), ("reckoner", "arithmetic-combinator"), ("judge", "decider-combinator"), ("picker", "selector-combinator"),
+        ("glim", "small-lamp"), ("breaker", "power-switch"), ("klaxon", "programmable-speaker"), ("mast", "medium-electric-pole"), ("crate", "iron-chest")];
+    let w = fixture("wires.tps", || {
+        let mut p = tp_sim::testing_circuits::protos();
+        let rows = p.entities.iter().map(|(n, e)| {
+            let look = looks.iter().find(|l| l.0 == n).map_or(n, |l| l.1);
+            (look.to_string(), tp_sim::proto::EntityProto { w: if n == "breaker" { 2 } else { e.w }, ..e.clone() })
+        });
+        let mut rows: Vec<_> = rows.collect();
+        let mast = rows.iter().find(|r| r.0 == "medium-electric-pole").unwrap().1.clone();
+        for (name, size) in [("small-electric-pole", 1), ("big-electric-pole", 2), ("substation", 2)] {
+            rows.push((name.to_string(), tp_sim::proto::EntityProto { w: size, h: size, ..mast.clone() }));
+        }
+        // To have in hand behind a wire, and to pick. Its name is the last of all, so that no other item gets another id.
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        let at = rows.iter().position(|r| r.0 == "medium-electric-pole").unwrap();
+        let mut items: Vec<_> = p.items.iter().map(|(n, i)| (n.to_string(), i.clone())).collect();
+        items.push(("yard-pole".to_string(), tp_sim::proto::ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
+        p.items = Table::new(items).unwrap();
+        p.entities = Table::new(rows).unwrap();
+        p.index();
+        let mut w = tp_sim::testing::builder(Arc::new(p), 7).finish();
+        let mut seq = 0;
+        let mut act = |w: &mut World, kind| {
+            seq += 1;
+            w.push_action(Action { tick: w.now(), player: PlayerId(0), seq, kind }).unwrap();
+        };
+        act(&mut w, ActionKind::CreateSurface {});
+        w.tick();
+        tp_sim::testing::free_power(&mut w, SurfaceId(0));
+        for c in 0..36 {
+            act(&mut w, ActionKind::SetTiles { surface: SurfaceId(0), cx: c % 6 - 3, cy: c / 6 - 3, tiles: vec![tile("turf"); 1024] });
+        }
+        for (i, (x, z)) in [(0, 0), (3, 0), (6, 0), (9, 0), (12, 0), (15, 0), (19, 0), (13, 4), (18, 4), (25, 0)].into_iter().enumerate() {
+            let name = looks[[0, 1, 2, 3, 4, 5, 6, 7, 7, 8][i]].1;
+            let proto = w.protos().entity(name).unwrap();
+            let (pw, ph) = w.protos().entities[proto.idx()].size(Dir::N);
+            let pos = Pos::new(x * FX + pw * FX / 2, z * FX + ph * FX / 2);
+            act(&mut w, ActionKind::Build { surface: SurfaceId(0), proto, pos, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
+        }
+        w.tick();
+        for i in 1..7 {
+            act(&mut w, ActionKind::WireSignal { a: (EntityId(i - 1), 0), b: (EntityId(i), 0), green: false, on: true });
+        }
+        let poles = [("small-electric-pole", 0, -10), ("small-electric-pole", 6, -10), ("medium-electric-pole", 14, -10), ("medium-electric-pole", 20, -10),
+            ("big-electric-pole", 0, -24), ("big-electric-pole", 8, -24), ("substation", 16, -24), ("substation", 24, -24), ("medium-electric-pole", 20, -16)];
+        for (name, x, z) in poles {
+            let proto = w.protos().entity(name).unwrap();
+            let half = w.protos().entities[proto.idx()].w as i32 * FX / 2;
+            let pos = Pos::new(x * FX + half, z * FX + half);
+            act(&mut w, ActionKind::Build { surface: SurfaceId(0), proto, pos, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
+        }
+        w.tick();
+        for (a, b) in [(10, 11), (12, 13), (14, 15), (16, 17), (13, 18)].map(|(a, b)| ((EntityId(a), 0), (EntityId(b), 0))) {
+            act(&mut w, ActionKind::WireCopper { a, b, on: true });
+            for green in [false, true] {
+                act(&mut w, ActionKind::WireSignal { a, b, green, on: true });
+            }
+        }
+        w.tick();
+        let file = Temp::new("wires-fixture");
+        std::fs::write(&file.0, w.save()).unwrap();
+        open_with(tp_world_load, file.str()).unwrap()
+    });
+    let refused = w.events().iter().filter(|e| matches!(e, Event::ActionRejected { .. })).count();
+    assert_eq!(refused, 0);
+}
+
+/// What is said of a wire in hand, byte for byte.
+#[test]
+fn a_wire_in_hand_is_told_where_it_can_go() {
+    let bytes = include_bytes!("../../../mod/src/test/resources/circuits.tps");
+    let file = Temp::new("wiring");
+    std::fs::write(&file.0, bytes).unwrap();
+    let w = open_with(tp_world_load, file.str()).unwrap();
+    let ask = |kind: u8, from: u32, to: u32| {
+        let mut buf = [0u8; 256];
+        let n = unsafe { tp_query_wiring(w.0, kind as u32, from, to, buf.as_mut_ptr(), 256) };
+        assert!(n >= 0, "{n}: {}", last_error());
+        let b = &buf[..n as usize];
+        let count = u32_at(b, 8) as usize;
+        assert_eq!(b.len(), WIRING_HEADER + count * WIRING_PLACE);
+        let places: Vec<_> = (0..count).map(|i| WIRING_HEADER + i * WIRING_PLACE).map(|o| {
+            ((b[o], b[o + 1], b[o + 2]), [4, 8, 12, 16].map(|k| u32_at(b, o + k) as i32))
+        }).collect();
+        ([u32_at(b, 0), u32_at(b, 4)], places)
+    };
+    let nine = 9 * FX as u32;
+    // Nothing chosen yet: only where. A combinator takes in at its back, the south.
+    assert_eq!(ask(WIRE_RED, NO_ENTITY, 1), ([0, 0], vec![((0, 0, 0), [768, 256, 256, 256]), ((1, 0, 0), [768, 0, 256, 256])]));
+    // From the constant combinator: wired to the input in red, not in green.
+    let sides = |a: (_, Vec<((u8, u8, u8), [i32; 4])>)| a.1.iter().map(|p| p.0).collect::<Vec<_>>();
+    let red = ask(WIRE_RED, 0, 1);
+    assert_eq!(red.0, [nine, nine]);
+    assert_eq!(sides(red), [(0, WIRING_THERE, WIRING_NO), (1, WIRING_FREE, WIRING_NO)]);
+    assert_eq!(sides(ask(WIRE_GREEN, 0, 1)), [(0, WIRING_FREE, WIRING_NO), (1, WIRING_FREE, WIRING_NO)]);
+    // Seen from both of its ends, and one of them itself.
+    assert_eq!(sides(ask(WIRE_GREEN, 1, 1)), [(0, WIRING_NO, WIRING_FREE), (1, WIRING_FREE, WIRING_NO)]);
+    // Eight times three tiles off.
+    assert_eq!(sides(ask(WIRE_RED, 0, 8)), [(0, WIRING_FAR, WIRING_NO)]);
+    // Copper only at the switch, left and right.
+    assert_eq!(ask(WIRE_COPPER, NO_ENTITY, 5).1.iter().map(|p| (p.0 .0, p.1[0])).collect::<Vec<_>>(), [(0, 15 * 256), (1, 15 * 256 + 128)]);
+    assert_eq!(ask(WIRE_COPPER, NO_ENTITY, 1).1, []);
+    let none = |kind, to| unsafe { tp_query_wiring(w.0, kind, NO_ENTITY, to, std::ptr::null_mut(), 0) };
+    assert_eq!([none(0, 999), none(3, 1)], [E_NOT_FOUND, E_ARG]);
 }
 
 /// The snapshot `PartTest.java` reads the open recipes from: of two that new games
@@ -2774,6 +2917,46 @@ fn rail_yard() -> World {
     d.world
 }
 
+/// Track of every kind in one line, straight, bending and slanting, and a single piece by itself, for a player with a
+/// carriage of each kind in the hand.
+#[test]
+fn carriages_test_fixture_is_current() {
+    use tp_sim::proto::{ItemProto, Table};
+    use tp_sim::rail_geom::track;
+    use tp_sim::rail_testing::{rail_protos, Pen};
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mod/src/gametest/resources/carriages.tps");
+    checked_in(&file, || {
+        let mut p = rail_protos();
+        let mut items: Vec<(String, ItemProto)> = p.items.iter().map(|(n, i)| (n.into(), i.clone())).collect();
+        for name in ["hauler", "tub", "bowser"] {
+            items.push((name.into(), ItemProto { stack_size: 5, places: p.entity(name).unwrap(), ..Default::default() }));
+        }
+        p.items = Table::new(items).unwrap();
+        p.index();
+        let mut w = tp_sim::testing::builder(Arc::new(p), 7).finish();
+        let mut kinds = vec![ActionKind::CreateSurface {}];
+        for c in 0..36 {
+            kinds.push(ActionKind::SetTiles { surface: SurfaceId(0), cx: c % 6 - 3, cy: c / 6 - 3, tiles: vec![tile("turf"); 1024] });
+        }
+        let mut pen = Pen::new(-21, 26, Dir::N);
+        pen.ahead(6).piece("tieway-ease", track::CURVE_A, 1).ahead(4).piece("tieway-bend", track::CURVE_B, 1).ahead(8);
+        let mut lone = Pen::new(31, 20, Dir::N);
+        lone.ahead(1);
+        for l in pen.laid.iter().chain(&lone.laid) {
+            let proto = w.protos().entity(&l.name).unwrap();
+            kinds.push(ActionKind::Build { surface: SurfaceId(0), proto, pos: l.pos, dir: l.dir, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
+        }
+        for (seq, kind) in kinds.into_iter().enumerate() {
+            w.push_action(Action { tick: w.now(), player: PlayerId(0), seq: seq as u32 + 1, kind }).unwrap();
+        }
+        w.tick();
+        w.save()
+    });
+    let w = open_with(tp_world_load, file.to_str().unwrap())
+        .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()));
+    assert!((0..21).all(|id| w.entity(id).unwrap()[22] == CLASS_TRACK));
+}
+
 #[test]
 fn trains_and_signals_in_the_sections() {
     let mut v = Watched::new(rail_yard(), aim(1, 0, 3, 0));
@@ -2824,8 +3007,9 @@ fn trains_and_signals_in_the_sections() {
         for size in [ENTITY, ORE, WIRE] {
             o += 4 + u32_at(&w.buf, o) as usize * size;
         }
-        assert_eq!(w.buf.len(), o + 4 + u32_at(&w.buf, o) as usize * RAIL);
-        for r in w.buf[o + 4..].chunks(RAIL).filter(|r| seen.insert(u32_at(r, 0))) {
+        let end = o + 4 + u32_at(&w.buf, o) as usize * RAIL;
+        assert_eq!((w.buf.len(), u32_at(&w.buf, end)), (end + 4, 0), "nothing is painted");
+        for r in w.buf[o + 4..end].chunks(RAIL).filter(|r| seen.insert(u32_at(r, 0))) {
             assert!(r[22] == 0 && r[23] <= RAIL_CURVE_B);
             for k in 0..2 {
                 ends.entry((u32_at(r, 4 + k * 8) as i32, u32_at(r, 8 + k * 8) as i32)).or_default().push(r[20 + k]);
@@ -2834,6 +3018,112 @@ fn trains_and_signals_in_the_sections() {
     }
     assert_eq!(seen.len(), 96);
     assert!(ends.values().all(|d| d.len() == 2 && (d[0] + 8) % 16 == d[1]), "{ends:?}");
+}
+
+/// The colours the client is to draw: of stops in the chunk they stand in, of
+/// carriages in the frame, of both in their details.
+#[test]
+fn colours_reach_the_client() {
+    use tp_sim::NO_COLOUR;
+    const RED: u32 = 0xB0_30_20;
+    const TEAL: u32 = 0x10_80_70;
+    let mut v = Watched::new(rail_yard(), aim(1, 0, 3, 0));
+    let of = |v: &Watched, class| v.real.world.entities().iter().filter(|e| v.real.world.entities().locate(e.0).unwrap().0 == class).map(|e| e.0).collect::<Vec<_>>();
+    let (stops, cars) = (of(&v, Class::TrainStop), of(&v, Class::Stock));
+    let shown = |v: &Watched| -> Vec<(u32, u32)> {
+        let all = v.last.iter().flat_map(|s| s.records[KIND_CARRIAGES].chunks(CARRIAGE)).map(|r| (u32_at(r, 0), u32_at(r, 32)));
+        let mut all: Vec<_> = all.collect();
+        all.sort();
+        all
+    };
+    let listed = |v: &Watched, e: EntityId| {
+        let c = v.real.world.entities().info(e).unwrap().pos.chunk();
+        let mut w = Writer::default();
+        v.real.chunk(0, c.0, c.1, &mut w);
+        let mut o = CHUNK_TILES_BYTES;
+        for size in [ENTITY, ORE, WIRE, RAIL] {
+            o += 4 + u32_at(&w.buf, o) as usize * size;
+        }
+        assert_eq!(w.buf.len(), o + 4 + u32_at(&w.buf, o) as usize * COLOUR);
+        w.buf[o + 4..].chunks(COLOUR).map(|r| (u32_at(r, 0), u32_at(r, 4))).collect::<Vec<_>>()
+    };
+    let told = |v: &Watched, e: EntityId, part| {
+        let parts = Detail::tail(&v.real.entity(e.0).unwrap());
+        let b = &parts.iter().find(|p| p.0 == part).unwrap().1;
+        u32_at(b, b.len() - 4)
+    };
+    // It stands still, so nothing but the paint changes.
+    v.act(ActionKind::SetTrainManual { entity: cars[0], manual: true });
+    (0..600).for_each(|_| { v.step(); });
+    assert_eq!(shown(&v), cars.iter().map(|c| (c.0, NO_COLOUR)).collect::<Vec<_>>());
+    assert_eq!((told(&v, stops[0], PART_STOP), told(&v, cars[0], PART_CARRIAGE)), (NO_COLOUR, NO_COLOUR));
+    v.act(ActionKind::SetColour { entity: stops[0], colour: TEAL });
+    v.act(ActionKind::SetColour { entity: cars[1], colour: RED });
+    assert!(v.step() > 0, "the section of the car has a new version");
+    assert_eq!(shown(&v), [(cars[0].0, NO_COLOUR), (cars[1].0, RED), (cars[2].0, NO_COLOUR)]);
+    assert_eq!(listed(&v, stops[0]), [(stops[0].0, TEAL)], "and not the other stop");
+    assert_eq!((told(&v, stops[0], PART_STOP), told(&v, cars[1], PART_CARRIAGE)), (TEAL, RED));
+    v.act(ActionKind::SetColour { entity: stops[0], colour: NO_COLOUR });
+    v.step();
+    assert_eq!(listed(&v, stops[0]), []);
+}
+
+/// Boxes a recipe has no use for are not told of; the others keep their numbers,
+/// which is what a flush goes by.
+#[test]
+fn fluid_boxes_carry_the_number_to_flush_them_by() {
+    use tp_sim::proto::EntityData;
+    // One of the recipes makes fluid from solids alone, so that its first box is idle.
+    let mut p = tp_sim::testing_fluids::protos();
+    let dry = (0..p.recipes.len()).find(|&r| !p.recipes[r].fluids_in.is_empty() && !p.recipes[r].fluids_out.is_empty()).unwrap();
+    let mut rows: Vec<_> = (0..p.recipes.len()).map(|r| (p.recipes.name(r).to_string(), p.recipes[r].clone())).collect();
+    rows[dry].1.fluids_in.clear();
+    p.recipes = tp_sim::proto::Table::new(rows).unwrap();
+    let mut d = tp_sim::testing::Driver::new(p);
+    let kinds: Vec<_> = (0..d.world.protos().entities.len()).filter(|&i| {
+        let e = &d.world.protos().entities[i];
+        matches!(e.data, EntityData::Crafter { .. }) && e.fluid_boxes.len() > 1
+    }).collect();
+    let mut seen = 0;
+    for (n, &kind) in kinds.iter().enumerate() {
+        let name = d.world.protos().entities.name(kind).to_string();
+        d.build(&name, n as i32 * 12, 0);
+        d.run(1);
+        let e = d.at(n as i32 * 12, 0);
+        for r in (0..d.world.protos().recipes.len()).map(|r| RecipeId(r as u16)) {
+            d.act(ActionKind::SetRecipe { entity: e, recipe: r, quality: tp_sim::testing::PLAIN });
+            d.run(1);
+            d.events();
+            let used: Vec<u8> = (0..d.world.fluid_boxes(e)).filter(|&b| d.world.fluid_view(e, b).is_some()).map(|b| b as u8).collect();
+            let real = real::Real::new(World::load(&d.world.save()).unwrap());
+            let part = Detail::tail(&real.entity(e.0).unwrap()).into_iter().find(|p| p.0 == PART_FLUIDS);
+            const RECORD: usize = 1 + 4 + 32 + 4 + 1;
+            let told: Vec<u8> = part.map_or(vec![], |p| p.1[4..].chunks(RECORD).map(|r| r[0]).collect());
+            assert_eq!(told, used);
+            for b in 0..d.world.fluid_boxes(e) as u8 {
+                d.act(ActionKind::Flush { entity: e, slot: b, all: false });
+                d.run(1);
+                let refused = d.events().iter().any(|e| matches!(e, Event::ActionRejected { reason, .. } if *reason == Reject::NotSupported as u8));
+                assert_eq!(refused, !used.contains(&b), "box {b}");
+                seen += (used.iter().enumerate().any(|(k, &b)| k != b as usize)) as u32;
+            }
+        }
+    }
+    assert!(seen > 0, "some recipe leaves out a box before another");
+}
+
+#[test]
+fn turrets_tell_what_they_did() {
+    let mut v = Watched::new(battlefield(), aim(0, 0, 2, 0));
+    let guns: Vec<_> = v.real.world.entities().iter().map(|e| e.0).filter(|&e| v.real.world.turret_view(e).is_some()).collect();
+    let told = |v: &Watched| -> Vec<(i64, i64)> {
+        let fact = |e: EntityId, key| Detail::read(v.real.entity(e.0).unwrap()).fact(key);
+        guns.iter().map(|&e| (fact(e, FACT_KILLS), fact(e, FACT_DAMAGE_DEALT))).collect()
+    };
+    (0..1500).for_each(|_| { v.step(); });
+    let want: Vec<_> = guns.iter().map(|&e| v.real.world.turret_view(e).unwrap()).map(|t| (t.kills as i64, t.dealt as i64)).collect();
+    assert_eq!(told(&v), want);
+    assert!(want.iter().map(|t| t.0).sum::<i64>() > 5, "{want:?}");
 }
 
 /// The snapshot the train of `SectionFrameTest.java` runs in.
@@ -2884,7 +3174,7 @@ fn track_is_listed_where_it_lies(w: &World) -> (usize, usize) {
                     at += 4 + u32_at(&k, at) as usize * size;
                 }
                 let n = u32_at(&k, at) as usize;
-                assert_eq!(at + 4 + n * RAIL, k.len());
+                assert_eq!(at + 8 + n * RAIL, k.len());
                 let ids: Vec<u32> = (0..n).map(|i| u32_at(&k, at + 4 + i * RAIL)).collect();
                 assert!(ids.windows(2).all(|w| w[0] < w[1]), "each once");
                 ids

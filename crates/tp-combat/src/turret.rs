@@ -41,6 +41,8 @@ impl Combat {
             warm: 0,
             priority: vec![],
             only_priority: false,
+            kills: 0,
+            dealt: 0,
         });
         let id = self.add_body(Kind::Turret, self.turret_specs[spec.idx()].body, surface, force, pos, tag, t);
         self.turrets[t].body = id;

@@ -1,4 +1,4 @@
-{"format":1,"name":"solar-panel","footprint":[3,3],"height":43,"texture":"throughput:block/machine/solar-panel","texture_size":[256,256],"pixels_per_block":32,"emissive":"throughput:block/machine/solar-panel_e","shape_key":"none","pose":{"progress":0.2},"hold":{"progress":0.5},"emissive_size":[16,16],"parts":[
+{"format":1,"name":"solar-panel","footprint":[3,3],"height":43,"texture":"throughput:block/machine/solar-panel","texture_size":[256,208],"pixels_per_block":32,"emissive":"throughput:block/machine/solar-panel_e","shape_key":"none","pose":{"progress":0.2},"hold":{"progress":0.5},"emissive_size":[16,16],"parts":[
 {"name":"body","boxes":[
 {"from":[0,0,46],"to":[96,3,50],"faces":{"up":[85,162,181,166],"north":[1,169,97,172],"south":[99,169,195,172],"west":[251,137,255,140],"east":[251,147,255,150]}},
 {"from":[46,0,0],"to":[50,2,96],"faces":{"up":[17,1,21,97],"west":[1,189,97,191],"east":[99,189,195,191],"north":[235,162,239,164],"south":[241,162,245,164]}},

@@ -25,6 +25,12 @@ forms! {
     MENUS,
     /// What mining gives is drawn, as of a rock.
     PLACING,
+    /// What items lay on the ground, and what lies under what was laid.
+    FLOORS,
+    /// Which numbers land is laid with.
+    LAND,
+    /// Colours of stops and trains, and what a turret did.
+    BUTTONS,
     // New ones here, at the end. Nothing else has a number to change.
 }
 

@@ -1,4 +1,4 @@
-{"format":1,"name":"iron-chest","footprint":[1,1],"height":24,"texture":"throughput:block/machine/iron-chest","texture_size":[128,128],"pixels_per_block":32,"shape_key":"none","parts":[
+{"format":1,"name":"iron-chest","footprint":[1,1],"height":24,"texture":"throughput:block/machine/iron-chest","texture_size":[128,96],"pixels_per_block":32,"shape_key":"none","parts":[
 {"name":"body","boxes":[
 {"from":[4,0,5],"to":[28,3,10],"faces":{"north":[57,68,81,71],"south":[83,68,107,71],"west":[110,46,115,49],"east":[117,46,122,49]}},
 {"from":[4,0,22],"to":[28,3,27],"faces":{"north":[1,73,25,76],"south":[27,73,51,76],"west":[109,62,114,65],"east":[116,62,121,65]}},

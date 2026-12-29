@@ -1,4 +1,4 @@
-{"format":1,"name":"burner-generator","footprint":[3,5],"height":54,"texture":"throughput:block/machine/burner-generator","texture_size":[256,256],"shape_key":"none","parts":[
+{"format":1,"name":"burner-generator","footprint":[3,5],"height":54,"texture":"throughput:block/machine/burner-generator","texture_size":[256,144],"shape_key":"none","parts":[
 {"name":"body","boxes":[
 {"from":[3,0,3],"to":[45,6,77],"faces":{"up":[1,1,43,75],"west":[129,107,203,113],"east":[1,127,75,133],"north":[205,107,247,113],"south":[77,127,119,133]}},
 {"from":[8,6,44],"to":[40,28,74],"faces":{"up":[117,1,149,31],"north":[13,77,45,99],"south":[47,77,79,99],"west":[81,77,111,99],"east":[113,77,143,99]}},

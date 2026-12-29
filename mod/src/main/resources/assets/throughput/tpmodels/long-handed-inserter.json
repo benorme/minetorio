@@ -1,4 +1,4 @@
-{"format":1,"name":"long-handed-inserter","footprint":[1,1],"height":62,"texture":"throughput:block/machine/long-handed-inserter","texture_size":[256,128],"pixels_per_block":32,"shape_key":"none","pose":{"arm_rot":0.12},"attach":{"rest_ext":1,"hand":{"part":"arm","pos":[16,14,-48]}},"parts":[
+{"format":1,"name":"long-handed-inserter","footprint":[1,1],"height":62,"texture":"throughput:block/machine/long-handed-inserter","texture_size":[256,112],"pixels_per_block":32,"shape_key":"none","pose":{"arm_rot":0.12},"attach":{"rest_ext":1,"hand":{"part":"arm","pos":[16,14,-48]}},"parts":[
 {"name":"base","boxes":[
 {"from":[13,1,-2],"to":[19,5,34],"faces":{"up":[51,1,57,37],"west":[45,80,81,84],"east":[83,80,119,84],"north":[39,89,45,93],"south":[47,89,53,93]},"rotation":{"axis":[0.0,1.0,0.0],"angle":45,"origin":[16,1,16]}},
 {"from":[13,1,-2],"to":[19,5,34],"faces":{"up":[59,1,65,37],"west":[121,80,157,84],"east":[159,80,195,84],"north":[39,89,45,93],"south":[47,89,53,93]},"rotation":{"axis":[0.0,1.0,0.0],"angle":-45,"origin":[16,1,16]}},

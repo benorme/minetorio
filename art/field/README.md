@@ -488,6 +488,18 @@ allows a part one motion of its own on a body that bobs in time with its legs; `
 7. An asteroid tumbles by `work`, about an axis of its own, round its middle at height 0. The huge ones are drawn at half
    size: `laid.scale` is 2.
 
+## Robots at a roboport
+
+The core knows where a robot is over the ground and what it is about; how high it is, and what is seen of it at a roboport, is made up while drawing
+(`Docking.java`, the electricity in `Arcs.java`). A roboport only has to keep to these places, `attach` in its model and the constants in `Docking`:
+
+- `mouth`: the middle of a round opening, 102 px high and at least 50 px wide, with a dark shaft under it down to 54 px. A robot that is home hangs over it, squares up
+  and sinks; one that sets out rises from the floor of the shaft, straight up until its feet are clear, and then catches up with where the core has it.
+- `charge`: the point of a coil, 58 px high, 48 px aside and 32 px before and behind the middle, where the rules have robots charge. A robot's feet hang 7 px over it.
+- Nothing stands within 16 px of those four places from 65 to 82 px up, nor over the opening. Aerials end under 160 px, where robots fly.
+
+Those that wait hang one above another, 14 px apart, four at most. Farther than 40 tiles from the camera none is remembered: they only have the right height.
+
 ## What the game must do for these and for nothing else
 
 1. Read `sheets` and build floors and made ground by rule, not from their models: which piece by
@@ -505,6 +517,8 @@ allows a part one motion of its own on a body that bobs in time with its legs; `
    `laying.py`; try it from a distance.
 8. Keep paint readable far off: the sheets are 512 px, and Minecraft's block atlas shares one
    mip level count among all its textures. If they blur or bleed, give them a texture of their own.
+   All of them share one sheet with the game's own (`BlockSheetTest`): keep what is drawn together in the
+   top left of its picture, and glass or light on a second picture no larger than it needs.
 9. Artillery wagon: run `progress` to 1 before the gun leaves dead ahead and back to 0 before the
    train moves. Planted, it stands 26 px outside its footprint on each side. The gun turns about a
    point 16 px behind the wagon's middle.

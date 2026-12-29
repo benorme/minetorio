@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 50;
+pub const ABI_VERSION: u32 = 65;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -111,8 +111,8 @@ pub const ROBOT_WORKING: u8 = 10;
 // height u8 (0 on the ground, 255 on elevated track, between on a ramp),
 // quality u8, bogies i16[2] (how the track runs under its front and its back
 // joint, clockwise from its orientation), tilt i16 (how much its front points
-// up; all 65536/turn), pad u8[2]
-pub const CARRIAGE: usize = 32;
+// up; all 65536/turn), pad u8[2], colour u32 (0xRRGGBB, all ones for none)
+pub const CARRIAGE: usize = 36;
 // entity u32, state u8 (SIGNAL_*), pad u8[3]
 pub const SIGNAL: usize = 8;
 pub const SIGNAL_CLOSED: u8 = 0;
@@ -164,8 +164,8 @@ pub const MAX_VIEWS: usize = 4;
 pub const MAX_NEAR: u16 = 16;
 
 // ---- chunk query ----
-// 1024 tile ids u16, row-major (z * 32 + x); then four lists, each a count u32
-// and its records: ENTITY, ORE (in tile order), WIRE, RAIL.
+// 1024 tile ids u16, row-major (z * 32 + x); then five lists, each a count u32
+// and its records: ENTITY, ORE (in tile order), WIRE, RAIL, COLOUR.
 pub const TILE_NONE: u16 = u16::MAX;
 pub const CHUNK_TILES_BYTES: usize = 32 * 32 * 2;
 // entity u32, proto u16, x i32, z i32 (centre of the footprint as snapped to
@@ -208,6 +208,25 @@ pub const WIRE: usize = 28;
 pub const WIRE_COPPER: u8 = 0;
 pub const WIRE_RED: u8 = 1;
 pub const WIRE_GREEN: u8 = 2;
+// ---- a wire in hand (tp_query_wiring): where `to` takes a wire of a kind (WIRE_*), and what a
+// click there would do, seen from each end of `from`, which NO_ENTITY leaves out.
+//    0 to_poles i32, 4 to_rest i32: how far a wire from `from` can go, from its middle to that of
+//      a pole and from its edges to those of anything else, 1/256 tile; 0 for not at all
+//    8 n_places u32, none if it takes no such wire
+// then per place, WIRING_PLACE bytes:
+//    0 side u8, 1 from_0 u8, 2 from_1 u8 (WIRING_*, from end 0 and end 1 of `from`), 3 nothing
+//    4 x i32, 8 z i32 (north-west corner), 12 w i32, 16 d i32: the part of its tiles it stands for
+pub const WIRING_HEADER: usize = 12;
+pub const WIRING_PLACE: usize = 20;
+pub const NO_ENTITY: u32 = 4294967295;
+/// Never one between these two.
+pub const WIRING_NO: u8 = 0;
+/// None, and it would be too long.
+pub const WIRING_FAR: u8 = 1;
+/// None yet: a click lays it.
+pub const WIRING_FREE: u8 = 2;
+/// There is one: a click cuts it.
+pub const WIRING_THERE: u8 = 3;
 // Every piece of track that touches the chunk, so a long one is in several. A
 // few may only pass beside it.
 // entity u32, ax i32, az i32, bx i32, bz i32 (its two ends, 1/256 tile), a_dir
@@ -222,6 +241,9 @@ pub const RAIL_CURVE_A: u8 = 2;
 pub const RAIL_CURVE_B: u8 = 3;
 pub const RAIL_RAMP: u8 = 4;
 pub const RAIL_OTHER: u8 = 5;
+// What was painted, train stops only; a carriage tells its own in the frame.
+// entity u32, colour u32 (0xRRGGBB)
+pub const COLOUR: usize = 8;
 
 // ---- tp_query_entity ----
 // Three parts: head, inventories, facts. A generic screen can show any class
@@ -373,6 +395,8 @@ pub const UNIT_TECH: u8 = 11;
 pub const UNIT_NETWORK: u8 = 12;
 /// 1/100 degree
 pub const UNIT_TEMPERATURE: u8 = 13;
+/// 1/65536 point of damage or health.
+pub const UNIT_DAMAGE: u8 = 14;
 
 /// Where an arm, drill or loader takes from and gives to. The entity is what
 /// covers that point now, -1 for bare ground.
@@ -450,6 +474,10 @@ pub const FACT_PRODUCTIVITY: u16 = 72;
 /// The tick all this is as of: by the speed and the time since, a picture shows how far
 /// a job is between two answers.
 pub const FACT_TICK: u16 = 73;
+/// What a turret did since it was built: enemies it finished off, and the health
+/// it took off enemies.
+pub const FACT_KILLS: u16 = 90;
+pub const FACT_DAMAGE_DEALT: u16 = 91;
 
 pub const PART_CONTROL: u16 = 1;
 pub const PART_COMBINATOR: u16 = 2;
@@ -563,6 +591,9 @@ pub const EV_ASTEROID_HIT: u8 = 106;
 /// platform u32, location u16
 pub const EV_PLATFORM_PASSED: u8 = 107;
 
+// --- rail ---
+/// No track near enough, or not enough of it.
+pub const REJECT_NO_TRACK: u8 = 70;
 // --- world-fix ---
 /// For a force the player is not in; the recipe is not researched yet.
 pub const REJECT_WRONG_FORCE: u8 = 80;
@@ -639,6 +670,14 @@ pub const AC_OPEN_CHUNKS: u8 = 20;
 pub const SEEN_REGION: usize = 32;
 /// surface u16, force u8, cx i32, cz i32 (chunk), reach u8 (chunks around it): only from the host
 pub const AC_SEE: u8 = 23;
+/// surface u16, item u16, quality u8, turns u8, count u32 (at most FLOORS_AT_ONCE),
+/// then x i32, z i32 (tiles). One item each; what does not fit comes back.
+pub const AC_LAY_FLOOR: u8 = 21;
+/// surface u16, count u32 (at most FLOORS_AT_ONCE), then x i32, z i32 (tiles)
+pub const AC_TAKE_FLOOR: u8 = 22;
+pub const FLOORS_AT_ONCE: usize = 1024;
+/// entity u32, role u8. Full stacks first, in the order of display (TABLE_SIGNALS)
+pub const AC_SORT: u8 = 24;
 /// The player number of the host itself, for what is so in its world. Such actions run
 /// before those of players in the same tick.
 pub const HOST: u16 = u16::MAX;
@@ -658,6 +697,11 @@ pub const AC_SET_FILTERING: u8 = 45;
 // --- fluids ---
 /// entity u32, fluid u16 (0xFFFF for any)
 pub const AC_SET_PUMP_FILTER: u8 = 50;
+/// entity u32, box u8 (as in PART_FLUIDS, or ANY_BOX), all u8 (bool): of all it is
+/// joined to
+pub const AC_FLUSH: u8 = 51;
+/// Every box of the entity.
+pub const ANY_BOX: u8 = 255;
 // --- robots ---
 /// entity u32, count u32, then per section: active u8 (bool), multiplier u32
 /// (1/65536), group (u32 length, UTF-8), count u32, then per filter: item u16,
@@ -686,6 +730,8 @@ pub const AC_SEND_TRAIN: u8 = 73;
 pub const AC_PART_TRAIN: u8 = 74;
 /// entity u32
 pub const AC_JOIN_TRAIN: u8 = 75;
+/// entity u32 (a stop or a carriage), colour u32 (0xRRGGBB; anything above is none)
+pub const AC_SET_COLOUR: u8 = 76;
 // --- world-fix ---
 /// force u8, tech u16. Off the queue, or the research going on, which then
 /// gives way to the next in the queue
@@ -758,8 +804,11 @@ pub const ANY_SLOT: u16 = u16::MAX;
 /// Settings: seed u64, then frequency u16, size u16, richness u16 (each 256 on
 /// an ordinary map) for each of the kinds, water, trees, cliffs and nests, then
 /// for each kind least u16: how near its patches may have their middle, but
-/// for those a player begins with; 0 leaves it to the land
-pub const LAND_SETTINGS: usize = 80;
+/// for those a player begins with; 0 leaves it to the land. Last generation u16,
+/// up to `LAND_NEWEST`: whose numbers the land is made with. A world goes on with
+/// its own; without these two bytes it is the first, 0
+pub const LAND_SETTINGS: usize = 82;
+pub const LAND_NEWEST: u16 = 1;
 /// iron-ore, copper-ore, coal, stone, uranium-ore, crude-oil, numbered from 0
 pub const LAND_KINDS: usize = 6;
 /// id u64, x i32, z i32 (the middle), reach i32, kind u8, first u8 (one of
@@ -771,9 +820,13 @@ pub const LAND_WELL: usize = 12;
 // ---- prototype tables: count u32, then per row: row_len u16 (bytes after this
 // field), name_len u16, name, fields. Row index is the id. Skip unknown tails.
 /// ground u8 (GROUND_*), mask u64 (layers of collision: nothing that has one of
-/// them in its own mask can be built there)
+/// them in its own mask can be built there), item u16 (what one gets for taking
+/// it up, NO_ITEM if it is not something laid), base u8 (1 = ground, on which there
+/// can be a floor as well), next u16 (the tile that is this one turned)
 pub const TABLE_TILES: u32 = 0;
-/// stack_size u32, places u16 (entity prototype, 65535 = none), flags u8 (IF_*)
+/// stack_size u32, places u16 (entity prototype, 65535 = none), flags u8 (IF_*),
+/// lays u16 (tile, 65535 = none), n u16, and n tiles u16 on which it can be laid
+/// (65535 = the open space round a platform)
 pub const TABLE_ITEMS: u32 = 1;
 /// w u8, h u8 (tiles, facing north), height u8 (blocks), flags u8 (PF_*),
 /// class u8 (CLASS_*), module_slots u16, categories u64 (recipes it can make),

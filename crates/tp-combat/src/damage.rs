@@ -224,6 +224,7 @@ impl Combat {
             return;
         }
         let health = self.health_of(&b);
+        self.credit(source, b.force, amount.min(health), amount >= health);
         if amount >= health {
             self.die(victim.id, force);
             return;
@@ -236,6 +237,16 @@ impl Combat {
             if b.kind == Kind::Nest as u8 && self.deref(source).is_some_and(|s| self.hostile(b.force, s.force)) {
                 self.alert(b.part, source);
             }
+        }
+    }
+    /// Notes with a turret, if it still stands, what it did to an enemy.
+    fn credit(&mut self, source: Ref, victim: u8, dealt: u64, killed: bool) {
+        let Some(s) = self.deref(source).filter(|s| s.kind == Kind::Turret as u8) else { return };
+        let (t, enemy) = (s.part, self.hostile(s.force, victim));
+        if enemy {
+            let t = &mut self.turrets[t];
+            t.dealt = t.dealt.saturating_add(dealt);
+            t.kills = t.kills.saturating_add(killed as u32);
         }
     }
     /// An idle creature that is hit goes for whoever did it, with its nest.

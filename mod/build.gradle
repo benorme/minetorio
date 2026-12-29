@@ -249,6 +249,17 @@ if (project.hasProperty('guest')) {
 	}
 }
 
+// `-Pmeets=host` and `-Pmeets=joins`: this version's part in scripts/meets.sh.
+if (project.hasProperty('meets')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		def joins = project.property('meets') == 'joins'
+		vmArg "-Dthroughput.test.guest=${joins ? 'guest' : 'host'}"
+		vmArg '-Dthroughput.test.only=MeetsTest'
+		vmArg "-Dthroughput.test.meet=${file('run/meet').absolutePath}"
+		programArgs '--username', joins ? 'Guest' : 'Host'
+	}
+}
+
 // `-Ponly=CreativeClientTest -Pworld=<file.tps>` photographs the creative inventory of a real factory.
 if (project.hasProperty('world') && !project.hasProperty('guest')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
@@ -364,6 +375,7 @@ if (project.hasProperty('places')) {
 		vmArg "-Dthroughput.test.places=${project.property('places')}"
 		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
 		vmArg "-Dthroughput.test.at=${project.findProperty('at') ?: ''}"
+		vmArg "-Dthroughput.test.film=${project.findProperty('film') ?: '0'}"
 
 		// Others can be named to run in the same start.
 		if (!project.hasProperty('only')) {
@@ -380,6 +392,17 @@ if (project.hasProperty('older')) {
 
 		if (!project.hasProperty('only')) {
 			vmArg '-Dthroughput.test.only=OlderWorldTest'
+		}
+	}
+}
+
+// `-Prenamed=<folder>`: before scripts/rename.py has been run leaves a world there, afterwards opens those that are there. See RenamedWorldTest.
+if (project.hasProperty('renamed')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.renamed=${project.property('renamed')}"
+
+		if (!project.hasProperty('only')) {
+			vmArg '-Dthroughput.test.only=RenamedWorldTest'
 		}
 	}
 }

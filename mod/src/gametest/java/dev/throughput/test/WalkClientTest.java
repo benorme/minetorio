@@ -22,12 +22,14 @@ import net.minecraft.world.phys.Vec3;
 /**
  * Walks into every machine of the gallery from all four sides, a lane to each block of its width, falls into whatever is open, and walks back out:
  * nobody may end up inside of something, and everybody has to get away again. By the game's own rules of walking, with the player's own body.
- * Also says what a step costs in there, against machines that are whole blocks.
+ * Also says what a step costs in there, against machines that are whole blocks. That takes eight minutes on a machine without a graphics chip, so
+ * among other tests it walks into one of ten; all of them with {@code -Ponly=WalkClientTest}.
  */
 public final class WalkClientTest implements FabricClientGameTest {
 	private static final double STEP = 0.2;
 	/** As high as one jumps. */
 	private static final double JUMP = 1.25;
+	private static final int FEW = 10;
 	private static final int[][] WAYS = {{0, 1}, {0, -1}, {1, 0}, {-1, 0}};
 
 	private final List<String> wrong = new ArrayList<>();
@@ -46,13 +48,15 @@ public final class WalkClientTest implements FabricClientGameTest {
 			g.getServer().runCommand("gamemode creative @a");
 			g.getServer().runCommand("execute as @a run throughput gallery");
 			context.waitFor(mc -> mc.level != null && mc.level.dimension() == Gallery.DIMENSION && ThroughputClient.sim() != null);
+			int every = System.getProperty("throughput.test.only", "").equals("WalkClientTest") ? 1 : FEW;
+			int stand = 0;
 			int walked = 0;
 			double[] cost = new double[2];
 
 			for (ChunkData.Entity e : Gallery.get().entities) {
 				Protos.EntityProto p = Gallery.get().protos.get(e.proto());
 
-				if (e.dir() != 0) {
+				if (e.dir() != 0 || stand++ % every != 0) {
 					continue;
 				}
 
@@ -84,7 +88,7 @@ public final class WalkClientTest implements FabricClientGameTest {
 
 			Throughput.LOG.info(String.format(Locale.ROOT, "WALK %d machines; a step in and around one costs %.1f microseconds, %.1f if they were whole blocks", walked, cost[0] / walked, cost[1] / walked));
 
-			if (walked < 100 || !this.wrong.isEmpty()) {
+			if (walked < 300 / every || !this.wrong.isEmpty()) {
 				this.wrong.forEach(w -> Throughput.LOG.error("WALK {}", w));
 				throw new AssertionError(walked + " machines walked into, wrong: " + this.wrong);
 			}

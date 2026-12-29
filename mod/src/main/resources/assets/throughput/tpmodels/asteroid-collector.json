@@ -1,4 +1,4 @@
-{"format":1,"name":"asteroid-collector","footprint":[3,3],"height":112,"texture":"throughput:block/machine/asteroid-collector","texture_size":[512,256],"pixels_per_block":32,"emissive":"throughput:block/machine/asteroid-collector_e","shape_key":"none","pose":{"work":4.625},"attach":{"hand":{"part":"grab1","pos":[33,32,44]},"hand2":{"part":"grab2","pos":[63,32,44]}},"emissive_size":[128,16],"parts":[
+{"format":1,"name":"asteroid-collector","footprint":[3,3],"height":112,"texture":"throughput:block/machine/asteroid-collector","texture_size":[512,224],"pixels_per_block":32,"emissive":"throughput:block/machine/asteroid-collector_e","shape_key":"none","pose":{"work":4.625},"attach":{"hand":{"part":"grab1","pos":[33,32,44]},"hand2":{"part":"grab2","pos":[63,32,44]}},"emissive_size":[128,16],"parts":[
 {"name":"body","boxes":[
 {"from":[8,2,3],"to":[88,8,93],"faces":{"up":[1,1,81,91],"down":[83,1,163,91],"west":[161,183,251,189],"east":[253,183,343,189]}},
 {"from":[0,0,0],"to":[12,4,12],"faces":{"up":[479,150,491,162],"north":[441,192,453,196],"south":[455,192,467,196],"west":[469,192,481,196],"east":[483,192,495,196]}},

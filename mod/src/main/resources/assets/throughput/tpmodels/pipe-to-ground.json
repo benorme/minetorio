@@ -1,4 +1,4 @@
-{"format":1,"name":"pipe-to-ground","footprint":[1,1],"height":32,"texture":"throughput:block/machine/pipe-to-ground","texture_size":[128,128],"pixels_per_block":32,"shape_key":"none","parts":[
+{"format":1,"name":"pipe-to-ground","footprint":[1,1],"height":32,"texture":"throughput:block/machine/pipe-to-ground","texture_size":[128,80],"pixels_per_block":32,"shape_key":"none","parts":[
 {"name":"body","boxes":[
 {"from":[7,4,3],"to":[10,11,4],"faces":{"south":[124,27,127,34]},"rotation":{"axis":[0.250563,-0.935113,0.250563],"angle":93.84097,"origin":[8.2848,6.8453,1.2719]}},
 {"from":[3,8,1],"to":[6,15,2],"faces":{"south":[124,27,127,34]},"rotation":{"axis":[-0.0,-1.0,-0.0],"angle":90.0,"origin":[4.5,11.5,1.5]}},

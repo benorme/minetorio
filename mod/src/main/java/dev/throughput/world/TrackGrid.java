@@ -18,6 +18,9 @@ public final class TrackGrid {
 	private static final int RAMP_LONG = 1945;
 	/** What a machine leaves free of its outer tiles beside track, on each side. */
 	private static final int BESIDE = 38;
+	/** How far from track one may point to put a carriage on it, in tiles, and how finely the way is looked through; the core's own numbers. */
+	private static final double SNAP = 1.5;
+	private static final double STEP = 1 / 32.0;
 
 	private TrackGrid() {
 	}
@@ -86,6 +89,39 @@ public final class TrackGrid {
 		boolean along = ramp.ax() == ramp.bx();
 		return in(r, (ramp.ax() + ramp.bx()) / 2.0 / TILE, (ramp.az() + ramp.bz()) / 2.0 / TILE, (along ? RAMP_SIDE : RAMP_LONG) / (double) TILE,
 				(along ? RAMP_LONG : RAMP_SIDE) / (double) TILE);
+	}
+
+	/** The place on track nearest to a point, where a carriage put down there comes to stand, or null if none is near enough. In tiles. */
+	public static TrackPath.@Nullable At near(Iterable<ChunkData.Rail> rails, double x, double z) {
+		TrackPath.At best = null;
+		double least = SNAP;
+
+		for (ChunkData.Rail r : rails) {
+			if (Math.min(r.ax(), r.bx()) > (x + 3) * TILE || Math.max(r.ax(), r.bx()) < (x - 3) * TILE || Math.min(r.az(), r.bz()) > (z + 3) * TILE || Math.max(r.az(), r.bz()) < (z - 3) * TILE) {
+				continue;
+			}
+
+			TrackPath path = new TrackPath(r);
+
+			for (double d = 0; d <= path.length(); d += STEP) {
+				TrackPath.At p = path.at(d);
+				double far = Math.hypot(p.x() - x, p.z() - z);
+
+				if (far < least || best == null && far == least) {
+					best = p;
+					least = far;
+				}
+			}
+		}
+
+		return best;
+	}
+
+	/** The way, of sixteen, a carriage faces that is put on track running at {@code angle} by somebody who turned it to {@code dir}: along the track, and if both ways are as near, the one to the right. */
+	public static int along(double angle, int dir) {
+		int way = (int) Math.round(angle / (Math.PI / 8)) & 15;
+		int off = dir - way & 15;
+		return off < 4 || off >= 12 ? way : way + 8 & 15;
 	}
 
 	/** Whether a machine on these tiles would stand on a piece of track or in the bank of a ramp. Elevated track passes over it. */

@@ -52,6 +52,9 @@ rule_struct! {
         pub joins: BTreeMap<EntityProtoId, u8>,
         /// Of a surface whose land is made up. No length if nobody said.
         pub day: crate::surface::Day,
+        /// What items lay on the ground.
+        // In an older world for which no rules are kept nothing can be laid.
+        pub floors: crate::floors::FloorProtos [since form::FLOORS, else Default::default()],
     }
 }
 

@@ -6,6 +6,7 @@
 	"description": "An original factory-automation mod with a native simulation core.",
 	"environment": "*",
 	"entrypoints": {
+		"preLaunch": ["dev.throughput.BesideOld"],
 		"main": ["dev.throughput.Throughput"],
 		"client": ["dev.throughput.client.ThroughputClient"]
 	},

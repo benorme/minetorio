@@ -646,11 +646,11 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 
 | Tags | Subsystem | In use |
 |---|---|---|
-| 0..39 | world | actions 0..20 and 23, events 0..9, rejects 1..6 |
+| 0..39 | world | actions 0..24, events 0..9, rejects 1..6 |
 | 40..49 | circuits | actions 40..45, event 40 |
-| 50..59 | fluids | action 50, reject 50 |
+| 50..59 | fluids | actions 50 and 51, reject 50 |
 | 60..69 | robots | actions 60..65, events 60..63, roles 60 and 61 |
-| 70..79 | rail | actions 70..75, events 70..73 |
+| 70..79 | rail | actions 70..76, events 70..73 |
 | 80..89 | world fixes, players' hands | actions 80 to 82, rejects 80 and 81 |
 | 90..99 | combat | actions 90..96 (92 to 96 are debug actions), events 90..95, role 90 |
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
@@ -706,7 +706,8 @@ If your branch changes what is stored:
    moved, or if one no longer opens, and says which line to change. If a scene comes out different from
    what older forms stored and that is meant, name it in `DIFFERENT` in `older_tests.rs`, with the reason.
 
-A change to the tick alone needs no form, only its line in `DIFFERENT`.
+A change to the tick alone needs no form, only its line in `DIFFERENT`: with `form::X + 1` if the
+files of X, the newest form, come out different too.
 
 Fields, and the chunks of large maps, are serialised side by side on up to eight threads and put
 together in their order (`World::copy`), so the bytes are the same whatever the number of threads.
@@ -715,7 +716,16 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 50)
+**Sorting.** `Sort` (24) puts the slots of a chest, hub, landing pad (`MAIN`, `TRASH`) or cargo wagon
+(`MAIN`) in order. Stacks of one item and quality become full ones and at most one that is not, and
+stand by the order of display, then by quality, the plain ones first (`SignalProtos::sort_key`; table 21
+has the same order, so that a host can sort what is its own, such as a player's bag). The red limit parts
+the slots, and each side is put in order by itself: nothing crosses it. An item goes to slots with a filter
+for it before free ones. Only if a filter was set over something else, and nothing else is free, does an item
+end up under a filter for another. All this is measured. Nothing is lost or made. Arms that wait for a free
+slot look again. A train at a stop does not take it for loading.
+
+## 12. C ABI (`tp-ffi`, version 65)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -750,6 +760,7 @@ i32  tp_query_entity(void* w, u32 entity, u8* buf, u32 cap)
 i32  tp_query_force(void* w, u32 force, u8* buf, u32 cap)  // research, recipes open to its hands
 i32  tp_query_marks(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
 i32  tp_query_marks_of(void* w, const u32* ids, u32 n, u8* buf, u32 cap)
+i32  tp_query_wiring(void* w, u32 kind, u32 from, u32 to, u8* buf, u32 cap)  // where `to` takes a wire, and what one from `from` would do there
 i32  tp_proto_table(void* w, u32 kind, u8* buf, u32 cap)
 i32  tp_player_force(void* w, u16 player)
 i32  tp_query_seen(void* w, u8 force, u16 surface, u8* buf, u32 cap)
@@ -779,7 +790,7 @@ acquire on that view. A frame is a header, a directory of one *section* per 32x3
 | 1 arms | 24 | base, rotation, extension, hand, state |
 | 2 anims | 8 | machines: working, progress, status, power |
 | 3 robots | 32 | position, end of the leg, movement, cargo, state |
-| 4 carriages | 24 | middle, orientation, speed, height |
+| 4 carriages | 36 | middle, orientation, speed, height, bogies, tilt, colour |
 | 5 signals | 8 | state |
 | 6 stalls | 8 | belt pieces whose lanes have stood for 30 ticks; within `item_radius` |
 | 7 creatures | 28 | body and life, prototype, force, position, movement, facing, state, health, next blow |
@@ -809,9 +820,10 @@ the rings along the places it has seen the creature at. Table 22 says of each ki
 is to look like (`LOOK_*`: a bullet, a ray, a flash, spit, flame, a shell, a rocket, or nothing for
 a bite); the importer works that out from what the shot does.
 
-**Chunk query.** 1024 tile ids, then four counted lists: entities (18 bytes, with a `shape` code
+**Chunk query.** 1024 tile ids, then five counted lists: entities (18 bytes, with a `shape` code
 for belt curve, underground end, joined sides, or the way a cliff runs), ore, wires (copper, red,
-green), and track (both ends, their directions and layers, kind). Wires and track that touch
+green), track (both ends, their directions and layers, kind), and the colours of the train stops that
+were painted; painting one is an `EntityChanged`. Wires and track that touch
 several chunks are listed by each. The chunk with the older end of a wire draws it. When a wire
 comes or goes with a pole or anything else that has wires, those it led to in other chunks are
 told as changed (`World::rewired`), so a host that reads a chunk again only when something in it is
@@ -925,6 +937,13 @@ and texture from code, so the look stays coherent and nothing is hand-copied.
   120 largest faces are left, and from eight blocks off it is its picture again; in a frame it
   has those 120 from five blocks off. A guest's game knows nothing of the factory, and there the item's name says what it
   becomes. Menus never make one. Seeds and floors stay pictures.
+- All pictures of blocks, the game's and ours, share one sheet on the graphics chip. It stays within
+  8192 by 8192 (340 MB with the smaller copies for what is far off), and `BlockSheetTest` fails when
+  a drawing takes it over: the next step is twice that. `art/build.py` cuts off what no face of a
+  model looks at, in steps of 16 texels. A wider rim round every picture, for smoothing at a slant,
+  comes with the game's own settings: with "Fabulous" the sheet is 16384 by 8192 and takes 680 MB.
+  Where a graphics chip takes no sheet as large as a setting asks for, the rims get narrower and the
+  log says so (`SheetSize`); without that the game would not start.
 
 ## 15. Mod
 
@@ -1187,6 +1206,23 @@ one such folder for each form: another takes its place only if the world went ba
 Whoever joins is told once where it lies and that it may be deleted. A `players.json` or `names.json` that cannot
 be read is copied to `<name>.damaged` and told of, as the next save writes a new one.
 
+**The mod's first name** (`OldName`; the word stands there and in `scripts/rename.py`, nowhere else). Until the fifth demo
+the mod was called otherwise, and worlds, settings and hosts from then still say so.
+- *Names in a world* (blocks, items, lands, biomes, clocks, recipes) are read under both names in one place, where Minecraft
+  makes any `a:b` (`IdentifierMixin`), and written under today's as the game saves them. Nothing is gone through on opening.
+- *Folders in a world* get today's name when it is opened, once it is locked and before anything of its lands is read
+  (`WorldOpenFlowsMixin`; on a server at `SERVER_STARTING`), after `Keeping` has copied an older factory. Each is one step of
+  the disk, and what is left to do is seen from the folders themselves, so a game that is killed in between goes on at the
+  next opening. If one cannot be renamed the world stays shut and says why. If both are there today's counts and the other
+  is left alone.
+- *Files beside the game* (`config`, the rules, where Factorio is) are copied, not moved, if there are none of today's name yet.
+  Keys in `options.txt` are read under the old name where there is none under the new, and the old lines are written again.
+- *Both jars at once*: the game does not start and names the file to take out (`BesideOld`), for both would register the same.
+  Not by `breaks` in `fabric.mod.json`: the loader then advises to replace the new one (seen with 0.20.1).
+- *Host and guest* tell each other the interface's number before the game compares blocks (`VersionPayload`, `Meeting`). If
+  they differ, or one says nothing because it is from before, the guest reads who has to change which file.
+- There is no way back: a world saved by a version with the new name does not open rightly in one with the old.
+
 **Saving.** On the server thread a save only takes a copy, in the same moment as Minecraft saves the
 players. `Saver` writes it on a thread of its own: core, names and players beside the good files,
 flushed to the disk, and renamed once all three are there. One save at a time and one copy in
@@ -1344,6 +1380,24 @@ bites, not the head behind it. It turns about its place, and its legs walk as it
 made as the models are read, and the first frame of a world draws one of each and one shot, unseen, so
 that no pipeline is made in the middle of a first fight.
 
+**Wires by hand** (`client/Wiring.java`). A key (J) takes a wire in hand, copper first, and each further press the next kind; Q or another
+slot puts it away. It is no item and lies over what is in the slot, as something held for as long as one uses it; the three wire items do the same
+while they are held. What is behind it is then not in the hand for anybody (`Placing.held`, `Flooring.held`): no shape before one builds, no areas, no
+arms, no ore's name, nothing turned or built. What one picks takes the wire's place. A click begins at the end pointed at, the next lays a wire there and goes on from it, or cuts the one
+that is there and lets go, as the original does. Copper laid to a switch lets go too. The same end again and empty ground do nothing; Q lets go of the end,
+and of the wire the next time. What can be where is asked of the core for the pair of ends looked at (`SimClient.wiring`), on the thread
+that reads details, and a click made before the answer waits for it. `WireGuide` draws the ends, the wires of that kind that hang at them,
+the new one, and how far it goes. `Wiring` knows of the camera in one method only (`aim`), so that a map can point at things in
+its own way. What takes red and green was measured for everything one can put down (`World::wire_sides`, `tests/wires.rs` of `tp-import`). Two
+differences are left: a gate has an end of its own, where the wall beside it would have it there, and some twenty rare things take a wire
+that take none there. Wires end where the art says (`attach`: `in_red`, `out_green`, `wire_west` and so on), each colour at its own clamp.
+
+**Three wires side by side** (`Wires.java`). On a pole copper hangs at the tip, red at the arm below it and green lower still, each at an insulator that
+is drawn there; `assets/throughput/wires.json` names these points for the poles, the substation and the switch, in the model's pixels. A pole
+that has a kind's insulators on two opposite sides uses the one that faces the other pole, unless the wire passes the mast anyhow. Red sags deeper than copper and green deeper
+than red, so that from the top they are always in this order: one can tell them apart by the place alone. The colours differ in how light they are,
+green being the lightest. At a machine without clamps red and green end on top of it, a little apart. It is as many corners as before.
+
 **The Alt view.** A key of ours (left Alt, Option on a Mac, to be changed in Minecraft's controls) lays what machines are set
 to over the picture, and takes it away again. It is the client's own and reaches the server in no way.
 
@@ -1461,6 +1515,12 @@ while its network needs none. A reactor's fuel item is a job on the world clock;
 changes when it or a neighbour starts or stops. A berthed fluid wagon is a node joined to the
 pumps that face it.
 
+**Flushing.** `Flush` (51) throws the fluid of a box away, or with `all` that of everything it is
+joined to; box 255 is every box of the entity. The box is numbered as in the entity query. What a
+crafter or drill keeps behind the box goes with it, or it would pour out again. The filter of a pipe
+stays. The statistics do not count it. A box the recipe has no use for does not exist:
+`NotSupported`.
+
 **Cost.** Boilers, turbines and heat connections at work are visited in every tick, since each
 moves something in each; there is nothing about them that could rest. So their visit is kept
 cheap: neighbours in a bank share the answer to the same question (`Bank`), what the boilers of
@@ -1497,6 +1557,13 @@ logistic chests when their network's contents change. A condition that flips act
 tick. It can stop arms, crafters, drills, pumps, belts, lamps, speakers, switches, train stops
 and rail signals. Signals can also set an arm's filters and hand size and a splitter's
 priorities.
+
+**By hand** (`wire_view.rs`). `World::wire_places` says at which part of its tiles an entity takes a wire of a kind: a combinator
+takes in at its back half and gives out at its front, a power switch has a left and a right for copper, everything else is one
+place. `World::wire_between` says of two such ends whether a wire can be there, is there or would be too long. It is the rule
+the actions go by, asked and not done, so what a player is shown is what happens; a test puts every end to every other. Wires are asked
+for as laid or as cut, never as the other way round, and saying what is so already is no error: two players who click the same ends
+in one tick end with the same wire. A wire that is refused leaves nothing behind.
 
 **Open differences**
 
@@ -1554,6 +1621,9 @@ facing backwards; all that pull give the same share (measured on 9 trains). Trai
 rail crate's clock runs `EPOCH` (2^32) ticks ahead of the world's, so that restored trains can
 have been waiting since before tick 0.
 
+**Colour.** A stop and each carriage may have a colour of their own, `0xRRGGBB` or none, set by
+`SetColour` (76). It is state (saved and in the checksum) and decides nothing.
+
 **Two lines.** The state follows `point_on`, a cubic with the measured ends and lengths. A carriage
 is *shown* on the line the track is drawn along, `shown_on`: integers taken from
 `art/field/track.json`, read by share of the distance, at most 18/256 tile beside the other. Only
@@ -1566,6 +1636,8 @@ decides what may be built beside a curve; it would need a new snapshot version f
 
 **Open differences**
 
+- The importer leaves the colours of stops and locomotives behind, and a train does not take the
+  colour of the stop it goes to.
 - The importer rounds a carriage's air resistance to 1/65536, a thousandth too much for a
   locomotive: up to 0.1 % of speed, seen only on fuels too weak for the top speed.
 - A block is free once a train's last joint and 3 tiles are out of it. In the game that was 3 ticks
@@ -1668,6 +1740,11 @@ there and not the area. It asks for rounds with
 `NeedRounds`, or reports its draw while firing. Projectiles are records with an arrival tick;
 fire and acid are patches that pulse.
 
+A turret counts the enemies it finished off and the health it took off enemies, in `hurt`, through
+which all damage goes; no more is counted than was left. Fire counts for whoever fed it last, a shell
+that lands after its turret is gone for nobody. The tally goes with the turret. The importer starts
+it at zero.
+
 **Damage** is integer health with typed resistances: a flat reduction, then a percentage. Health
 is stored only for damaged bodies and heals in closed form. Death is an effect; the caller
 removes the entity and leaves what the spec names. Gates open when told something approaches
@@ -1742,7 +1819,7 @@ game did, not merely tested.
 
 | Module | What it holds | Checked against the game? |
 |---|---|---|
-| `tp-sim/src/tune.rs` | arms (arrival, lanes, fill wait, overfill), stocks of fuel and packs, drills, loaders, auto-wiring, fluid stocks, pump and heat rules, circuit reach, stopped arms, lamps, thrust per unit burnt | arms, crafters, drills and labs yes, tick by tick on recorded boxes (`tp-import/tests/machines.rs` holds the shares that agree); each entry says "Measured" or "VERIFY". Burner arms, moving chest-to-chest swings, loaders and most fluid and circuit entries no |
+| `tp-sim/src/tune.rs` | arms (arrival, lanes, fill wait, overfill), stocks of fuel and packs, drills, loaders, auto-wiring, fluid stocks, pump and heat rules, circuit reach, stopped arms, lamps, thrust per unit burnt, which quality comes first in sorting | arms, crafters, drills and labs yes, tick by tick on recorded boxes (`tp-import/tests/machines.rs` holds the shares that agree); each entry says "Measured" or "VERIFY". Burner arms, moving chest-to-chest swings, loaders and most fluid and circuit entries no |
 | `tp-belt/src/geom.rs` | line lengths, side and splitter entry points | yes, partly. Lengths on 180 709 exported pieces; entry points and motion on recorded traces; the splitter queue difference of §7 is open |
 | `tp-rail/src/tuning.rs` | path penalties, re-path interval, search budget, braking factor | no. Penalties are replaced by the player's prototype data; the rest are placeholders |
 | `tp-sim/src/rail.rs`, `mod rule` | overhang, platform footprint, coupling distance, manual trains served, activity rules | only the overhang (73 platforms) |
@@ -1751,7 +1828,7 @@ game did, not merely tested.
 | `tp-fluid/src/share.rs` | what passes between a box and a pipe, how a short pipe is divided | the amounts yes, on recorded boxes tick by tick; the order among machines at one pipe no |
 | the factory as a whole | what every surface makes in ten minutes | yes: `scripts/ten_minutes.py` holds what is reached (§16, `scripts/README.md`) |
 | `tp-fluid`: `heat.rs`, `tick.rs`, `topology.rs` | heat transfer, the share lost with a pipe; how a pump slows (`share.rs`, `narrowed`) | the pumps on ten that ran in the save, not yet in a scene of their own; the rest no |
-| `tp-combat/src/rules.rs` | pollution period, raids, expansion, targeting | march, stand-off and range on recorded raids (`tp-import/tests/raids.rs`); the rest no |
+| `tp-combat/src/rules.rs` | pollution period, raids, expansion, targeting, what a turret is credited with | march, stand-off and range on recorded raids (`tp-import/tests/raids.rs`); the rest no |
 | `tp-import/src/protos/combat.rs` | how triggers, projectiles, fire and spawn tables are read | no |
 | `tp-space/src/rules.rs` | thrust and drag, asteroid field, pod times | the number of chunks around platforms at rest. Motion, field and pod times are replaced by the game's data on import |
 | `tp-sim`: `beacon.rs`, `robots.rs` | whether idle beacons count; arms fill a roboport to the brim | no (empty beacons counting is seen in an export) |
@@ -1846,11 +1923,12 @@ thread and machine it is asked for. Method and numbers are our own, fitted to ma
 (`exporter/survey_maps.sh`, `exporter/survey.py`). Of the original's files it has the names of ores, grounds, trees, rocks and
 nests, to find them among the prototypes, and no number.
 
-- **Height** is a sum of eight waves of hills, 1300 to 9 tiles wide; what is below zero is water. Around the start it is raised, and
-  a pond is put 70 tiles off.
+- **Height** is a sum of eight waves of hills, 1300 to 9 tiles wide; what is below zero is water. Around the start it is raised,
+  as high as far as 220 tiles, and from there to 530 less and less; no lake comes nearer than 220. A pond is put 74 to 81 tiles off.
 - **Ore**: at most one patch of a kind to a square of 300 tiles, uranium 816. A patch is a cone, as steep everywhere up to 2150
   tiles from the start and steeper with the distance from there on, with a ragged rim; its width grows with `r / (r + 130)`. One
-  each of iron, copper, coal and stone near the start. `chunk` and `patches` know nothing of water; whoever uses them does.
+  each of iron, copper, coal and stone near the start, rounder than the others: its middle 40 tiles off or more, mostly little more
+  and seldom over 100 (the nearer of two throws). `chunk` and `patches` know nothing of water; whoever uses them does.
   **Wells** are strewn over their field: one anywhere in so many of the squares of 4 tiles, and where two pumpjacks, 3 tiles wide,
   would stand in each other, one of the two.
 - **Ground** by two more fields: how wet it is, and red or sand where it is dry. **Woods** by one of their own and how wet it is.
@@ -1870,6 +1948,66 @@ manifest). Without them it is our own: twenty minutes, dusk 27 % after noon, dar
 **Measured** (ten usual maps of 3200 by 3200 tiles of the original against 24 of ours): 134 of 187 figures within a tenth; 13
 are further off than chance explains, among them fewer (0.85) and more even lakes, more copper and oil between 600 and 1000 tiles, and
 now and then a second field of stone near the start. Halved and doubled settings change ours as they change the original's, but for cliffs, which
-follow the water less. `much_the_same_as_measured` holds the main ones. A chunk of 32 by 32 tiles takes 0.15 to 0.2 ms.
+follow the water less. `much_the_same_as_measured` holds the main ones.
 
-A change to any of these numbers leaves a seam in every world begun before it.
+**The start, measured** (60 usual maps of the original against 400 of ours, `examples/starts.rs`; tiles, the mean and how much single maps differ):
+
+| | middle, original | ours | tiles, original | ours | thousand ore, original | ours |
+|---|---|---|---|---|---|---|
+| iron | 61 ± 14 | 59 ± 16 | 741 ± 127 | 721 ± 114 | 391 ± 103 | 378 ± 97 |
+| copper | 61 ± 17 | 61 ± 16 | 408 ± 75 | 402 ± 68 | 299 ± 83 | 297 ± 83 |
+| coal | 59 ± 17 | 57 ± 13 | 332 ± 53 | 330 ± 58 | 294 ± 87 | 284 ± 92 |
+| stone | 64 ± 18 | 64 ± 18 | 201 ± 40 | 201 ± 44 | 139 ± 42 | 138 ± 52 |
+| the pond | 75 ± 4 | 76 ± 3 | 1896 ± 352 | 1952 ± 224 | | |
+
+The nearest edge of any of the four lies 34 ± 6 tiles off in the original, the nearest water 50 ± 5. `one_begins_as_measured` holds this.
+Around it, ring by ring (`examples/rings.rs`, 200 of ours; the original as far as 400 tiles from the 60 maps, water and what lies beyond from 30):
+
+| tiles from the start | 150 to 250 | to 350 | to 450 | to 600 | to 800 | to 1000 | to 1300 | to 1536 |
+|---|---|---|---|---|---|---|---|---|
+| under water, original | 0.2 % | 1.1 | 6.7 | 21.7 | 27.7 | 25.5 | 28.1 | 25.9 |
+| ours | 0.2 % | 1.9 | 7.2 | 21.2 | 25.4 | 26.3 | 26.5 | 26.6 |
+
+| nearer than | 200 tiles | 250 | 300 | 350 | 400 |
+|---|---|---|---|---|---|
+| uranium, of 100 maps, original | 5 | 12 | 27 | 38 | 43 |
+| ours | 4 | 14 | 22 | 34 | 50 |
+| oil, original | 13 | 23 | 47 | 62 | 73 |
+| ours | 6 | 24 | 42 | 58 | 72 |
+
+Fields there are as many as further out, or more, and smaller the nearer they are. A chunk of 32 by 32 tiles takes 0.15 to 0.2 ms.
+
+**Generations.** Land made with other numbers does not fit what is there already: a lake half opened would go on with another shore.
+So each set of numbers is kept, a row for each in the tables of `ore.rs`, `water.rs` and `ground.rs`, and a world goes on with those it
+was begun with (`Settings::generation`, up to `NEWEST`). Flat land keeps it with its generator (`FactoryLand.Plenty`), the core with each
+surface's settings, and a world with fields of ore in Minecraft's own land in its `world.json` (`WorldKind.land`); each that does not say
+is of generation 0. Whoever changes a number adds a row, raises `NEWEST`, `LAND_NEWEST` and the one in `factory.json`, and writes
+down its checksums in `tests/generations.rs`: a row that worlds were made with never changes again. A world of a generation yet to come is not opened. Stored worlds have it
+from the form `LAND` on; an older one is read as generation 0, and `older/survival/meadow.tps`, which the fourth demo wrote, shows that its land goes on.
+
+## 25. Floors and made ground (`tp-sim/src/floors.rs`)
+
+There are two sorts. *Made ground*, such as a filled lake, lies on what the map had there. A *floor*, such as
+paving, lies on that or on made ground. So under a tile there are at most two more; they are kept per chunk, only
+where something was laid. What an item lays, on what, what one gets back and which way round comes next are read
+from the prototypes (`FloorProtos`).
+
+- `LayFloor` (21) names an item and up to 1,024 tiles. The host has taken one item for each. Tiles it does not go on
+  are left out and their items given back; it is refused only if it goes on none. A new floor takes the place of the
+  old one, whose item goes back to whoever laid the new.
+- `TakeFloor` (22) takes the uppermost thing laid off each tile and gives its item. Ground of the map never comes up.
+- Both are refused where something stands or lies that the other ground would not bear. Fish give way: they are gone
+  when their water is filled.
+- A tile does not remember the quality of its item: it comes back in the ordinary one.
+
+**In the mod** (`Flooring`) the button that uses lays and the one that breaks takes up, both tile by tile without gaps
+while they are held, however fast the mouse goes. To take up one needs a floor or a pickaxe in hand. R leans stripes the other
+way, and the pick key gives the item of the floor pointed at. The outline shows what a click does, and nothing where it would do nothing.
+In Creative laying is free. The reach is that for machines.
+In space there is no block to point at beside a platform, so the crosshair goes by the platform's own level; a tile must touch the platform.
+
+Ground made in a lake stands on firm ground, and the bed slopes off from it under the water (`Bed`), as deep as the way to the
+shore is far. Dug out again the lake is as deep as before. A column of the bed that is not just what the land was made with
+has been built or dug in by somebody and stays as it is.
+
+Only on the core's own ground. In an ordinary world the ground is Minecraft's, and the item says so.

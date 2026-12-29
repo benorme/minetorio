@@ -42,6 +42,7 @@ run() {
 	case $kind in
 	rust) cargo test --profile quick --no-fail-fast --locked ${options:---workspace} ;;
 	bless) bless ;;
+	meets) ready && timeout 2300 xvfb-run -a -s '-screen 0 1920x1080x24' scripts/meets.sh $options ;;
 	java) ready && cd mod && ./gradlew --console=plain test $options ;;
 	game) ready && cd mod && timeout 1500 xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --console=plain runClientGameTest $options ;;
 	run) ready && cd mod && timeout 1500 xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --console=plain $options ;;

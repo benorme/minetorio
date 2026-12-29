@@ -264,21 +264,6 @@ impl World {
         }
     }
 
-    /// How many connectors an entity can have.
-    fn wire_sides(&self, id: EntityId) -> u8 {
-        let Some((class, i)) = self.ents.locate(id) else { return 0 };
-        let info = self.ents.info(id).expect("just located");
-        match (&self.protos.entities[info.proto.idx()].data, class) {
-            (EntityData::Belt { kind: 1, .. }, _) | (_, Class::Lab) => 0,
-            (_, Class::Track | Class::Stock) => 0, // --- rail ---
-            (_, Class::Nest | Class::Tree) => 0,   // --- combat ---
-            (EntityData::Accumulator { .. }, _) => 1,
-            (_, Class::Source) => 0,
-            (_, Class::Device) => 1 + (device::ARITHMETIC..=device::SELECTOR).contains(&self.circ.devices[i].kind) as u8,
-            _ => 1,
-        }
-    }
-
     /// The row of an entity that can be wired, made if need be.
     fn attach(&mut self, id: EntityId) -> Result<&mut Attach, Reject> {
         self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
@@ -332,7 +317,7 @@ impl World {
         self.circ.row(id)?.conn.get(side as usize).copied().filter(|c| c.is_some())
     }
 
-    fn wire_reach(&self, id: EntityId) -> i32 {
+    pub(crate) fn wire_reach(&self, id: EntityId) -> i32 {
         let info = self.ents.info(id).expect("checked by the caller");
         match self.protos.entities[info.proto.idx()].data {
             EntityData::Pole { .. } => self.protos.pole_reach(info.proto, info.quality).0,
@@ -358,13 +343,20 @@ impl World {
 
     /// Add or cut a signal wire. Doing what is done already is fine.
     pub(crate) fn signal_wire(&mut self, a: WireEnd, b: WireEnd, wire: Wire, on: bool, check: bool) -> Result<(), Reject> {
+        // Before anything is made for it: one that is refused leaves nothing behind.
+        for (id, side) in [a, b] {
+            self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
+            if side >= self.wire_sides(id) {
+                return Err(Reject::NotSupported);
+            }
+        }
+        let surface = |e: WireEnd| self.ents.info(e.0).map(|i| i.surface);
+        if a == b || surface(a) != surface(b) || (on && check && !self.within_reach(a.0, b.0)) {
+            return Err(Reject::NotSupported);
+        }
         self.attach(a.0)?;
         self.attach(b.0)?;
         let (Some(ca), Some(cb)) = (self.connector(a), self.connector(b)) else { return Err(Reject::NotSupported) };
-        let same = |e: WireEnd| self.ents.info(e.0).map(|i| i.surface);
-        if ca == cb || same(a) != same(b) || (on && check && !self.within_reach(a.0, b.0)) {
-            return Err(Reject::NotSupported);
-        }
         if on {
             self.circ.net.connect(ca, cb, wire);
         } else {

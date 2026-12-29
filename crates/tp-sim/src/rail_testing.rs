@@ -103,7 +103,7 @@ impl Pen {
         self.laid.push(Laid { name, pos, dir });
     }
     /// One piece that leaves here and turns by `turn` sixteenths.
-    fn piece(&mut self, name: &str, kind: u8, turn: i8) -> &mut Self {
+    pub fn piece(&mut self, name: &str, kind: u8, turn: i8) -> &mut Self {
         let out = Dir((self.heading.0 as i8 + turn).rem_euclid(16) as u8);
         let back = Dir((self.heading.0 + 8) & 15);
         for dir in (0..16).map(Dir) {

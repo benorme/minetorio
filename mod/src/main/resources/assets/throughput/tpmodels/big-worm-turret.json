@@ -1,4 +1,4 @@
-{"format":1,"name":"big-worm-turret","footprint":[3,3],"height":105,"texture":"throughput:block/machine/big-worm-turret","texture_size":[512,512],"pixels_per_block":32,"overhang":true,"attach":{"muzzle":{"part":"head","pos":[48.0,79.39,20.97]}},"parts":[
+{"format":1,"name":"big-worm-turret","footprint":[3,3],"height":105,"texture":"throughput:block/machine/big-worm-turret","texture_size":[512,272],"pixels_per_block":32,"overhang":true,"attach":{"muzzle":{"part":"head","pos":[48.0,79.39,20.97]}},"parts":[
 {"name":"mound","boxes":[
 {"from":[42,-6,8],"to":[86,15,9],"faces":{"south":[249,170,293,191]},"rotation":{"axis":[-0.101914,0.852704,0.512356],"angle":160.74697,"origin":[64.165,4.4959,8.5396]}},
 {"from":[65,-6,31],"to":[109,15,32],"faces":{"south":[295,170,339,191]},"rotation":{"axis":[-0.325407,0.810515,0.487007],"angle":123.12281,"origin":[87.2229,4.5722,31.5288]}},

@@ -191,6 +191,7 @@ public final class ThroughputClient implements ClientModInitializer {
 		LevelRenderEvents.AFTER_SOLID_FEATURES.register(DynamicRenderer.INSTANCE::drawKept);
 		LevelRenderEvents.END_MAIN.register(DynamicRenderer.INSTANCE::drawLoose);
 		LevelRenderEvents.COLLECT_SUBMITS.register(GalleryLabels::submit);
+		Meeting.register();
 		Interaction.register();
 		SmallMap.register();
 		ResearchScreen.register();

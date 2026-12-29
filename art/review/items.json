@@ -1,6 +1,6 @@
 {
  "style": "Field Plant (art/explore/bw-field)",
- "next_number": 688,
+ "next_number": 766,
  "items": [
   {
    "key": "transport-belt",
@@ -673,19 +673,31 @@
    "key": "roboport",
    "family": "Robots",
    "status": "approved",
-   "design": "fp-roboport-b",
-   "n": 76,
-   "sheet": "sheet-04",
+   "design": "roboport-765",
+   "n": 765,
+   "sheet": "sheet-52",
    "choices": [
     "fp-roboport-a",
     "fp-roboport-b",
-    "fp-roboport-c"
+    "fp-roboport-c",
+    "roboport-760",
+    "roboport-761",
+    "roboport-762",
+    "roboport-763",
+    "roboport-764",
+    "roboport-765"
    ],
-   "said": "36 rejected, shouldn't look like a control tower, more like a landing port and robot comms array hub with charging coils or something like that (2026-12-28) | 76 accepted (2026-12-28)",
+   "said": "36 rejected, shouldn't look like a control tower, more like a landing port and robot comms array hub with charging coils or something like that (2026-12-28) | 76 accepted (2026-12-28) | 760 accepted with a change, in place of 76 (2026-12-28): 'for 760 I think we go with that, but please make the charging coils higher up and shorter, so the top is in the same place but the coil is shorter and the attachment point is at the very top of the black section'; 761 and 762 not chosen | 'I like the new riveted cask but please make it slightly less curvy/bulbous and a little bit more angular (just a little) so it doesn't look like a caultron. Perhaps make the top (mostly the top black section) slightly wider too' (2026-12-28); drawn so, waits for their yes to that picture | on the changed 760, now 763 to 765, none of them approved: 'roboport is looking better but can I get three more permutations with a bot choosing what changes are made based on its own taste, with all removing the rivets for something more suitably technologically advanced. That's not to say uber futuristic, but rivets look a bit out of place on something with massive cell antennae' (2026-12-29) | 765 accepted, in place of 760 (2026-12-29): '765 approved.'; 760, 763 and 764 not chosen",
    "numbers": [
     75,
     76,
-    77
+    77,
+    760,
+    761,
+    762,
+    763,
+    764,
+    765
    ]
   },
   {
@@ -9634,6 +9646,42 @@
    "sheet": 47,
    "slug": "decided",
    "key": "effect/flame-cloud"
+  },
+  {
+   "n": 760,
+   "sheet": 51,
+   "slug": "roboport-760",
+   "key": "roboport"
+  },
+  {
+   "n": 761,
+   "sheet": 51,
+   "slug": "roboport-761",
+   "key": "roboport"
+  },
+  {
+   "n": 762,
+   "sheet": 51,
+   "slug": "roboport-762",
+   "key": "roboport"
+  },
+  {
+   "n": 763,
+   "sheet": 52,
+   "slug": "roboport-763",
+   "key": "roboport"
+  },
+  {
+   "n": 764,
+   "sheet": 52,
+   "slug": "roboport-764",
+   "key": "roboport"
+  },
+  {
+   "n": 765,
+   "sheet": 52,
+   "slug": "roboport-765",
+   "key": "roboport"
   }
  ]
 }

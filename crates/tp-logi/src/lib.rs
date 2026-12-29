@@ -540,6 +540,8 @@ pub struct Logi {
     free_robots: Vec<u32>,
 
     // Derived.
+    /// Per surface the first of those that are one land to its robots, see [`Logi::set_kin`].
+    kin: Vec<u16>,
     /// Per force, then per robot spec.
     flights: Vec<Vec<Flight>>,
     /// Top speed per force and robot kind.

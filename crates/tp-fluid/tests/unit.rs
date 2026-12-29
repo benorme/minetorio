@@ -40,6 +40,37 @@ fn a_segment_is_one_volume() {
 }
 
 #[test]
+fn flushing_empties_a_node_or_all_that_is_joined() {
+    let mut f = Fluids::new();
+    let v = line(&mut f, 4, 40);
+    let tap = f.add_tap(v[0], 7);
+    f.set_filter(v[3], BRINE).unwrap();
+    f.watch(v[2], Some(9));
+    assert_eq!(f.flush(v[1], true), Parcel::default());
+    assert_eq!(f.put(tap, BRINE, 160, 1000), 160);
+    assert!(f.wait_put(tap, BRINE, 30));
+    f.drain_changed(|_| {});
+    f.drain_woken().for_each(drop);
+
+    assert_eq!(f.flush(v[1], false), Parcel { fluid: BRINE, amount: 40, temp: 1000 });
+    assert_eq!((amount(&f, v[0]), f.node_amount(v[1])), (120, 30), "the rest spreads out");
+    assert_eq!(f.drain_woken().collect::<Vec<_>>(), [7], "whoever waits for room hears of it");
+    let mut told = vec![];
+    f.drain_changed(|t| told.push(t));
+    assert_eq!(told, [9]);
+
+    assert_eq!(f.flush(v[1], true).amount, 120);
+    let s = f.info(f.segment(v[0]));
+    assert_eq!((s.fluid, s.amount, s.filter), (FluidId::NONE, 0, BRINE));
+    // Nothing can be taken from one that is too long, but thrown away it can be.
+    let long = f.add_node(NodeSpec { tiles: [0, 0, 60, 1], ..spec(40) });
+    let tap = f.add_tap(long, 8);
+    f.set_contents(f.segment(long), SYRUP, 25, 0);
+    assert!(f.over_extent(f.segment(long)));
+    assert_eq!((f.take(tap, 25).amount, f.flush(long, false).amount), (0, 25));
+}
+
+#[test]
 fn mixing_fluids_is_refused() {
     let mut f = Fluids::new();
     let (a, b, c) = (f.add_node(spec(40)), f.add_node(spec(40)), f.add_node(spec(40)));

@@ -1,4 +1,4 @@
-{"format":1,"name":"huge-metallic-asteroid","footprint":[9,9],"height":101,"texture":"throughput:block/machine/huge-metallic-asteroid","texture_size":[1024,512],"pixels_per_block":32,"overhang":true,"size":2,"parts":[
+{"format":1,"name":"huge-metallic-asteroid","footprint":[9,9],"height":101,"texture":"throughput:block/machine/huge-metallic-asteroid","texture_size":[1024,336],"pixels_per_block":32,"overhang":true,"size":2,"parts":[
 {"name":"rock","anim":{"kind":"spin","pivot":[144,0,144],"axis":[-0.12989964639727963,0.9890063339320989,0.07065800243462482],"driver":"work","scale":360,"rate":0.032},"lod":"near","boxes":[
 {"from":[150,20,151],"to":[180,60,152],"faces":{"south":[827,243,857,283]},"rotation":{"axis":[-0.430548,0.759761,0.487229],"angle":112.24718,"origin":[165.3345,41.8844,148.8571]}},
 {"from":[105,17,175],"to":[164,68,176],"faces":{"south":[1,243,60,294]},"rotation":{"axis":[-0.992839,-0.10461,-0.05768],"angle":58.09163,"origin":[134.8145,38.4789,177.3792]}},

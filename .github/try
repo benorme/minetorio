@@ -1,0 +1,9 @@
+game -Ponly=FactoryClientTest,FieldsTest,FlatWorldTest,BeltBendsTest,BigMapClientTest,SheetClientTest
+game -Ponly=InteractionClientTest,StatisticsClientTest,WorldsPictures,BarsClientTest,BeforeBuildingPictures,MeetsTest
+game -Ponly=ScreensClientTest,AltViewClientTest,WorldsTest,TrainRideClientTest,OlderWorldTest,RenamedWorldTest
+game -Ponly=TwoPlayersTest,PlacingClientTest,ToolbarClientTest,CarriagesClientTest,WalkClientTest
+game -Ponly=SavingTest,BeltRideClientTest,SmallMapClientTest,RoboportClientTest,FloorsClientTest
+game -Ponly=OrdinaryClientTest,SurviveTest,PolesClientTest,CreativeClientTest,WiresClientTest
+game -Ponly=GuestClientTest -Pguest
+java
+rust

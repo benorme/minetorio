@@ -1,4 +1,4 @@
-{"format":1,"name":"railgun-turret","footprint":[3,5],"height":102,"texture":"throughput:block/machine/railgun-turret","texture_size":[512,512],"pixels_per_block":32,"emissive":"throughput:block/machine/railgun-turret_e","shape_key":"none","pose":{"aim":0.03,"work":0},"emissive_size":[32,32],"parts":[
+{"format":1,"name":"railgun-turret","footprint":[3,5],"height":102,"texture":"throughput:block/machine/railgun-turret","texture_size":[512,368],"pixels_per_block":32,"emissive":"throughput:block/machine/railgun-turret_e","shape_key":"none","pose":{"aim":0.03,"work":0},"emissive_size":[32,32],"parts":[
 {"name":"body","boxes":[
 {"from":[2,2,84],"to":[94,12,159],"faces":{"up":[41,1,133,76],"down":[135,1,227,76],"north":[1,297,93,307],"south":[95,297,187,307],"west":[377,297,452,307],"east":[377,297,452,307]}},
 {"from":[32,4,46],"to":[64,12,84],"faces":{"up":[47,79,79,117],"down":[81,79,113,117],"west":[93,309,131,317],"east":[133,309,171,317]}},

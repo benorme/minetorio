@@ -155,8 +155,18 @@ impl Logi {
         });
         n
     }
+    /// Surfaces that are the same land at other heights, each by the first of them. A robot without
+    /// a network joins one at any height; everything else stays apart. Not saved: set it after loading.
+    pub fn set_kin(&mut self, kin: Vec<u16>) {
+        self.kin = kin;
+    }
+    fn kin(&self, surface: u16) -> u16 {
+        self.kin.get(surface as usize).copied().unwrap_or(surface)
+    }
+
     pub(crate) fn nearest_net(&self, surface: u16, force: u8, pos: Pos) -> u32 {
-        let of = |p: &&Port| p.alive && p.active && p.surface == surface && p.force == force;
+        let kin = self.kin(surface);
+        let of = |p: &&Port| p.alive && p.active && self.kin(p.surface) == kin && p.force == force;
         let near = self.ports.iter().filter(of).map(|p| (math::dist2(p.pos, pos), p.net)).min();
         near.map_or(NIL, |n| n.1)
     }
@@ -290,9 +300,10 @@ impl Logi {
             }
         }
         // Robots that had no network join; the rest may dock or charge here.
+        let kin = self.kin(surface);
         for r in 0..self.robots.len() as u32 {
             let rob = &self.robots[r as usize];
-            if rob.net == NIL && rob.surface == surface && rob.force == force {
+            if rob.net == NIL && rob.force == force && self.kin(rob.surface) == kin {
                 let home = matches!(self.state(r), State::Hover | State::Stuck | State::Flying);
                 if home {
                     self.settle(r);

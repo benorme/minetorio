@@ -39,7 +39,7 @@ impl World {
     fn copper_end(&self, (id, side): WireEnd) -> Option<PoleId> {
         match self.ents.locate(id)? {
             (Class::Device, i) => self.circ.devices[i].poles.get(side as usize).copied().filter(|p| p.is_some()),
-            _ => self.pole_of(id),
+            _ => self.pole_of(id).filter(|_| side == 0),
         }
     }
 
@@ -49,7 +49,9 @@ impl World {
         if a.0 == b.0 || (on && check && !self.within_reach(a.0, b.0)) {
             return false;
         }
-        self.join(p, q, on)
+        // What is so already is as good as done: somebody else was quicker.
+        self.join(p, q, on);
+        true
     }
     fn join(&mut self, p: PoleId, q: PoleId, on: bool) -> bool {
         let net = &mut self.grid.net;

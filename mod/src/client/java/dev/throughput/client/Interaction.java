@@ -1,9 +1,11 @@
 package dev.throughput.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.math.Axis;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.render.Hologram;
+import dev.throughput.client.render.WireGuide;
 import dev.throughput.client.screen.Grey;
 import dev.throughput.client.screen.State;
 import dev.throughput.client.screen.StatisticsScreen;
@@ -31,6 +33,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
 import net.fabricmc.fabric.api.event.client.player.ClientPlayerBlockBreakEvents;
+import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -75,6 +78,7 @@ public final class Interaction {
 	static void register() {
 		KeyMappingHelper.registerKeyMapping(ROTATE);
 		KeyMappingHelper.registerKeyMapping(STATISTICS);
+		Wiring.register();
 		ClientTickEvents.START_CLIENT_TICK.register(Interaction::use);
 		// The server leaves a field of ore where it is dug, so it does not flicker here either.
 		ClientPlayerBlockBreakEvents.AFTER.register((level, player, pos, was) -> {
@@ -85,8 +89,11 @@ public final class Interaction {
 		ClientTickEvents.END_CLIENT_TICK.register(Interaction::tick);
 		HudElementRegistry.addLast(Throughput.id("target"), Interaction::hud);
 		HudElementRegistry.addLast(Throughput.id("ore"), OreLabel::hud);
+		HudElementRegistry.addLast(Throughput.id("wire"), Wiring::hud);
 		LevelRenderEvents.COLLECT_SUBMITS.register(Interaction::outline);
+		LevelRenderEvents.COLLECT_SUBMITS.register(WireGuide::submit);
 		LevelRenderEvents.BEFORE_BLOCK_OUTLINE.register(Interaction::hover);
+		AttackBlockCallback.EVENT.register(Flooring::attack);
 		Throughput.placer = Placing::place;
 		Dig.seen = (level, pos) -> {
 			ThroughputClient.View v = ThroughputClient.view(level);
@@ -210,7 +217,9 @@ public final class Interaction {
 		statistics(mc);
 		rotate(mc);
 		Gathering.tick(mc);
+		Wiring.begin(mc);
 		Placing.begin(mc);
+		Flooring.begin(mc);
 
 		if (carriage >= 0 && mc.gui.screen() == null && ghost(mc) == null) {
 			while (mc.options.keyUse.consumeClick()) {
@@ -246,11 +255,13 @@ public final class Interaction {
 			z = Scale.tile(pos.getZ());
 			entity = mc.level.getBlockState(pos).is(Throughput.PART) ? ThroughputClient.id(mc.level, pos) : -1;
 
-			if (entity < 0 && (Surfaces.of(mc.level) < 0 || view.statics().ore(view.surface(), x, z) < 0)) {
+			if (entity < 0 && (Surfaces.of(mc.level) < 0 || !mc.level.getBlockState(pos).is(Throughput.LAID) && view.statics().ore(view.surface(), x, z) < 0)) {
 				return false;
 			}
 		}
 
+		// What is picked comes into the hand, so a wire that lay over the slot goes.
+		Wiring.putAway();
 		ClientPlayNetworking.send(new PickPayload(entity, view.surface(), x, z));
 		ChunkData.Entity e = entity < 0 ? null : view.statics().peekAt(view.surface(), x, z);
 		Protos.EntityProto p = e == null || e.id() != entity ? null : view.sim().entity(e.proto());
@@ -275,9 +286,16 @@ public final class Interaction {
 		carriage = view == null ? -1 : carriage(mc, view);
 		target = carriage >= 0 ? view.sim().detail(carriage) : on < 0 ? null : view.sim().detail(on);
 
+		Wiring.tick(mc);
 		Placing.tick(mc);
-		Beyond.tick(mc, target);
-		OreLabel.tick(mc, target != null);
+		Flooring.tick(mc);
+		Beyond.tick(mc, looked());
+		OreLabel.tick(mc, target != null || Wiring.kind() != null);
+	}
+
+	/** What is looked at for its own sake. With a wire in hand one looks for an end, and what else a machine does would lie over that. */
+	private static @Nullable EntityDetail looked() {
+		return Wiring.kind() == null ? target : null;
 	}
 
 	/** The machine turned last, the way it was asked to face, and when. What is known of it is a few ticks old, so the next press goes on from here. */
@@ -297,7 +315,7 @@ public final class Interaction {
 			int step = mc.hasShiftDown() ? 12 : 4;
 			ThroughputClient.View view = ThroughputClient.view(mc.level);
 
-			if (!Placing.turn(mc, step)) {
+			if (!Placing.turn(mc, step) && !Flooring.turn(mc)) {
 				if (target == null || view == null) {
 					continue;
 				}
@@ -385,13 +403,18 @@ public final class Interaction {
 
 		Protos.EntityProto p = e == null ? null : view.sim().entity(e.proto());
 
+		// With a wire in hand the end that is meant has an outline.
+		if (p != null && Wiring.kind() != null && Wiring.place() != null) {
+			return false;
+		}
+
 		// What is about to be built has an outline of its own, and there is never more than one. While one digs it is that of what one digs.
 		if (ghost(mc) != null && !Placing.digs()) {
 			return false;
 		}
 
 		if (p == null) {
-			return true;
+			return Flooring.spot(mc) == null;
 		}
 
 		Vec3 cam = context.levelState().cameraRenderState.pos;
@@ -424,7 +447,22 @@ public final class Interaction {
 		}
 
 		Placing.eachAsked(a -> outline(mc, context, a, Hologram.Tone.ASKED, 1));
-		Beyond.draw(mc, context, g, target);
+		Beyond.draw(mc, context, g, looked());
+		int stripes = Flooring.stripes(mc);
+		Vec3 cam = context.levelState().cameraRenderState.pos;
+		Flooring.each(mc, (x, z, tone) -> {
+			var pose = context.poseStack();
+			pose.pushPose();
+			pose.translate(Scale.block(x) - cam.x, Surfaces.PART_Y - cam.y, Scale.block(z) - cam.z);
+			Hologram.tile(context.submitNodeCollector(), pose, stripes, tone);
+			context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0.03, 0.02, 0.03, Scale.BLOCKS_PER_TILE - 0.03, 0.021, Scale.BLOCKS_PER_TILE - 0.03),
+					RenderTypes.lines(), color(tone), 2, true);
+			pose.popPose();
+		});
+	}
+
+	private static int color(Hologram.Tone tone) {
+		return tone == Hologram.Tone.BLOCKED ? BLOCKED : tone == Hologram.Tone.ASKED ? ASKED : CLEAR;
 	}
 
 	/** What is to be built, in its own shape, so much of it as {@code seen} says, and round it the ground it will take. */
@@ -441,9 +479,18 @@ public final class Interaction {
 		Hologram.submit(context.submitNodeCollector(), pose, g.x() * Scale.FX - cam.x, g.y() + 0.01 - cam.y, g.z() * Scale.FX - cam.z, p, g.dir(),
 				Scale.block((g.dir() & 7) == 4 ? g.d() : g.w()), Scale.block((g.dir() & 7) == 4 ? g.w() : g.d()), tone, seen);
 		pose.pushPose();
-		pose.translate(Scale.block(g.minX()) - cam.x, g.y() - cam.y, Scale.block(g.minZ()) - cam.z);
+
+		if ((g.dir() & 3) == 0) {
+			pose.translate(Scale.block(g.minX()) - cam.x, g.y() - cam.y, Scale.block(g.minZ()) - cam.z);
+		} else {
+			// A carriage on slanting track.
+			pose.translate(g.x() * Scale.FX - cam.x, g.y() - cam.y, g.z() * Scale.FX - cam.z);
+			pose.rotateDegrees(Axis.YP, -22.5f * g.dir());
+			pose.translate(-Scale.block(g.w()) / 2.0, 0, -Scale.block(g.d()) / 2.0);
+		}
+
 		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0.03, 0.02, 0.03, Scale.block(g.w()) - 0.03, 0.021, Scale.block(g.d()) - 0.03),
-				RenderTypes.linesTranslucent(), tone == Hologram.Tone.BLOCKED ? BLOCKED : tone == Hologram.Tone.ASKED ? ASKED : CLEAR, 2, true);
+				RenderTypes.linesTranslucent(), color(tone), 2, true);
 		pose.popPose();
 	}
 

@@ -1,4 +1,4 @@
-{"format":1,"name":"big-promethium-asteroid","footprint":[4,4],"height":56,"texture":"throughput:block/machine/big-promethium-asteroid","texture_size":[512,512],"pixels_per_block":32,"overhang":true,"parts":[
+{"format":1,"name":"big-promethium-asteroid","footprint":[4,4],"height":56,"texture":"throughput:block/machine/big-promethium-asteroid","texture_size":[512,480],"pixels_per_block":32,"overhang":true,"parts":[
 {"name":"rock","anim":{"kind":"spin","pivot":[64,0,64],"axis":[-0.08146136132931232,0.9953502099554248,0.05140044894810824],"driver":"work","scale":360,"rate":0.04},"lod":"near","boxes":[
 {"from":[68,-4,81],"to":[81,32,82],"faces":{"south":[483,168,496,204]},"rotation":{"axis":[-0.105,-0.872924,-0.476423],"angle":158.2204,"origin":[72.9601,13.4369,82.8712]}},
 {"from":[57,-6,88],"to":[94,23,89],"faces":{"south":[126,393,163,422]},"rotation":{"axis":[0.002341,0.99999,-0.003714],"angle":115.54059,"origin":[75.8076,8.4896,85.9041]}},

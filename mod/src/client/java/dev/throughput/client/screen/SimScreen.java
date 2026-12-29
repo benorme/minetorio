@@ -35,6 +35,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -69,6 +70,8 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> impleme
 	private static final int BACK = 0xFF555555;
 	private static final int SHUT = 0x70C02018;
 	static final int COLUMNS = INNER / 18;
+	private static final List<String> COLOURS = List.of("Red", "Green", "Blue");
+	private static final int FIRST_COLOUR = 0xB03A2E;
 
 	interface Build {
 		void build(Ui ui, EntityDetail d, Protos p);
@@ -76,6 +79,10 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> impleme
 
 	/** One that stands {@code alone} hides what one carries and is {@link #WIDE}. */
 	record Page(String name, Icons.Icon icon, boolean alone, Build layout) {
+	}
+
+	/** A small button beside the name that does something at once. */
+	record Tool(String name, Icons.Icon icon, Runnable press) {
 	}
 
 	private record Box(int x, int y, int w, int h) {
@@ -112,6 +119,15 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> impleme
 	/** This class's own pages, first of all {@link #main}. */
 	protected List<Page> pages(EntityDetail d, Protos p) {
 		return List.of(new Page("Machine", Icons.NONE, false, this::main));
+	}
+
+	protected List<Tool> tools(EntityDetail d) {
+		return List.of();
+	}
+
+	/** Puts all of these in order. */
+	protected Tool sort(EntityDetail d, int... roles) {
+		return new Tool("Sort", Icons.own(Items.HOPPER), () -> held(d, roles).forEach(i -> push(Action.sort(this.menu.entity, i.role()))));
 	}
 
 	protected static @Nullable Protos protos() {
@@ -263,6 +279,13 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> impleme
 		for (Page k : this.pages.subList(1, this.pages.size()).reversed()) {
 			x -= 20;
 			this.ui.button(x, 5, k.icon, k == now, k.name, () -> turn(k == now ? this.pages.getFirst().name : k.name));
+		}
+
+		if (now == this.pages.getFirst()) {
+			for (Tool t : tools(d)) {
+				x -= 20;
+				this.ui.button(x, 5, t.icon, false, t.name, t.press);
+			}
 		}
 
 		this.ui.fit(EDGE, 7, x - EDGE - 4, this.title.getString(), Grey.TEXT);
@@ -581,6 +604,25 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> impleme
 	static @Nullable String count(long n) {
 		return n <= 1 ? null : n < 1000 ? Long.toString(n) : n < 10_000 ? String.format(Locale.ROOT, "%.1fk", Math.floor(n / 100.0) / 10)
 				: n < 1_000_000 ? n / 1000 + "k" : n / 1_000_000 + "M";
+	}
+
+	/** What it is painted, if it is, as three handles; {@code now} is 0xRRGGBB or -1. */
+	protected void colour(Ui ui, int now, int y) {
+		int id = this.menu.entity;
+		ui.toggle(0, y, 100, "Painted", now >= 0, "In a colour of its own", () -> push(Action.setColour(id, now >= 0 ? -1 : FIRST_COLOUR)));
+
+		if (now < 0) {
+			return;
+		}
+
+		ui.paint(INNER - 18, y - 3, 16, (g, x, at, hot) -> Grey.well(g, x, at, 18, 16, 0xFF000000 | now));
+		int w = INNER / 3;
+
+		for (int i = 0; i < 3; i++) {
+			int shift = 16 - 8 * i;
+			ui.paint(i * w, y + 14, 2, (g, x, at, hot) -> g.fill(x, at, x + w - 2, at + 2, 0xFF303030 | 0xC0 << shift));
+			ui.slider(COLOURS.get(i), i * w, y + 16, w - 2, now >> shift & 255, 0, 255, COLOURS.get(i), v -> push(Action.setColour(id, now & ~(255 << shift) | v << shift)));
+		}
 	}
 
 	/** One line on what it runs on, and whether it gets enough of that. */

@@ -1,4 +1,4 @@
-{"format":1,"name":"crash-site-chest-1","footprint":[1,1],"height":21,"texture":"throughput:block/machine/crash-site-chest-1","texture_size":[128,64],"pixels_per_block":32,"shape_key":"variant","variants":1,"overhang":true,"solid":{"0":[[1.0,1.0],[1.0,1.0]]},"parts":[
+{"format":1,"name":"crash-site-chest-1","footprint":[1,1],"height":21,"texture":"throughput:block/machine/crash-site-chest-1","texture_size":[128,32],"pixels_per_block":32,"shape_key":"variant","variants":1,"overhang":true,"solid":{"0":[[1.0,1.0],[1.0,1.0]]},"parts":[
 {"name":"ruin0@0","shapes":[0],"boxes":[
 {"from":[22,1,11],"to":[40,21,12],"faces":{"south":[57,1,75,21]},"rotation":{"axis":[-0.060935,0.99628,0.060935],"angle":90.21354,"origin":[31.4517,10.8408,14.5546]}},
 {"from":[-8,-3,11],"to":[10,17,12],"faces":{"south":[77,1,95,21]},"rotation":{"axis":[0.060935,-0.99628,0.060935],"angle":90.21354,"origin":[0.5483,7.1592,14.5546]}},

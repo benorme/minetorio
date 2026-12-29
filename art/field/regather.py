@@ -156,7 +156,6 @@ L=[
 ('heat','fp-heat/heatpipe.py',{}),('heat','fp-heat/exchanger.py',dict(edits=ex_edits)),('heat','fp-heating-tower/tower.py',dict(paint={'busbar':'contact'},tag='tower')),
 ('nuclear','fp-centrifuge/cascade.py',{}),
 ('rail','bw-field/rail.py',dict(edits=[('Rail: portable track panels on pressed-steel sleepers, a centre-cab field\nshunter with lift-off bonnets, and a skeleton wagon carrying three demountable\ntubs. Wine red over black running gear, a cream band and a cream cab roof.','Straight track: portable panels on pressed-steel sleepers.')])),('rail','fp-rail-support/trestle.py',dict(tag='support')),
-('robots','fp-roboport-b/roboport_b.py',{}),
 ('circuits','fp-circuit-fixtures/fixtures.py',{}),('circuits','fp-combinators/combinators.py',dict(tag='combinator')),
 ('defence','fp-stone-wall-d/blastwall.py',dict(edits=wall_edits)),('defence','fp-land-mine/mine.py',{}),('defence','fp-radar/surveillance.py',dict(paint={'drab':'darkdrab'})),
 ('turrets','fp-gun-turret/turret.py',{}),('turrets','fp-flamethrower-turret/monitor.py',dict(edits=flame_edits,tag='flame')),('turrets','fp-artillery-turret/howitzer.py',{}),('turrets','fp-rocket-turret/launcher.py',{}),('turrets','fp-tesla-turret/arc_turret.py',{}),('turrets','fp-railgun-turret/railgun.py',{}),

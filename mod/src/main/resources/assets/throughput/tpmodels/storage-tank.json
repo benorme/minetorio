@@ -1,4 +1,4 @@
-{"format":1,"name":"storage-tank","footprint":[3,3],"height":81,"texture":"throughput:block/machine/storage-tank","texture_size":[512,256],"pixels_per_block":32,"shape_key":"none","pose":{"progress":0.6},"parts":[
+{"format":1,"name":"storage-tank","footprint":[3,3],"height":81,"texture":"throughput:block/machine/storage-tank","texture_size":[512,208],"pixels_per_block":32,"shape_key":"none","pose":{"progress":0.6},"parts":[
 {"name":"body","boxes":[
 {"from":[1,0,1],"to":[95,4,95],"faces":{"up":[1,1,95,95],"north":[175,177,269,181],"south":[271,177,365,181],"west":[367,177,461,181],"east":[1,185,95,189]}},
 {"from":[39,4,4],"to":[57,64,92],"faces":{"north":[287,1,305,61],"south":[307,1,325,61]},"rotation":{"axis":[0.0,1.0,0.0],"angle":0,"origin":[48,4,48]}},

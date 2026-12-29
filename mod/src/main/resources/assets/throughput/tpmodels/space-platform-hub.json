@@ -1,4 +1,4 @@
-{"format":1,"name":"space-platform-hub","footprint":[8,8],"height":167,"texture":"throughput:block/machine/space-platform-hub","texture_size":[1024,1024],"pixels_per_block":32,"emissive":"throughput:block/machine/space-platform-hub_e","shape_key":"none","pose":{"work":0.3},"hold":{"work":0},"emissive_size":[256,32],"parts":[
+{"format":1,"name":"space-platform-hub","footprint":[8,8],"height":167,"texture":"throughput:block/machine/space-platform-hub","texture_size":[1024,544],"pixels_per_block":32,"emissive":"throughput:block/machine/space-platform-hub_e","shape_key":"none","pose":{"work":0.3},"hold":{"work":0},"emissive_size":[256,32],"parts":[
 {"name":"body","boxes":[
 {"from":[0,0,0],"to":[256,16,256],"faces":{"up":[1,1,257,257],"north":[1,355,257,371],"south":[259,355,515,371],"west":[259,355,515,371],"east":[517,355,773,371]},"lights":{"north":[28,5,254,6,1,25],"south":[28,5,254,6,1,25],"west":[28,5,254,6,1,25],"east":[28,5,254,6,1,25]}},
 {"from":[14,17,57],"to":[152,87,71],"faces":{"up":[1,391,139,405]},"rotation":{"axis":[1.0,0.0,0.0],"angle":0,"origin":[14,52,64]}},

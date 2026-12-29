@@ -1,4 +1,4 @@
-{"format":1,"name":"medium-oxide-asteroid","footprint":[2,2],"height":32,"texture":"throughput:block/machine/medium-oxide-asteroid","texture_size":[256,256],"pixels_per_block":32,"overhang":true,"parts":[
+{"format":1,"name":"medium-oxide-asteroid","footprint":[2,2],"height":32,"texture":"throughput:block/machine/medium-oxide-asteroid","texture_size":[256,176],"pixels_per_block":32,"overhang":true,"parts":[
 {"name":"rock","anim":{"kind":"spin","pivot":[32,0,32],"axis":[0.06704403009505619,0.9902926762655141,-0.12176006473182739],"driver":"work","scale":360,"rate":0.053},"lod":"near","boxes":[
 {"from":[32,-9,33],"to":[53,14,34],"faces":{"south":[96,83,117,106]},"rotation":{"axis":[0.077983,0.9939,-0.077983],"angle":90.35057,"origin":[42.3636,2.5209,33.6305]}},
 {"from":[31,-9,25],"to":[48,23,26],"faces":{"south":[200,1,217,33]},"rotation":{"axis":[-0.023625,0.99645,0.080808],"angle":147.51611,"origin":[38.4657,7.0248,24.8912]}},

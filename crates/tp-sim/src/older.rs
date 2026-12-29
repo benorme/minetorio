@@ -22,8 +22,9 @@ use tp_base::*;
 /// nothing on the lists that are empty between ticks. It goes through things in the order of
 /// their ids, and what it cannot keep in place it puts somewhere else, never away.
 pub(crate) fn mend(w: &mut World, form: u32) {
-    let _ = (w, form);
-    // if form < form::FLUIDS { w.join_pipes_anew(); }
+    if form < form::PLACING {
+        w.supply_anew();
+    }
 }
 
 /// The cores of robots, fights and space have copies of the specs in the rules, as they were

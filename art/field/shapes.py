@@ -417,9 +417,10 @@ def stub_conveyor(b, x0, x1, tail, head, m="yellow", ore="stone"):
         hcyl(b, "x", (y - 3, z0 + 1), 4, x0 - 1, x1 + 1, lambda k: ("steel", -.6), (fill("steel", .2), fill("steel", .2)), n=8)
 
 
-def boom(b, p, q, w, d, front, side=None, up=(0, 1, 0)):
+def boom(b, p, q, w, d, front, side=None, up=(0, 1, 0), hidden=()):
     """A box beam between any two points: w across, d deep, four plates. `front`
-    paints the top and bottom, `side` the flanks; both run head to foot."""
+    paints the top and bottom, `side` the flanks; both run head to foot. `hidden` names
+    of the `front` pair the plates to leave out, as nobody sees them: 1 the one towards t x u, -1 the other."""
     v = [k - j for j, k in zip(p, q)]
     L = math.sqrt(_dot(v, v))
     u = tuple(k / L for k in v)
@@ -430,6 +431,8 @@ def boom(b, p, q, w, d, front, side=None, up=(0, 1, 0)):
     C = [(j + k) / 2 for j, k in zip(p, q)]
     for a, e, wide, deep, paint in ((t, n, w, d, front), (n, tuple(-k for k in t), d, w, side or front)):
         for s in (1, -1):
+            if a is t and s in hidden:
+                continue
             nn = [k * s for k in e]
             x = sheet(b, [C[k] + nn[k] * (deep / 2 - .5) for k in range(3)], tuple(k * s for k in a), u, wide, round(L), paint)
             x.facet = "tb"

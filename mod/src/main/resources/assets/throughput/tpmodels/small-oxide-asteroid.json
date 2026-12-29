@@ -1,4 +1,4 @@
-{"format":1,"name":"small-oxide-asteroid","footprint":[1,1],"height":16,"texture":"throughput:block/machine/small-oxide-asteroid","texture_size":[128,128],"pixels_per_block":32,"overhang":true,"parts":[
+{"format":1,"name":"small-oxide-asteroid","footprint":[1,1],"height":16,"texture":"throughput:block/machine/small-oxide-asteroid","texture_size":[128,80],"pixels_per_block":32,"overhang":true,"parts":[
 {"name":"rock","anim":{"kind":"spin","pivot":[16,0,16],"axis":[0.22760684748402243,0.8618463491185661,0.45322841205002096],"driver":"work","scale":360,"rate":0.08},"lod":"near","boxes":[
 {"from":[17,-4,17],"to":[28,6,18],"faces":{"south":[104,45,115,55]},"rotation":{"axis":[0.077983,0.9939,-0.077983],"angle":90.35057,"origin":[22.1735,1.0215,17.4478]}},
 {"from":[9,-6,13],"to":[21,14,14],"faces":{"south":[46,1,58,21]},"rotation":{"axis":[-0.023625,0.99645,0.080808],"angle":147.51611,"origin":[16.1733,4.1851,11.5607]}},

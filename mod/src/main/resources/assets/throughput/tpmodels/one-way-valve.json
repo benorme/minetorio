@@ -1,4 +1,4 @@
-{"format":1,"name":"one-way-valve","footprint":[1,1],"height":16,"texture":"throughput:block/machine/one-way-valve","texture_size":[64,64],"shape_key":"none","parts":[
+{"format":1,"name":"one-way-valve","footprint":[1,1],"height":16,"texture":"throughput:block/machine/one-way-valve","texture_size":[64,48],"shape_key":"none","parts":[
 {"name":"body","boxes":[
 {"from":[5,0,5],"to":[11,2,11],"faces":{"north":[51,23,57,25],"south":[1,31,7,33],"west":[9,31,15,33],"east":[17,31,23,33]}},
 {"from":[3,2,4],"to":[13,12,12],"faces":{"north":[1,1,11,11],"south":[13,1,23,11],"west":[25,1,33,11],"east":[35,1,43,11],"up":[45,1,55,9],"down":[1,13,11,21]}},

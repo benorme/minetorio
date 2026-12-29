@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.throughput.nat.Land;
+import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -78,14 +79,14 @@ class SitesTest {
 	}
 
 	private static Sites sites(long seed) {
-		return new Sites(LAND, state(seed), HEIGHT);
+		return new Sites(LAND, state(seed), HEIGHT, Layout.LAND_NEWEST);
 	}
 
 	@Test
 	void everyWorldBeginsWithFourFields() {
 		for (long seed = 1; seed <= 12; seed++) {
 			ChunkGeneratorStructureState state = state(seed);
-			List<Sites.Site> start = new Sites(LAND, state, HEIGHT).start();
+			List<Sites.Site> start = new Sites(LAND, state, HEIGHT, Layout.LAND_NEWEST).start();
 			assertEquals(Set.of(Land.Ore.IRON, Land.Ore.COPPER, Land.Ore.COAL, Land.Ore.STONE), start.stream().map(s -> s.patch().ore()).collect(Collectors.toSet()), "seed " + seed);
 
 			for (Sites.Site s : start) {
@@ -134,7 +135,7 @@ class SitesTest {
 
 		for (long seed = 1; seed <= 6; seed++) {
 			ChunkGeneratorStructureState state = state(seed);
-			Sites sites = new Sites(LAND, state, HEIGHT);
+			Sites sites = new Sites(LAND, state, HEIGHT, Layout.LAND_NEWEST);
 			NoiseBiomeResolver biomes = LAND.getBiomeSource().createResolver(state.randomState().createClimateSampler(SamplerContext.EMPTY_UNCACHED));
 			int half = 2000;
 			int mx = state.getDimensionOrigin().getMiddleBlockX();
@@ -176,7 +177,7 @@ class SitesTest {
 	@Test
 	void aMapIsToldTheFieldsOfAnArea() {
 		ChunkGeneratorStructureState state = state(3);
-		Sites sites = new Sites(LAND, state, HEIGHT);
+		Sites sites = new Sites(LAND, state, HEIGHT, Layout.LAND_NEWEST);
 		int mx = state.getDimensionOrigin().getMiddleBlockX();
 		int mz = state.getDimensionOrigin().getMiddleBlockZ();
 		List<Sites.Field> all = sites.fields(mx - 1500, mz - 1500, mx + 1500, mz + 1500);
@@ -222,7 +223,7 @@ class SitesTest {
 		ChunkGeneratorStructureState state = state(seed);
 		int mx = state.getDimensionOrigin().getMiddleBlockX();
 		int mz = state.getDimensionOrigin().getMiddleBlockZ();
-		Sites sites = new Sites(LAND, state, HEIGHT);
+		Sites sites = new Sites(LAND, state, HEIGHT, Layout.LAND_NEWEST);
 		NoiseBiomeResolver biomes = LAND.getBiomeSource().createResolver(state.randomState().createClimateSampler(SamplerContext.EMPTY_UNCACHED));
 		BufferedImage image = new BufferedImage(2 * half / step, 2 * half / step, BufferedImage.TYPE_INT_RGB);
 

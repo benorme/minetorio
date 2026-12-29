@@ -52,7 +52,7 @@ use index::{Index, Node};
 use math::*;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
-use tp_base::{dense_id, ForceId, Pos, Rng, SurfaceId, Tick, CHUNK, FX};
+use tp_base::{dense_id, form, ForceId, Pos, Rng, SurfaceId, Tick, CHUNK, FX};
 
 dense_id!(/// Anything with health: structure, turret, nest or creature. Reused
     /// after death.
@@ -299,6 +299,9 @@ record! {
         /// Groups to shoot first, best first, and whether to spare all others.
         priority: Vec<u16>,
         only_priority: bool,
+        /// Enemies it finished off, and what it took off them, in [`HP`].
+        kills: u32 [since form::BUTTONS, else 0],
+        dealt: u64 [since form::BUTTONS, else 0],
     }
 }
 

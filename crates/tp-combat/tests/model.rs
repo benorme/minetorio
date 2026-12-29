@@ -107,6 +107,8 @@ struct Tu {
     warm: u64,
     priority: Vec<u16>,
     only: bool,
+    kills: u32,
+    dealt: u64,
 }
 #[derive(Clone)]
 struct Ne {
@@ -360,6 +362,8 @@ impl Reference {
             warm: 0,
             priority: vec![],
             only: false,
+            kills: 0,
+            dealt: 0,
         });
         let id = self.add_body(Kind::Turret, self.d.turrets[spec].body.idx(), force, pos, tag, t);
         self.turrets[t].body = id;
@@ -1235,6 +1239,12 @@ impl Reference {
             return;
         }
         let (id, tag) = (BodyId(w.0 as u32), b.tag);
+        if let Some(s) = self.alive(source).cloned() {
+            if s.kind == Kind::Turret && self.hates(s.force, b.force) {
+                let t = &mut self.turrets[s.part];
+                (t.dealt, t.kills) = (t.dealt + b.health.min(amount), t.kills + (amount >= b.health) as u32);
+            }
+        }
         if amount >= b.health {
             let leaves = self.spec(&b).leaves;
             self.log.push(Effect::Died { body: id, tag, kind: b.kind, surface: S, pos: b.pos, leaves, by: ForceId(force), life: 0, facing: 0 });
@@ -1631,6 +1641,7 @@ impl Both {
                     let ready = t.engaged.then_some(t.ready);
                     let expected = (t.aim, who(t.target), t.rounds, ready, now <= t.warm);
                     assert_eq!((v.aim, v.target, v.rounds, v.ready, v.unfolded), expected, "turret {id} at {now}");
+                    assert_eq!((v.kills, v.dealt), (t.kills, t.dealt), "what turret {id} did by {now}");
                 }
                 Kind::Nest => assert_eq!(c.nest(bid), Some((r.nests[b.part].store, r.owned(b.part).len())), "nest at {now}"),
                 Kind::Structure => assert_eq!(c.gate_open(bid), b.gate.0 == 2),

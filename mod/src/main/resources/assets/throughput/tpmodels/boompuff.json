@@ -1,4 +1,4 @@
-{"format":1,"name":"boompuff","footprint":[2,2],"height":72,"texture":"throughput:block/machine/boompuff","texture_size":[256,256],"pixels_per_block":32,"shape_key":"stage","overhang":true,"wild":{"turns":16,"scale":[0.86,1.16]},"parts":[
+{"format":1,"name":"boompuff","footprint":[2,2],"height":72,"texture":"throughput:block/machine/boompuff","texture_size":[256,192],"pixels_per_block":32,"shape_key":"stage","overhang":true,"wild":{"turns":16,"scale":[0.86,1.16]},"parts":[
 {"name":"look0","shapes":[0],"boxes":[
 {"from":[30,-1,25],"to":[46,28,26],"faces":{"south":[1,1,17,30]},"rotation":{"axis":[0.000618,0.999999,-0.001124],"angle":122.40004,"origin":[38.0086,13.5,25.4969]}},
 {"from":[31,-1,36],"to":[45,28,37],"faces":{"south":[160,1,174,30]},"rotation":{"axis":[-0.037928,0.999121,0.017848],"angle":50.43883,"origin":[37.3971,13.4697,36.9166]}},

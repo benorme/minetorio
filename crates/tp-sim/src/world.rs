@@ -778,15 +778,11 @@ impl World {
                 let s = &self.surfaces[surface.idx()];
                 let old = s.chunk(cx, cy).map_or_else(|| vec![TileId::NONE; tiles.len()], |c| c.tiles.clone());
                 self.tiles_fit(surface, cx, cy, &tiles)?;
-                self.surfaces[surface.idx()].set_tiles(cx, cy, &tiles);
-                self.ground_changed(surface, cx, cy, &old, &tiles);
-                if let Some(p) = self.space.platform_on(surface) {
-                    self.platform_tiles(p, cx, cy, &old, &tiles);
-                    self.weigh_platform(p);
-                }
-                self.survey(surface, cx, cy); // combat
-                self.events.push(Event::TilesChanged { surface, cx, cy });
+                self.surfaces[surface.idx()].forget_under(cx, cy, &tiles);
+                self.set_ground(surface, cx, cy, &old, &tiles);
             }
+            ActionKind::LayFloor { surface, item, quality, turns, tiles } => self.lay_floor(surface, item, quality, turns, &tiles, player)?,
+            ActionKind::TakeFloor { surface, tiles } => self.take_floor(surface, &tiles, player)?,
             ActionKind::Build { surface, proto, pos, dir, quality, force } => {
                 let force = self.acting_force(player, force)?; // world-fix
                 let info = EntityInfo { pos, proto, surface, dir, quality, force };
@@ -871,6 +867,7 @@ impl World {
                 self.inv.set_bar(&mut self.ents, inv, bar);
                 self.changed(entity);
             }
+            ActionKind::Sort { entity, role } => self.sort(entity, role)?,
             ActionKind::Flip { entity } => match self.mirror(entity) {
                 Some(done) => done?,
                 None => self.flip(entity)?,
@@ -882,6 +879,7 @@ impl World {
                 }
                 self.changed(entity);
             }
+            ActionKind::Flush { entity, slot, all } => self.flush(entity, slot, all)?,
             ActionKind::SetSplitter { entity, in_side, out_side, filter } => {
                 let side = |s: u8| (s < 2).then_some(s);
                 let filter = filter.is_some().then_some((filter.0 as u32, tp_belt::Payload::ITEM_MASK));
@@ -965,7 +963,8 @@ impl World {
             | ActionKind::SetTrainManual { .. }
             | ActionKind::SendTrain { .. }
             | ActionKind::PartTrain { .. }
-            | ActionKind::JoinTrain { .. }) => self.rail_action(kind)?,
+            | ActionKind::JoinTrain { .. }
+            | ActionKind::SetColour { .. }) => self.rail_action(kind)?,
             // --- combat ---
             kind @ (ActionKind::SetPriority { .. }
             | ActionKind::SetRebuild { .. }
@@ -992,7 +991,17 @@ impl World {
     pub(crate) fn add_surface(&mut self, s: Surface) -> SurfaceId {
         self.surfaces.push(s);
         self.belts.push(SurfaceBelts { net: tp_belt::BeltNet::new(), tiles: tp_belt::TileBuilder::new() });
+        self.find_kin();
         SurfaceId(self.surfaces.len() as u16 - 1)
+    }
+
+    /// In an ordinary world every height that machines stand on is a surface of its own, named
+    /// `minecraft:overworld@64`. To a robot in the air they are one land.
+    pub(crate) fn find_kin(&mut self) {
+        let land = |s: &Surface| s.name.rsplit_once('@').filter(|n| n.0.contains(':') && n.1.parse::<i32>().is_ok()).map(|n| n.0.to_owned());
+        let lands: Vec<_> = self.surfaces.iter().map(land).collect();
+        let first = |i: usize| lands[i].as_ref().and_then(|_| lands.iter().position(|l| *l == lands[i])).unwrap_or(i);
+        self.robots.logi.set_kin((0..lands.len()).map(|i| first(i) as u16).collect());
     }
 
     /// Ore as it is found, or worn since. An amount of zero clears the tile.
@@ -1015,8 +1024,8 @@ impl World {
         let info = *self.ents.info(id).ok_or(Reject::NoSuchEntity)?;
         let b = &mut self.belts[info.surface.idx()];
         let s = b.tiles.splitter(id).ok_or(Reject::NotSupported)?;
-        // Only a committed network knows its splitter lanes.
-        self.edits.push((info.surface, TileRect { x0: 0, y0: 0, w: 0, h: 0 }));
+        // Only a committed network knows its splitter lanes. What lays onto it looks again: it may wait at an exit that is no longer its only one.
+        self.edits.push((info.surface, TileRect::footprint(info.pos, self.protos.entities[info.proto.idx()].size(info.dir))));
         b.net.configure_splitter(s, cfg);
         // --- circuits ---
         let side = |s: Option<u8>| s.unwrap_or(2);
@@ -1033,6 +1042,27 @@ impl World {
             return Err(Reject::NotSupported);
         }
         self.inventory_of(id, r).ok_or(Reject::NotSupported)
+    }
+
+    /// What players may sort: storage, whose slots mean nothing by themselves.
+    fn sort(&mut self, id: EntityId, r: InvRole) -> Result<(), Reject> {
+        let (class, i) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
+        let store = match (class, r) {
+            (Class::Chest, role::MAIN | role::TRASH) => true,
+            (Class::Stock, role::MAIN) => self.rails.stock[i].kind == stock::CARGO,
+            _ => false,
+        };
+        let inv = self.inventory_of(id, r).filter(|_| store).ok_or(Reject::NotSupported)?;
+        let protos = self.protos.clone();
+        if self.inv.sort(inv, |item, quality| protos.signals.sort_key(item, quality)) {
+            // There may be more empty slots, but no item came or went.
+            match class {
+                Class::Stock => self.stock_sorted(i),
+                _ => self.inv.wake_remove(&mut self.ents, inv),
+            }
+            self.modules_changed(id, r); // nothing sleeps on trash
+        }
+        Ok(())
     }
 
     pub(crate) fn rect(&self, info: &EntityInfo) -> TileRect {
@@ -1619,6 +1649,7 @@ impl World {
             crate::older::mend(&mut world, form);
         }
         world.restock();
+        world.find_kin();
         Ok((world, older))
     }
 }

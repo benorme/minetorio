@@ -1,4 +1,4 @@
-{"format":1,"name":"burner-inserter","footprint":[1,1],"height":51,"texture":"throughput:block/machine/burner-inserter","texture_size":[256,128],"pixels_per_block":32,"shape_key":"none","pose":{"arm_rot":0.12},"attach":{"rest_ext":1,"hand":{"part":"arm","pos":[16,14,-16]}},"parts":[
+{"format":1,"name":"burner-inserter","footprint":[1,1],"height":51,"texture":"throughput:block/machine/burner-inserter","texture_size":[256,80],"pixels_per_block":32,"shape_key":"none","pose":{"arm_rot":0.12},"attach":{"rest_ext":1,"hand":{"part":"arm","pos":[16,14,-16]}},"parts":[
 {"name":"base","boxes":[
 {"from":[13,2,-2],"to":[19,6,34],"faces":{"up":[1,1,7,37],"west":[217,55,253,59],"east":[1,64,37,68],"north":[215,64,221,68],"south":[223,64,229,68]},"rotation":{"axis":[0.0,1.0,0.0],"angle":45,"origin":[16,2,16]}},
 {"from":[13,2,-2],"to":[19,6,34],"faces":{"up":[9,1,15,37],"west":[39,64,75,68],"east":[77,64,113,68],"north":[215,64,221,68],"south":[223,64,229,68]},"rotation":{"axis":[0.0,1.0,0.0],"angle":-45,"origin":[16,2,16]}},

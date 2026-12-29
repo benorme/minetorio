@@ -1,4 +1,4 @@
-{"format":1,"name":"captive-biter-spawner","footprint":[5,5],"height":171,"texture":"throughput:block/machine/captive-biter-spawner","texture_size":[1024,512],"pixels_per_block":32,"emissive":"throughput:block/machine/captive-biter-spawner_e","shape_key":"none","pose":{"work":0.3},"glass":"throughput:block/machine/captive-biter-spawner_g","emissive_size":[32,512],"parts":[
+{"format":1,"name":"captive-biter-spawner","footprint":[5,5],"height":171,"texture":"throughput:block/machine/captive-biter-spawner","texture_size":[1024,352],"pixels_per_block":32,"emissive":"throughput:block/machine/captive-biter-spawner_e","shape_key":"none","pose":{"work":0.3},"glass":"throughput:block/machine/captive-biter-spawner_g","emissive_size":[32,512],"parts":[
 {"name":"body","boxes":[
 {"from":[53,2,17],"to":[107,12,143],"faces":{"north":[520,290,574,300],"south":[576,290,630,300]},"rotation":{"axis":[0.0,1.0,0.0],"angle":0,"origin":[80,2,80]}},
 {"from":[17,2,53],"to":[143,12,107],"faces":{"west":[632,290,686,300],"east":[688,290,742,300]},"rotation":{"axis":[0.0,1.0,0.0],"angle":0,"origin":[80,2,80]}},

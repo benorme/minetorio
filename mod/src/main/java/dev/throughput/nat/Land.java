@@ -38,9 +38,10 @@ public final class Land {
 
 	/**
 	 * {@code ores} and {@code least} are by {@link Ore}. No patch has its middle nearer to the start than its {@code least}, but for those
-	 * a player begins with; 0 leaves it to the land, which puts none of them close by either.
+	 * a player begins with; 0 leaves it to the land, which puts none of them close by either. {@code generation} says whose
+	 * numbers it is made with: a world goes on with those it was begun with, a new one takes {@link Layout#LAND_NEWEST}.
 	 */
-	public record Settings(long seed, List<Dial> ores, List<Integer> least, Dial water, Dial trees, Dial cliffs, Dial nests) {
+	public record Settings(long seed, List<Dial> ores, List<Integer> least, Dial water, Dial trees, Dial cliffs, Dial nests, int generation) {
 		private static final List<Integer> ANYWHERE = Collections.nCopies(Layout.LAND_KINDS, 0);
 
 		public Settings {
@@ -54,7 +55,7 @@ public final class Land {
 
 		public static Settings usual(long seed) {
 			Dial d = Dial.USUAL;
-			return new Settings(seed, Collections.nCopies(Layout.LAND_KINDS, d), ANYWHERE, d, d, d, d);
+			return new Settings(seed, Collections.nCopies(Layout.LAND_KINDS, d), ANYWHERE, d, d, d, d, Layout.LAND_NEWEST);
 		}
 
 		/** As the core takes them. */
@@ -70,6 +71,7 @@ public final class Land {
 			}
 
 			this.least.forEach(v -> b.putShort((short) Math.clamp(v, 0, 0xFFFF)));
+			b.putShort((short) this.generation);
 			return b.array();
 		}
 
@@ -77,7 +79,12 @@ public final class Land {
 		public Settings withLeast(Ore ore, int tiles) {
 			List<Integer> far = new ArrayList<>(this.least);
 			far.set(ore.ordinal(), tiles);
-			return new Settings(this.seed, this.ores, far, this.water, this.trees, this.cliffs, this.nests);
+			return new Settings(this.seed, this.ores, far, this.water, this.trees, this.cliffs, this.nests, this.generation);
+		}
+
+		/** The same, with the numbers of a world begun with those. */
+		public Settings of(int generation) {
+			return new Settings(this.seed, this.ores, this.least, this.water, this.trees, this.cliffs, this.nests, generation);
 		}
 	}
 

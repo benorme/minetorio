@@ -1,4 +1,4 @@
-{"format":1,"name":"laser-turret","footprint":[2,2],"height":72,"texture":"throughput:block/machine/laser-turret","texture_size":[256,256],"pixels_per_block":32,"emissive":"throughput:block/machine/laser-turret_e","shape_key":"none","pose":{"aim":0.19,"work":0},"emissive_size":[16,16],"parts":[
+{"format":1,"name":"laser-turret","footprint":[2,2],"height":72,"texture":"throughput:block/machine/laser-turret","texture_size":[256,224],"pixels_per_block":32,"emissive":"throughput:block/machine/laser-turret_e","shape_key":"none","pose":{"aim":0.19,"work":0},"emissive_size":[16,16],"parts":[
 {"name":"body","boxes":[
 {"from":[28,5,-4],"to":[36,13,68],"faces":{"up":[1,1,9,73],"west":[91,169,163,177],"east":[165,169,237,177],"north":[239,169,247,177],"south":[239,169,247,177]},"rotation":{"axis":[0.0,1.0,0.0],"angle":45,"origin":[32,5,32]}},
 {"from":[28,5,-4],"to":[36,12,68],"faces":{"up":[11,1,19,73],"west":[53,182,125,189],"east":[127,182,199,189],"north":[103,192,111,199],"south":[103,192,111,199]},"rotation":{"axis":[0.0,1.0,0.0],"angle":-45,"origin":[32,5,32]}},

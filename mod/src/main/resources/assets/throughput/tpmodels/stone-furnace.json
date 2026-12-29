@@ -1,4 +1,4 @@
-{"format":1,"name":"stone-furnace","footprint":[2,2],"height":79,"texture":"throughput:block/machine/stone-furnace","texture_size":[512,256],"pixels_per_block":32,"emissive":"throughput:block/machine/stone-furnace_e","shape_key":"none","pose":{"work":0.4},"emissive_size":[32,128],"parts":[
+{"format":1,"name":"stone-furnace","footprint":[2,2],"height":79,"texture":"throughput:block/machine/stone-furnace","texture_size":[512,160],"pixels_per_block":32,"emissive":"throughput:block/machine/stone-furnace_e","shape_key":"none","pose":{"work":0.4},"emissive_size":[32,128],"parts":[
 {"name":"body","boxes":[
 {"from":[3,0,1],"to":[15,4,63],"faces":{"up":[1,1,13,63],"west":[138,124,200,128],"east":[202,124,264,128],"north":[20,132,32,136],"south":[34,132,46,136]}},
 {"from":[49,0,1],"to":[61,4,63],"faces":{"up":[15,1,27,63],"west":[266,124,328,128],"east":[330,124,392,128],"north":[48,132,60,136],"south":[62,132,74,136]}},

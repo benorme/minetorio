@@ -1,4 +1,4 @@
-{"format":1,"name":"artillery-turret","footprint":[3,3],"height":92,"texture":"throughput:block/machine/artillery-turret","texture_size":[512,512],"pixels_per_block":32,"emissive":"throughput:block/machine/artillery-turret_e","shape_key":"none","pose":{"aim":0.08,"work":0},"emissive_size":[32,16],"parts":[
+{"format":1,"name":"artillery-turret","footprint":[3,3],"height":92,"texture":"throughput:block/machine/artillery-turret","texture_size":[512,320],"pixels_per_block":32,"emissive":"throughput:block/machine/artillery-turret_e","shape_key":"none","pose":{"aim":0.08,"work":0},"emissive_size":[32,16],"parts":[
 {"name":"body","boxes":[
 {"from":[42,4,-8],"to":[54,15,104],"faces":{"up":[1,1,13,113],"west":[31,226,143,237],"east":[145,226,257,237],"north":[319,226,331,237],"south":[333,226,345,237]},"rotation":{"axis":[0.0,1.0,0.0],"angle":45,"origin":[48,4,48]}},
 {"from":[42,4,-8],"to":[54,14,104],"faces":{"up":[15,1,27,113],"west":[347,226,459,236],"east":[1,240,113,250],"north":[461,226,473,236],"south":[475,226,487,236]},"rotation":{"axis":[0.0,1.0,0.0],"angle":-45,"origin":[48,4,48]}},

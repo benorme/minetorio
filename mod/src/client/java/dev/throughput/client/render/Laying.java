@@ -22,7 +22,8 @@ final class Laying {
 	/** What a tile is besides one of the kinds: natural and as high, or a liquid or nothing. */
 	static final int GROUND = -1;
 	static final int DROP = -2;
-	private static final int P = 32;
+	/** Pixels of the drawings to a tile. */
+	static final int P = 32;
 	/** Sides in the order the rule goes through them, and what is left and right of each as seen from outside. */
 	private static final int NORTH = 0;
 	private static final int EAST = 1;

@@ -10,6 +10,7 @@ import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
+import dev.throughput.sim.PlacePayload;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
@@ -27,12 +28,16 @@ import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptio
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
  * Puts robots and repair kits into a roboport that was only just built, and takes them out again, with the mouse as a player does:
- * in survival and in creative. A new one has nothing in it, and shows its places all the same.
+ * in survival and in creative. A new one has nothing in it, and shows its places all the same. And lets robots go in a land with hills.
  */
 public final class RoboportClientTest implements FabricClientGameTest {
 	private static final String ROBOT = "zz-porter";
@@ -99,6 +104,195 @@ public final class RoboportClientTest implements FabricClientGameTest {
 				Throughput.LOG.info("ROBOPORT in {}: all well", mode);
 			}
 		}
+
+		hills(world);
+	}
+
+	// ---- in one of the game's own worlds ----
+
+	/** Robots let go in a land with hills, from ground lower and higher than the roboport stands on and over water: each flies home. */
+	private void hills(String rules) {
+		try (TestSingleplayerContext g = this.context.worldBuilder().setUseConsistentSettings(false).adjustSettings(w -> w.setSeed("throughput")).create()) {
+			this.game = g;
+			command("time set noon");
+			command("difficulty peaceful");
+			command("gamemode creative @a");
+			command("throughput start " + rules);
+			this.context.waitFor(mc -> ThroughputClient.any() != null);
+			// The lowest and the highest ground about, and what is one block above and below most of it.
+			int[][] spots = this.game.getServer().computeOnServer(s -> spots(s.overworld(), player(s.getPlayerList().getPlayers()).blockPosition()));
+			int[] home = spots[0];
+			command("clear @a");
+			command("item replace entity @a hotbar.0 with throughput:item[throughput:sim_item=\"" + ROBOT + "\"] 20");
+			this.context.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(0));
+			command("gamemode survival @a");
+			down(home);
+			check(!this.context.computeOnClient(mc -> Interaction.ghost(mc).clear()), "the outline tells that no robot can fly where nothing stands");
+			this.input.pressKey(o -> o.keyUse);
+			same("and a click says why", "No robot can fly here before something of your factory stands in this world", this::message);
+			same("and keeps the robot", 20, () -> inBar(0));
+
+			// One waits in the air by a chest higher up, until there is a roboport.
+			int[] by = spots[spots.length - 1];
+			stands("crate", by[0] + 2, by[1], by[2]);
+			down(by);
+			letGo(1, "by a chest, with no roboport anywhere");
+			this.context.waitTicks(40);
+			// Beside where the roboport comes there is level ground for what gives it power: without any it is in no network.
+			command(String.format(Locale.ROOT, "fill %d %d %d %d %d %d minecraft:air", home[0] + 4, home[1], home[2] - 4, home[0] + 20, home[1] + 9, home[2] + 5));
+			command(String.format(Locale.ROOT, "fill %d %d %d %d %d %d minecraft:dirt", home[0] + 4, home[1] - 1, home[2] - 4, home[0] + 20, home[1] - 1, home[2] + 5));
+			this.port = stands("zz-nest", home[0], home[1], home[2]);
+			stands("mast", home[0] + 4, home[1], home[2]);
+			stands("sunplate", home[0] + 8, home[1], home[2]);
+			home(1, "where it waited");
+
+			for (int i = 1; i < spots.length; i++) {
+				down(spots[i]);
+				String where = spots[i][1] - home[1] + " blocks above the roboport's ground";
+				letGo(i + 1, where);
+				home(i + 1, where);
+			}
+
+			// A pool of two blocks in the ground beside the last place.
+			int[] last = spots[1];
+			command(String.format(Locale.ROOT, "fill %d %d %d %d %d %d minecraft:water", last[0] + 2, last[1] - 1, last[2], last[0] + 3, last[1] - 1, last[2]));
+			command(String.format(Locale.ROOT, "execute as @a in minecraft:overworld anchored eyes run teleport @s %.1f %d %.1f facing %.1f %.1f %.1f", last[0] + 0.5, last[1],
+					last[2] + 0.5, last[0] + 3.0, last[1] - 0.1, last[2] + 0.5));
+			this.context.waitTicks(5);
+			check(this.context.computeOnClient(mc -> !mc.level.getFluidState(new BlockPos(last[0] + 2, last[1] - 1, last[2])).isEmpty()), "there is water");
+			letGo(spots.length + 1, "over water");
+			home(spots.length + 1, "over water");
+			shot("hills");
+			check(this.game.getServer().computeOnServer(s -> Surfaces.in(s.overworld()).size()) == 2, "and no level was opened for any of them");
+			Throughput.LOG.info("ROBOPORT in a land with hills: all well");
+		}
+	}
+
+	/** Stands on a block and looks at it. */
+	private void down(int[] at) {
+		command(String.format(Locale.ROOT, "execute as @a in minecraft:overworld run teleport @s %.1f %d %.1f 0 90", at[0] + 0.5, at[1], at[2] + 0.5));
+		this.context.waitTicks(10);
+		this.game.getConnection().waitForChunksRender();
+		this.context.waitFor(mc -> Interaction.ghost(mc) != null, 200);
+	}
+
+	/** A thing by its name, put up in creative from eight blocks beside it, by the block of its middle. */
+	private int stands(String name, int x, int y, int z) {
+		command("gamemode creative @a");
+		command(String.format(Locale.ROOT, "execute as @a in minecraft:overworld run teleport @s %d %d %d", x + 8, y + 3, z));
+		this.context.waitTicks(5);
+		int tx = Scale.tile(x);
+		int tz = Scale.tile(z);
+		this.game.getServer().runOnServer(s -> {
+			Protos p = SimHost.active().protos();
+			int proto = IntStream.range(0, p.entities.size()).filter(i -> p.entity(i).name().equals(name)).findFirst().orElseThrow();
+			int half = p.entity(proto).w() % 2 * 128;
+			SimHost.active().place(player(s.getPlayerList().getPlayers()), new PlacePayload(y, proto, tx * 256 + half, tz * 256 + half, (byte) 0, (byte) p.baseQuality));
+		});
+		Supplier<Object> id = () -> this.game.getServer().computeOnServer(s -> Surfaces.in(s.overworld()).stream().filter(h -> h.y() == y)
+				.map(h -> SimHost.active().at(h.surface(), tx, tz)).filter(e -> e != null).findFirst().map(ChunkData.Entity::id).orElse(-1));
+		same(name + " stands there", false, () -> id.get().equals(-1));
+		command("gamemode survival @a");
+		return (int) id.get();
+	}
+
+	/** One click, and the {@code n}th robot is out of the hand. */
+	private void letGo(int n, String where) {
+		check(this.context.computeOnClient(mc -> Interaction.ghost(mc) != null && Interaction.ghost(mc).clear()), "an outline " + where);
+		this.input.pressKey(o -> o.keyUse);
+		same("it leaves the hand " + where, 20 - n, () -> inBar(0));
+	}
+
+	/** So many robots are home some time after. */
+	private void home(int n, String where) {
+		// The sim keeps real time, the test does not.
+		for (int i = 0; i < 600 && !holds(Layout.ROLE_ROBOTS).startsWith(ROBOT + ":" + n + " "); i++) {
+			this.context.waitTicks(2);
+
+			try {
+				Thread.sleep(80);
+			} catch (InterruptedException e) {
+				throw new AssertionError(e);
+			}
+		}
+
+		check(holds(Layout.ROLE_ROBOTS).startsWith(ROBOT + ":" + n + " "), "it flies home from " + where + ": " + holds(Layout.ROLE_ROBOTS));
+		Throughput.LOG.info("ROBOPORT a robot let go {} is home", where);
+	}
+
+	/** The line over the bar that says why something was not done. */
+	private String message() {
+		return this.context.computeOnClient(mc -> {
+			try {
+				java.lang.reflect.Field f = mc.gui.hud.getClass().getDeclaredField("overlayMessageString");
+				f.setAccessible(true);
+				return f.get(mc.gui.hud) instanceof Component c ? c.getString() : "";
+			} catch (ReflectiveOperationException e) {
+				return e.toString();
+			}
+		});
+	}
+
+	/** Where a roboport can stand, and then open ground one block higher, one lower, the highest and the lowest about: x, the height above the ground, z. */
+	private static int[][] spots(ServerLevel level, BlockPos near) {
+		int cx = near.getX() >> 4;
+		int cz = near.getZ() >> 4;
+		int[] home = null;
+
+		for (int i = 0; i < 17 * 17; i++) {
+			level.getChunk(cx - 8 + i % 17, cz - 8 + i / 17);
+		}
+
+		for (int r = 0; r < 96 && home == null; r += 2) {
+			for (int i = 0; i < (r + 1) * (r + 1) && home == null; i++) {
+				int x = (near.getX() - r + i % (r + 1) * 2) & ~1;
+				int z = (near.getZ() - r + i / (r + 1) * 2) & ~1;
+				int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+				boolean flat = true;
+
+				for (int j = 0; j < 144 && flat; j++) {
+					flat = open(level, x - 6 + j % 12, z - 6 + j / 12) == y;
+				}
+
+				home = flat ? new int[] {x, y, z} : null;
+			}
+		}
+
+		check(home != null, "no flat ground near");
+		int[][] all = {home, null, null, home, home};
+
+		for (int i = 0; i < 97 * 97; i++) {
+			int x = home[0] - 48 + i % 97;
+			int z = home[2] - 48 + i / 97;
+			int y = open(level, x, z);
+
+			// Not under the roboport, and level all round, so that a pool stays one.
+			for (int j = 0; j < 25 && y > 0; j++) {
+				y = open(level, x - 1 + j % 5, z - 2 + j / 5) == y ? y : 0;
+			}
+
+			if (y <= 0 || Math.abs(x - home[0]) < 26 && Math.abs(z - home[2]) < 12) {
+				continue;
+			}
+
+			int[] at = {x, y, z};
+			all[1] = y == home[1] + 1 ? at : all[1];
+			all[2] = y == home[1] - 1 ? at : all[2];
+			all[3] = y > all[3][1] ? at : all[3];
+			all[4] = y < all[4][1] ? at : all[4];
+		}
+
+		Throughput.LOG.info("ROBOPORT the ground about: {}", Arrays.deepToString(all));
+		int[][] found = Arrays.stream(all).filter(a -> a != null).distinct().toArray(int[][]::new);
+		check(all[3][1] > home[1] + 1 && found.length >= 4, "no hills near: " + Arrays.deepToString(all));
+		return found;
+	}
+
+	/** The height above ground one can stand on with nothing over it, or 0: no water, no tree, no bush. */
+	private static int open(ServerLevel level, int x, int z) {
+		int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+		BlockPos at = new BlockPos(x, y - 1, z);
+		return level.getBlockState(at).isCollisionShapeFullBlock(level, at) && !level.getBlockState(at).is(BlockTags.LEAVES) && !level.getBlockState(at).is(BlockTags.LOGS) ? y : 0;
 	}
 
 	// ---- what is looked at ----

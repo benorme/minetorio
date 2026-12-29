@@ -1,4 +1,4 @@
-{"format":1,"name":"behemoth-spitter","footprint":[1,1],"height":84,"texture":"throughput:block/machine/behemoth-spitter","texture_size":[512,512],"pixels_per_block":32,"overhang":true,"attach":{"muzzle":{"part":"tail","pos":[16,83.57,66.63]}},"parts":[
+{"format":1,"name":"behemoth-spitter","footprint":[1,1],"height":84,"texture":"throughput:block/machine/behemoth-spitter","texture_size":[512,432],"pixels_per_block":32,"overhang":true,"attach":{"muzzle":{"part":"tail","pos":[16,83.57,66.63]}},"parts":[
 {"name":"body","anim":{"kind":"slide","pivot":[0,0,0],"axis":[0,1,0],"driver":"travel","scale":1.74,"rate":1.5074,"wave":"tri"},"boxes":[
 ]},
 {"name":"fore","parent":"body","lod":"near","boxes":[

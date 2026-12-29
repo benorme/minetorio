@@ -203,9 +203,9 @@ def sheets(key, laid, made):
 
 
 def whole(pic):
-    """A sheet whose sides are not whole sixteens would cost the block atlas its smaller pictures: it gets a margin of its own edge."""
+    """Sides of whole sixteens, with a margin of its own edge."""
     w, h = pic.size
-    big = Image.new("RGBA", (-(-w // 16) * 16, -(-h // 16) * 16))
+    big = Image.new("RGBA", (squeeze.sixteens(w), squeeze.sixteens(h)))
     big.paste(pic, (0, 0))
     for x in range(w, big.width):
         big.paste(pic.crop((w - 1, 0, w, h)), (x, 0))
@@ -314,6 +314,7 @@ def field_one(key):
         s.pop("stopped", None)
     quads = sum(len(b["faces"]) for p in j["parts"] for b in p["boxes"])
     squeeze.lights(j, pics)
+    squeeze.margins(j, pics)
     laid = src.ITEMS[key]["laid"] if key in src.ITEMS else {}
     if laid.get("rule") == "wild":                                      # field/laying.py: turned and sized by where it stands
         j["wild"], laid = {k: laid[k] for k in ("turns", "scale", "looks") if k in laid}, {}

@@ -1,4 +1,4 @@
-{"format":1,"name":"stone-wall","footprint":[1,1],"height":52,"texture":"throughput:block/machine/stone-wall","texture_size":[512,256],"pixels_per_block":32,"shape_key":"pipe","parts":[
+{"format":1,"name":"stone-wall","footprint":[1,1],"height":52,"texture":"throughput:block/machine/stone-wall","texture_size":[512,176],"pixels_per_block":32,"shape_key":"pipe","parts":[
 {"name":"wall@0","shapes":[0],"boxes":[
 {"from":[1,0,2],"to":[31,7,4],"faces":{"north":[443,126,473,133],"south":[475,126,505,133],"west":[503,79,505,86],"east":[503,79,505,86]}},
 {"from":[1,7,2],"to":[31,22,4],"faces":{"north":[35,108,65,123],"south":[67,108,97,123],"west":[487,79,489,94],"east":[487,79,489,94]},"rotation":{"axis":[1.0,0.0,0.0],"angle":36.86989764584402,"origin":[0,7,2]}},

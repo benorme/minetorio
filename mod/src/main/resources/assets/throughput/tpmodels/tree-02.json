@@ -1,4 +1,4 @@
-{"format":1,"name":"tree-02","footprint":[1,1],"height":134,"texture":"throughput:block/machine/tree-02","texture_size":[512,512],"pixels_per_block":32,"shape_key":"stage","overhang":true,"wild":{"turns":16,"scale":[0.86,1.16]},"parts":[
+{"format":1,"name":"tree-02","footprint":[1,1],"height":134,"texture":"throughput:block/machine/tree-02","texture_size":[512,400],"pixels_per_block":32,"shape_key":"stage","overhang":true,"wild":{"turns":16,"scale":[0.86,1.16]},"parts":[
 {"name":"sheets0","shapes":[0],"boxes":[
 {"from":[-24,0,15],"to":[56,134,16],"faces":{"north":[1,1,81,135],"south":[83,1,163,135]},"rotation":{"axis":[0.0,1.0,0.0],"angle":160.0,"origin":[16.0441,67.0,15.75]}},
 {"from":[-24,0,15],"to":[56,134,16],"faces":{"north":[165,1,245,135],"south":[247,1,327,135]},"rotation":{"axis":[0.0,1.0,0.0],"angle":70.0,"origin":[16.357,67.0,15.75]}}]},

@@ -1,4 +1,4 @@
-{"format":1,"name":"pipe","footprint":[1,1],"height":25,"texture":"throughput:block/machine/pipe","texture_size":[256,256],"pixels_per_block":32,"shape_key":"pipe","parts":[
+{"format":1,"name":"pipe","footprint":[1,1],"height":25,"texture":"throughput:block/machine/pipe","texture_size":[256,240],"pixels_per_block":32,"shape_key":"pipe","parts":[
 {"name":"run_z","shapes":[5],"boxes":[
 {"from":[-3,5,18],"to":[25,9,19],"faces":{"south":[1,113,29,117]},"rotation":{"axis":[0.357407,-0.862856,0.357407],"angle":98.42106,"origin":[11.3413,6.2509,16.3503]}},
 {"from":[-5,7,17],"to":[23,11,18],"faces":{"south":[31,113,59,117]},"rotation":{"axis":[0.19148,-0.962637,0.19148],"angle":92.18122,"origin":[8.8666,8.6492,15.8697]}},

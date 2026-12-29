@@ -163,8 +163,8 @@ def record(todo):
         if s in faults and old and "error" not in old and old["of"] == digest(s):
             continue
         keep[s["name"]] = dict(got[s["name"]], of=digest(s))
-    names = {s["name"] for s in chosen([])}
-    write(folder() / "game.json", {k: v for k, v in keep.items() if k in names})
+    # Scenes unknown here may be those of another branch: their figures stay.
+    write(folder() / "game.json", keep)
     print("%d scenes recorded, %d of them faulty" % (len(todo), len(faults)))
     return 1 if faults else 0
 
@@ -241,6 +241,8 @@ def figures(scene, r):
         for kind in ("belts", "hands", "lying"):
             for what, n in f.get(kind, {}).items():
                 out[(tick, "on " + kind, what)] = n
+        for what, n in f.get("robots", {}).items():
+            out[(tick, "robots", what)] = n
         out[(tick, "energy", "kJ")] = f["energy"] / 1000
     return out
 
@@ -268,6 +270,8 @@ def room(scene, key, a, b):
         return TICKS + late(scene)
     if kind == "on lying":
         return 0
+    if kind == "robots":
+        return max(0.1, a * 0.02) if key[2] == "in the air" else max(PIECES * (1 + (scene.get("bonus") or {}).get("robot_cargo", 0)), a * 0.01)
     if kind == "energy":
         return max(1, a * ENERGY)
     if kind in ("on belts", "on hands"):

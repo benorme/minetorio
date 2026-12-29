@@ -277,3 +277,47 @@ fn arms_feed_a_full_machine_again_when_a_craft_fits() {
     take(&mut d, 1);
     assert!(held(&d) > 0);
 }
+
+/// Onto a splitter by turns; onto the one exit that has room; and on again once a splitter that let it use one only lets it use both.
+#[test]
+fn a_splitter_takes_it_on_by_turns() {
+    let mut d = yard(0);
+    let e = undoer(&mut d);
+    d.build_dir("slat-fork", 4, 3, Dir::E);
+    for y in [3, 4] {
+        for x in 5..8 {
+            d.build_dir("slatway", x, y, Dir::E);
+        }
+    }
+    d.run(1);
+    let rows = |d: &Driver| on_belt(d).iter().fold([0, 0], |[a, b], i| if i.1 < 0 { [a + 1, b] } else { [a, b + 1] });
+    feed(&mut d, e, 4);
+    d.run(400);
+    assert_eq!(inside(&d, e), [0, 0]);
+    assert_eq!(rows(&d), [6, 6], "three pieces of each of the four, one here and one there");
+    // The side it lies on is full: everything goes to the other one, until that is full too.
+    feed(&mut d, e, 30);
+    d.run(3000);
+    let full = rows(&d);
+    assert!(full[0] == full[1] && inside(&d, e) != [0, 0] && quiet(&mut d), "{full:?}");
+    d.act(ActionKind::Mine { entity: d.at(7, 3) });
+    d.build_dir("slatway", 8, 3, Dir::E);
+    d.run(1);
+    d.build_dir("slatway", 7, 3, Dir::E);
+    d.run(400);
+    let more = rows(&d);
+    assert!(more[0] > full[0] && more[1] == full[1], "{more:?} after {full:?}");
+    // Only the near side is allowed, and it is full: that the far one gets room helps nobody, until both are allowed again.
+    let fork = d.at(4, 3);
+    let ash = d.world.protos().item("ash").unwrap();
+    let only = |d: &mut Driver, filter| d.act(ActionKind::SetSplitter { entity: fork, in_side: 2, out_side: 2, filter });
+    only(&mut d, ash);
+    d.build_dir("slatway", 9, 3, Dir::E);
+    d.run(400);
+    assert!(quiet(&mut d));
+    let still = rows(&d);
+    only(&mut d, ItemId::NONE);
+    d.run(400);
+    let on = rows(&d);
+    assert!(on[0] > still[0] && on[1] == still[1], "{on:?} after {still:?}");
+}

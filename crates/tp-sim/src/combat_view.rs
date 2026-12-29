@@ -66,6 +66,10 @@ pub struct TurretSeen {
     pub draw: u64,
     /// Asked for ammunition and got none.
     pub empty: bool,
+    /// Enemies it finished off since it was built, and what it took off them, in
+    /// [`HP`](crate::combat_protos::HP).
+    pub kills: u32,
+    pub dealt: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,6 +206,8 @@ impl World {
             power: if electric { self.clocks.step(row.clock) } else { CLOCK_ONE } as u32,
             draw: self.turret_draw(i),
             empty: row.wants && (row.ammo.is_some() || row.tap.is_some()),
+            kills: v.kills,
+            dealt: v.dealt,
         })
     }
     /// Targets a turret was told to prefer, and whether it spares the rest.

@@ -18,6 +18,7 @@ import dev.throughput.world.Scale;
 import dev.throughput.world.Shore;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.TrackGrid;
+import dev.throughput.world.TrackPath;
 import dev.throughput.world.Volume;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
@@ -152,8 +153,9 @@ public final class Placing {
 		return (long) tx << 32 | tz & 0xFFFFFFFFL;
 	}
 
+	/** Null with a wire in hand: that lies over what is in the slot, which then is neither shown, turned nor built. */
 	private static @Nullable Held held(Minecraft mc, ItemStack stack) {
-		String name = Exchange.name(stack);
+		String name = Wiring.kind() != null ? null : Exchange.name(stack);
 		SimClient sim = name == null || mc.level == null || mc.level.dimension() == Gallery.DIMENSION || mc.player.isSpectator() ? null : ThroughputClient.any();
 		Protos protos = sim == null ? null : sim.protos();
 		Protos.ItemProto item = protos == null ? null : protos.item(protos.itemId(name));
@@ -261,6 +263,10 @@ public final class Placing {
 
 		int dir = held.p.is(Layout.PF_TURNS) ? ahead(mc) + turned & 15 : 0;
 
+		if (held.stock()) {
+			return carriage(mc, held, at, dir);
+		}
+
 		if (last != null && last.proto == held.proto && run.contains(key(at.tx, at.tz))) {
 			if (!held.line()) {
 				return null;
@@ -279,10 +285,7 @@ public final class Placing {
 		int x = at.face.getAxis() == Direction.Axis.X ? beside(at.tx, at.face.getStepX(), w) : centre(at.tx, at.x, w);
 		int z = at.face.getAxis() == Direction.Axis.Z ? beside(at.tz, at.face.getStepZ(), d) : centre(at.tz, at.z, d);
 
-		if (held.stock()) {
-			x = centre(at.tx, at.x, w);
-			z = centre(at.tz, at.z, d);
-		} else if (TrackGrid.keeps(held.p)) {
+		if (TrackGrid.keeps(held.p)) {
 			// Not rounded yet: its own grid is wider.
 			x = (int) Math.floor(at.x * 256);
 			z = (int) Math.floor(at.z * 256);
@@ -299,14 +302,13 @@ public final class Placing {
 		return g.clear || !at.machine ? g : null;
 	}
 
-	/** A robot flies off from where it is let go, over whatever is there. One held towards a machine leaves that its click, or a roboport could not be opened to put it in. */
-	private static @Nullable Ghost letGo(Minecraft mc, Held held, Pointed at) {
-		ThroughputClient.View view = ThroughputClient.view(mc.level, at.y);
+	/**
+	 * A robot flies off from where it is let go, over whatever is there, water and hills too, and finds its roboport at any height.
+	 * One held towards a machine leaves that its click, or a roboport could not be opened to put it in.
+	 */
+	private static Ghost letGo(Minecraft mc, Held held, Pointed at) {
 		// From the middle of the tile under the cross, or the outline would lie beside it.
-		int x = at.tx * 256 + 128;
-		int z = at.tz * 256 + 128;
-		boolean near = view != null && SimHost.inReach(mc.player, view.surface(), new ChunkData.Entity(-1, held.proto, x, z, 0, 0, 0), held.p);
-		return near ? new Ghost(held.proto, held.quality, x, at.y, z, 0, 1, 1, held.p.height(), true) : null;
+		return new Ghost(held.proto, held.quality, at.tx * 256 + 128, at.y, at.tz * 256 + 128, 0, 1, 1, held.p.height(), Surfaces.shown(mc.level));
 	}
 
 	/** What is this large is not built over whoever builds it, but before them, or they would see nothing else. In tiles, and in blocks. */
@@ -349,6 +351,23 @@ public final class Placing {
 			turned = dir - ahead(mc) & 15;
 			seen = false;
 		}
+	}
+
+	/**
+	 * A carriage stands on the track nearest to where one points, along it. There is always something to see of it, so that a click is
+	 * never without an answer.
+	 */
+	private static Ghost carriage(Minecraft mc, Held held, Pointed at, int dir) {
+		ThroughputClient.View view = ThroughputClient.view(mc.level, at.y);
+		TrackPath.At on = view == null ? null : TrackGrid.near(Tracks.near(view, at.x, at.z), at.x, at.z);
+
+		if (on != null) {
+			return at(mc, held, (int) Math.round(on.x() * 256), at.y, (int) Math.round(on.z() * 256), TrackGrid.along(on.angle(), dir));
+		}
+
+		boolean sideways = (dir & 7) == 4;
+		return new Ghost(held.proto, held.quality, (int) Math.round(at.x * 256), at.y, (int) Math.round(at.z * 256), dir, sideways ? held.p.h() : held.p.w(), sideways ? held.p.w() : held.p.h(),
+				held.p.height(), false);
 	}
 
 	/** Odd widths centre on the tile, even ones on its edge nearest the aim. All in tiles. */
@@ -421,9 +440,8 @@ public final class Placing {
 		}
 
 		if (held.stock()) {
-			ChunkData.Entity under = view == null ? null : view.statics().peekAt(view.surface(), g.x >> 8, g.z >> 8);
-			Protos.EntityProto track = under == null ? null : view.sim().entity(under.proto());
-			return track != null && track.entityClass() == Layout.CLASS_TRACK;
+			// Whether there is track is known already, see {@link #carriage}; whether it is long enough, and free, the core says.
+			return true;
 		}
 
 		boolean own = Surfaces.of(mc.level) >= 0;
@@ -494,6 +512,11 @@ public final class Placing {
 	}
 
 	private static @Nullable BlockHitResult aim(Minecraft mc) {
+		return aim(mc, false);
+	}
+
+	/** What is pointed at, past machines if they are to be looked through. */
+	static @Nullable BlockHitResult aim(Minecraft mc, boolean past) {
 		// Unlike the game's own, this stops at the surface of water, or a pump would go where the lake bed is, but not at every blade of grass.
 		Vec3 eye = eye(mc);
 		Vec3 end = eye.add(look(mc).scale(Reach.far(mc.player)));
@@ -501,7 +524,7 @@ public final class Placing {
 		BlockHitResult hit = mc.level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, water, mc.player) {
 			@Override
 			public VoxelShape getBlockShape(BlockState s, BlockGetter in, BlockPos at) {
-				return Obstacles.through(s) ? Shapes.empty() : super.getBlockShape(s, in, at);
+				return Obstacles.through(s) || past && s.is(Throughput.PART) ? Shapes.empty() : super.getBlockShape(s, in, at);
 			}
 		});
 		return hit.getType() == HitResult.Type.BLOCK ? hit : null;
@@ -601,6 +624,12 @@ public final class Placing {
 			return;
 		}
 
+		if (Wiring.kind() != null) {
+			// What lies in the slot behind it is not in the hand.
+			forget();
+			return;
+		}
+
 		Held held = held(mc, mc.player.getMainHandItem());
 		int slot = mc.player.getInventory().getSelectedSlot();
 		boolean pressed = mc.gui.screen() == null && mc.options.keyUse.isDown();
@@ -639,7 +668,7 @@ public final class Placing {
 
 	/** Whether the game may use the item again as its button is still down. Never on a machine, which would open its menu. */
 	public static boolean mayRepeat(Minecraft mc) {
-		return stroke == null && spent < 0 && (mc.player == null || mc.player.isSecondaryUseActive() || !(mc.hitResult instanceof BlockHitResult hit)
+		return Wiring.kind() == null && stroke == null && spent < 0 && !Flooring.lays() && (mc.player == null || mc.player.isSecondaryUseActive() || !(mc.hitResult instanceof BlockHitResult hit)
 				|| hit.getType() != HitResult.Type.BLOCK || !mc.level.getBlockState(hit.getBlockPos()).is(Throughput.PART));
 	}
 
@@ -653,7 +682,7 @@ public final class Placing {
 			press(mc, held, g);
 		}
 
-		return g != null;
+		return g != null || held == null && player == mc.player && hand == InteractionHand.MAIN_HAND && Flooring.place(mc);
 	}
 
 	private static void press(Minecraft mc, Held held, Ghost g) {
@@ -677,11 +706,11 @@ public final class Placing {
 
 		if (g.clear) {
 			ask(mc, held, g);
-		} else if (Bodies.at(mc.level, g.y, new ChunkData.Entity(-1, g.proto, g.x, g.z, g.dir, 0, 0), held.p) == mc.player) {
+		} else if (!held.stock() && Bodies.at(mc.level, g.y, new ChunkData.Entity(-1, g.proto, g.x, g.z, g.dir, 0, 0), held.p) == mc.player) {
 			// The server would set one out beside it, as it knows no better than a moment ago where one is.
 			mc.gui.chatListener().handleOverlay(Component.literal("You are standing there").withStyle(ChatFormatting.GOLD));
 		} else {
-			// The server says what is wrong.
+			// The server says what is wrong. Of a carriage it is never that one stands there oneself: it wants track.
 			send(mc, g);
 		}
 

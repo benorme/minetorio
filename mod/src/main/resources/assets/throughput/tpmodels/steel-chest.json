@@ -1,4 +1,4 @@
-{"format":1,"name":"steel-chest","footprint":[1,1],"height":28,"texture":"throughput:block/machine/steel-chest","texture_size":[128,128],"pixels_per_block":32,"shape_key":"none","parts":[
+{"format":1,"name":"steel-chest","footprint":[1,1],"height":28,"texture":"throughput:block/machine/steel-chest","texture_size":[128,96],"pixels_per_block":32,"shape_key":"none","parts":[
 {"name":"body","boxes":[
 {"from":[4,0,3],"to":[10,4,29],"faces":{"up":[61,1,67,27],"west":[31,77,57,81],"east":[59,77,85,81]}},
 {"from":[22,0,3],"to":[28,4,29],"faces":{"up":[69,1,75,27],"west":[87,77,113,81],"east":[1,83,27,87]}},

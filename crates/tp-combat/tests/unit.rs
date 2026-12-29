@@ -533,3 +533,34 @@ fn hives_evolve() {
     let f = w.c.evolution(HIVE) as f64 / EVOLUTION_ONE as f64;
     assert!((f - e - (1.0 - e) * (1.0 - e) / 10.0).abs() < 1e-6);
 }
+
+#[test]
+fn turrets_are_credited_with_what_they_do() {
+    let tally = |w: &World, t| w.c.turret(t).map(|v| (v.kills, v.dealt)).unwrap();
+    let mut w = world(|d| d.nests[0].capacity = 0);
+    let (a, b) = (turret(&mut w, POPPER, at(0, 0)), turret(&mut w, LAMP, at(0, 40)));
+    assert_eq!(tally(&w, a), (0, 0));
+    let victim = w.c.add_nest(BURROW, S, HIVE, at(12, 0), 0);
+    let full = w.c.max_health(victim);
+    w.run(40);
+    let (kills, dealt) = tally(&w, a);
+    assert_eq!(kills, 0);
+    // It mends while it is shot at.
+    assert!(dealt > 0 && dealt >= full - w.c.health(victim));
+    // Never more than was left, however hard the last blow is.
+    w.c.damage(victim, 0, 10 * full, US, Some(a));
+    let left = tally(&w, a);
+    assert_eq!(left.0, 1);
+    assert!(left.1 > dealt && left.1 <= 2 * full);
+
+    // Neither friends nor those nobody shot count, and nobody else is credited.
+    let wall = w.c.add_structure(WALL, S, US, at(3, 0), 0);
+    w.c.damage(wall, 0, HP, US, Some(a));
+    let other = w.c.add_nest(BURROW, S, HIVE, at(-90, 0), 0);
+    w.c.damage(other, 0, HP, US, None);
+    w.c.damage(other, 0, HP, US, Some(wall));
+    assert_eq!((tally(&w, a), tally(&w, b)), (left, (0, 0)));
+    w.run(1);
+    let w = w.reload();
+    assert_eq!(tally(&w, a), left);
+}

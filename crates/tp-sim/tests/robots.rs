@@ -454,6 +454,41 @@ fn a_robot_is_let_go_out_of_the_hand() {
     assert_eq!(docked(&d, d.at(6, 6)), [1, 0], "it waited in the air");
 }
 
+/// In an ordinary world every height that machines stand on is a surface of its own, but a robot in the air belongs to all of them:
+/// it finds a port at any height, whether that stands there already or is built later, in a saved world too. Not one in another world.
+#[test]
+fn a_robot_finds_a_port_at_another_height() {
+    let mut d = yard();
+    let there = (0..).take_while(|&i| d.world.surface(SurfaceId(i)).is_some()).count() as u16;
+    let [low, high, cave, plain] = [0, 1, 2, 3].map(|i| SurfaceId(there + i));
+    for name in ["mc:land@64", "mc:land@70", "mc:cave@64", "mc:land"] {
+        d.act(ActionKind::OpenSurface { name: name.into() });
+    }
+    d.run(1);
+    [low, high, cave, plain].into_iter().for_each(|s| t::free_power(&mut d.world, s));
+    let build = |d: &mut Driver, name: &str, surface: SurfaceId, x: i32, y: i32| {
+        let proto = d.world.protos().entity(name).unwrap();
+        d.act(ActionKind::Build { surface, proto, pos: Pos::new(x * FX, y * FX), dir: Dir::N, quality: Q, force: tp_sim::testing::PLAYER });
+        d.run(1);
+        no_rejects(d);
+    };
+    let docked = |d: &Driver, s: SurfaceId, x: i32, y: i32| d.world.roboport_view(d.world.entity_at(s, x, y).unwrap()).unwrap().docked;
+    build(&mut d, "zz-porter", low, 9, 9);
+    build(&mut d, "zz-nest", cave, 8, 8);
+    build(&mut d, "zz-nest", plain, 8, 8);
+    d.run(600);
+    assert_eq!((docked(&d, cave, 8, 8), docked(&d, plain, 8, 8)), ([0, 0], [0, 0]), "those are other worlds");
+    d.world = World::load(&d.world.save()).unwrap();
+    build(&mut d, "zz-nest", high, 40, 8);
+    d.run(1200);
+    assert_eq!(docked(&d, high, 40, 8), [1, 0], "one that waited, and was built higher up");
+    // One that stands there already. Of two the nearer, though the other is on the robot's own height.
+    build(&mut d, "zz-nest", low, 200, 8);
+    build(&mut d, "zz-mason", low, 44, 20);
+    d.run(1200);
+    assert_eq!((docked(&d, high, 40, 8), docked(&d, low, 200, 8)), ([1, 1], [0, 0]));
+}
+
 #[test]
 fn ghosts_are_built_and_marked_entities_taken_to_storage() {
     let mut d = yard();

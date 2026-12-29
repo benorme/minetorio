@@ -1,4 +1,4 @@
-{"format":1,"name":"biolab","footprint":[5,5],"height":172,"texture":"throughput:block/machine/biolab","texture_size":[1024,512],"pixels_per_block":32,"emissive":"throughput:block/machine/biolab_e","shape_key":"none","pose":{"work":0.3},"glass":"throughput:block/machine/biolab_g","emissive_size":[128,256],"parts":[
+{"format":1,"name":"biolab","footprint":[5,5],"height":172,"texture":"throughput:block/machine/biolab","texture_size":[1024,448],"pixels_per_block":32,"emissive":"throughput:block/machine/biolab_e","shape_key":"none","pose":{"work":0.3},"glass":"throughput:block/machine/biolab_g","emissive_size":[128,256],"parts":[
 {"name":"body","boxes":[
 {"from":[3,0,3],"to":[157,6,157],"faces":{"up":[1,1,155,155],"north":[127,407,281,413],"south":[283,407,437,413],"west":[283,407,437,413],"east":[439,407,593,413]}},
 {"from":[46,6,46],"to":[114,44,114],"faces":{"north":[740,157,808,195],"south":[810,157,878,195],"west":[880,157,948,195],"east":[950,157,1018,195]}},

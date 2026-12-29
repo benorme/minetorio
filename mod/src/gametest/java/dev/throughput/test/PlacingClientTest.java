@@ -44,6 +44,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
@@ -206,16 +207,18 @@ public final class PlacingClientTest implements FabricClientGameTest {
 	}
 
 	/** The line over the bar that says why something was not done. */
+	static String told(Minecraft mc) {
+		try {
+			java.lang.reflect.Field f = mc.gui.hud.getClass().getDeclaredField("overlayMessageString");
+			f.setAccessible(true);
+			return f.get(mc.gui.hud) instanceof net.minecraft.network.chat.Component c ? c.getString() : "";
+		} catch (ReflectiveOperationException e) {
+			return e.toString();
+		}
+	}
+
 	private String message() {
-		return this.context.computeOnClient(mc -> {
-			try {
-				java.lang.reflect.Field f = mc.gui.hud.getClass().getDeclaredField("overlayMessageString");
-				f.setAccessible(true);
-				return String.valueOf(f.get(mc.gui.hud));
-			} catch (ReflectiveOperationException e) {
-				return e.toString();
-			}
-		});
+		return this.context.computeOnClient(PlacingClientTest::told);
 	}
 
 	/** What the core has on the tiles of a shape. */
