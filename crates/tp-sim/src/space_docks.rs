@@ -453,15 +453,23 @@ impl World {
         let _ = if hub { core.set_requests(PlatformId(owner), &all) } else { core.set_pad_requests(PadId(owner), &all) };
     }
 
+    /// The landing pad of a hub's own side at the place it is over.
+    pub(crate) fn pad_below(&self, hub: EntityId) -> Option<PadId> {
+        let tp_space::Place::At(at) = self.space.core.platform(self.hub_platform(hub)?)?.place else { return None };
+        let force = self.ents.info(hub)?.force;
+        let there = |d: &&DockRow| {
+            let i = self.ents.info(d.id);
+            !d.hub && d.owner != NIL && i.is_some_and(|i| i.force == force && self.space.place_of(i.surface) == Some(at))
+        };
+        self.space.docks.iter().find(there).map(|d| PadId(d.owner))
+    }
+
     pub(crate) fn drop_cargo(&mut self, hub: EntityId, pad: EntityId, key: Key, count: u32) -> Result<(), Reject> {
         self.ents.locate(hub).ok_or(Reject::NoSuchEntity)?;
         let p = self.hub_platform(hub).ok_or(Reject::NotSupported)?;
         let to = if pad.is_none() {
-            let at = match self.space.core.platform(p).map(|v| v.place) {
-                Some(tp_space::Place::At(l)) => l,
-                _ => return Err(Reject::NotThere),
-            };
-            End::Ground { location: at, pos: Pos::new(0, 0) }
+            // Nobody picks up what lies on open ground, so without a pad nothing is dropped.
+            End::Pad(self.pad_below(hub).ok_or(Reject::NotThere)?)
         } else {
             let d = self.dock_row(pad).map(|k| &self.space.docks[k]).filter(|d| !d.hub && d.owner != NIL).ok_or(Reject::NotSupported)?;
             End::Pad(PadId(d.owner))

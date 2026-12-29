@@ -237,7 +237,7 @@ impl Model {
         let there = pod.node.is_none_or(|n| self.nodes[n].alive);
         self.out.push(Effect::Landed { pod: PodId(i), from: pod.from, to: pod.to, tag: pod.tag, lost: !there });
         for (key, count) in pod.cargo {
-            self.out.push(Effect::Unload { pod: PodId(i), to: pod.to, key, count, lost: !there });
+            self.out.push(Effect::Unload { pod: PodId(i), from: pod.from, to: pod.to, key, count, lost: !there });
             if let (Some(n), true) = (pod.node, there) {
                 *self.nodes[n].have.entry(key).or_default() += count;
             }

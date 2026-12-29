@@ -44,7 +44,7 @@ pub use stock::{compile_sections, PointSpec, Section};
 use near::{Grid, Legs, Near};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
-use tp_base::{dense_id, ForceId, ItemId, Pos, QualityId, SurfaceId, Tick};
+use tp_base::{dense_id, form, ForceId, ItemId, Pos, QualityId, SurfaceId, Tick};
 
 dense_id!(/// A robot port: docks robots, charges them, spans the network.
     PortId, u32);
@@ -277,6 +277,10 @@ record! {
         last: [u32; 3],
         /// Occupant of each pad.
         pads: Vec<u32>,
+        /// When the door is, or was, open for the last who asked, and when it
+        /// begins to close. Zero: nobody ever asked.
+        door_open: u64 [since form::DOORS, else 0],
+        door_shut: u64 [since form::DOORS, else 0],
     }
     derived {
         /// Entries in `Net::dock_lists`.
@@ -352,7 +356,8 @@ record! {
         key: Key,
         next: u32,
         have: u32,
-        /// Reserved for robots coming to take.
+        /// Booked by robots coming to take, a full load each: may be more than
+        /// `have`, and then nothing here is free to fetch.
         out: u32,
         /// On its way here.
         inc: u32,
@@ -458,6 +463,9 @@ record! {
         energy: u64,
         key: Key,
         n: u32,
+        /// Grows with each robot that comes out of a port, and zero inside: who
+        /// is out longest is asked first.
+        out: u64 [since form::DOORS, else 0],
     }
     derived {
         free_node: u32,
@@ -544,8 +552,6 @@ pub struct Logi {
     kin: Vec<u16>,
     /// Per force, then per robot spec.
     flights: Vec<Vec<Flight>>,
-    /// Top speed per force and robot kind.
-    fast: Vec<[u64; 2]>,
     near: Near,
     legs: Legs,
     port_grid: Grid,
@@ -616,19 +622,15 @@ impl Logi {
         if self.forces[force.idx()] == b {
             return;
         }
-        // Positions so far follow the old speed.
-        for r in 0..self.robots.len() as u32 {
-            if self.robots[r as usize].force == force.0 && self.in_motion(r) {
-                self.settle(r);
-            }
-        }
+        // Positions so far follow the old speed. At a door no speed counts.
+        let n = 0..self.robots.len() as u32;
+        let flying: Vec<u32> = n
+            .filter(|&r| self.robots[r as usize].force == force.0 && self.in_motion(r) && !self.lingers(r))
+            .collect();
+        flying.iter().for_each(|&r| self.settle(r));
         self.forces[force.idx()] = b;
         self.refresh_flights();
-        for r in 0..self.robots.len() as u32 {
-            if self.robots[r as usize].force == force.0 && self.in_motion(r) {
-                self.resume(r);
-            }
-        }
+        flying.iter().for_each(|&r| self.resume(r));
     }
 
     fn need_force(&mut self, f: ForceId) {
@@ -655,10 +657,6 @@ impl Logi {
         };
         let per_force = |b: &Bonus| self.robot_specs.iter().map(|s| flight(s, b)).collect();
         self.flights = self.forces.iter().map(per_force).collect();
-        let top = |f: &Vec<Flight>, k: u8| {
-            f.iter().zip(&self.robot_specs).filter(|(_, s)| s.kind == k).map(|(f, _)| f.speed).max().unwrap_or(1)
-        };
-        self.fast = self.flights.iter().map(|f| [top(f, 0), top(f, 1)]).collect();
     }
 
     #[inline]

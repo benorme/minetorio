@@ -252,6 +252,7 @@ pub fn put(w: &World, id: EntityId, info: &EntityInfo, class: Class, out: &mut W
                 }
                 n
             });
+            o.u16(s.location.0);
         });
     }
     if let Some(v) = w.dock_view(id) {
@@ -261,6 +262,7 @@ pub fn put(w: &World, id: EntityId, info: &EntityInfo, class: Class, out: &mut W
             v.sections.to_vec().put(o);
             o.u32(v.waiting.len() as u32);
             v.waiting.iter().for_each(|(k, n)| [k.0, *n].iter().for_each(|v| o.u32(*v)));
+            o.bool(v.pad);
         });
         if let (Some(q), Some(schedule)) = (w.platform(v.platform), w.platform_schedule(v.platform)) {
             p.add(PART_PLATFORM, |o| {

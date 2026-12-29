@@ -564,3 +564,76 @@ fn turrets_are_credited_with_what_they_do() {
     let w = w.reload();
     assert_eq!(tally(&w, a), left);
 }
+
+/// Guns side by side, each with plenty of shells, and what they fired.
+fn battery(w: &mut World, n: i32) -> Vec<BodyId> {
+    let guns: Vec<BodyId> = (0..n).map(|i| w.c.add_turret(MORTAR, S, US, at(0, 5 * i), 0, WORLD_CLOCK, 9)).collect();
+    guns.iter().for_each(|&g| w.c.give_rounds(g, SHELLS, 1000));
+    guns
+}
+fn fired(w: &World, guns: &[BodyId]) -> u32 {
+    guns.iter().map(|&g| 1000 - w.c.turret(g).unwrap().rounds).sum()
+}
+/// A shell takes 60.7 off a nest that has 280, and guns want 14 more than that.
+const ENOUGH: u32 = 5;
+
+#[test]
+fn guns_send_no_shell_more_once_those_in_the_air_are_enough() {
+    let run = |guns: i32, nests: &[Pos]| {
+        let mut w = world(|d| d.nests[0].capacity = 0);
+        let guns = battery(&mut w, guns);
+        for &p in nests {
+            w.c.add_nest(BURROW, S, HIVE, p, 0);
+        }
+        // Until the first are under way.
+        while w.c.shot_count() == 0 {
+            w.run(1);
+        }
+        let mut copy = w.reload();
+        let effects = w.run(4000);
+        assert_eq!(copy.run(4000), effects);
+        assert_eq!(copy.hash(), w.hash());
+        assert_eq!(died(&effects, Kind::Nest), nests.len());
+        fired(&w, &guns)
+    };
+    for guns in [3, 5, 12] {
+        assert_eq!(run(guns, &[at(60, 0)]), ENOUGH, "{guns} guns");
+    }
+    // One alone is so slow that the nest heals between its shells.
+    assert_eq!(run(1, &[at(60, 0)]), ENOUGH + 1);
+    // One that the blast reaches needs none of its own, one farther off does.
+    assert_eq!(run(12, &[at(60, 0), at(60, 5)]), ENOUGH);
+    assert_eq!(run(12, &[at(60, 0), at(60, 9)]), 2 * ENOUGH);
+}
+
+#[test]
+fn what_the_shells_did_not_finish_off_is_shot_at_again() {
+    let mut w = world(|d| d.nests[0].capacity = 0);
+    let guns = battery(&mut w, 6);
+    let nest = w.c.add_nest(BURROW, S, HIVE, at(60, 0), 0);
+    w.c.set_health(nest, 90 * HP);
+    while fired(&w, &guns) < 2 {
+        assert_eq!(died(&w.run(1), Kind::Nest), 0);
+    }
+    // Two are enough for that, but it is whole again before they land.
+    w.c.set_health(nest, 280 * HP);
+    let effects = w.run(3000);
+    assert_eq!(died(&effects, Kind::Nest), 1);
+    assert_eq!(fired(&w, &guns), ENOUGH);
+    let before = w.c.work();
+    w.run(500);
+    assert_eq!(w.c.work().turrets_run, before.turrets_run, "guns without a target sleep");
+}
+
+#[test]
+fn guns_search_ring_by_ring_and_row_by_row() {
+    let mut w = world(|d| d.nests[0].capacity = 0);
+    battery(&mut w, 1);
+    // In the order they fall: the ring one chunk out from its upper row on, whatever is nearer, then the next ring.
+    let places = [at(61, -30), at(33, 8), at(40, 40), at(-40, -10)];
+    for &p in places.iter().rev() {
+        w.c.add_nest(BURROW, S, HIVE, p, 0);
+    }
+    let fell: Vec<Pos> = w.run(8000).iter().filter_map(|e| if let Effect::Died { pos, .. } = e { Some(*pos) } else { None }).collect();
+    assert_eq!(fell, places);
+}

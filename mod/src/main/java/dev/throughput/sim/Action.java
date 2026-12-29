@@ -308,6 +308,17 @@ public record Action(byte kind, byte[] payload) {
 		return settings(Layout.AC_SET_SPACE_REQUESTS, entity, o -> o.list(sections, Requests.Section::writeDock));
 	}
 
+	/** Asks for a platform over a place. It is there once a rocket brings it a starter pack. */
+	public static Action createPlatform(int force, int place, String name) {
+		byte[] utf = name.getBytes(StandardCharsets.UTF_8);
+		return new Action(Layout.AC_CREATE_PLATFORM, buf(7 + utf.length).put((byte) force).putShort((short) place).putInt(utf.length).put(utf).array());
+	}
+
+	/** Down to a landing pad; {@code pad} -1 is the one of the place below; without one nothing is dropped. At most what one pod takes. */
+	public static Action dropCargo(int hub, int pad, int item, int quality, int count) {
+		return settings(Layout.AC_DROP_CARGO, hub, o -> o.i32(pad).u16(item).u8(quality).i32(count));
+	}
+
 	public static Action setPlatformSchedule(int platform, Schedule schedule, int current) {
 		return settings(Layout.AC_SET_PLATFORM_SCHEDULE, platform, o -> {
 			schedule.writePlatform(o);

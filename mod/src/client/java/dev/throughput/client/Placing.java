@@ -19,6 +19,7 @@ import dev.throughput.world.Reach;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Shore;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.TrackEnds;
 import dev.throughput.world.TrackGrid;
 import dev.throughput.world.TrackPath;
 import dev.throughput.world.TrackPlan;
@@ -302,7 +303,7 @@ public final class Placing {
 		}
 
 		// Laying goes on from there, in the middle of a line too, where a piece of its own would have no room. Of older track the click says why it does not.
-		if (end(mc, held, at) != null || older(mc, held, at)) {
+		if (begins(mc, held, at).any()) {
 			return LAYING;
 		}
 
@@ -825,7 +826,7 @@ public final class Placing {
 
 		Pointed at = pointed(mc);
 
-		if (held.track() && (Laying.on() ? Laying.lay(mc, held.protos, held.quality, carried(mc, held.stack)) : begins(mc, held, at))) {
+		if (held.track() && (Laying.on() ? Laying.lay(mc, held.protos, held.quality, carried(mc, held.stack)) : begin(mc, held, at))) {
 			mc.player.swing(InteractionHand.MAIN_HAND, held.stack.getInteractAnimation(), false);
 			seen = false;
 			return;
@@ -874,31 +875,36 @@ public final class Placing {
 		return Laying.ending(down);
 	}
 
-	/** Whether the click is on the end of track that lies there, from which it goes on without a first piece. */
-	private static boolean begins(Minecraft mc, Held held, @Nullable Pointed at) {
-		TrackPlan.End e = end(mc, held, at);
+	/** The click is on track that lies there, from which it goes on without a first piece. True if there was any. */
+	private static boolean begin(Minecraft mc, Held held, @Nullable Pointed at) {
+		TrackEnds.Found found = begins(mc, held, at);
 
-		if (e != null) {
-			Laying.begin(mc, held.proto, List.of(e), at.y);
-		} else if (older(mc, held, at)) {
+		if (found.older()) {
 			tellOlder(mc);
-			return true;
+		} else if (!found.ends().isEmpty()) {
+			Laying.begin(mc, held.proto, found.ends(), at.y);
 		}
 
-		return e != null;
-	}
-
-	/** Whether one points at older track, from which nothing can be laid. */
-	private static boolean older(Minecraft mc, Held held, @Nullable Pointed at) {
-		return held.track() && at != null && at.machine && Laying.older(ThroughputClient.view(mc.level, at.y), at.x, at.z);
+		return found.any();
 	}
 
 	private static void tellOlder(Minecraft mc) {
 		mc.gui.chatListener().handleOverlay(Component.literal(OLD_TRACK).withStyle(ChatFormatting.GOLD));
 	}
 
-	private static TrackPlan.@Nullable End end(Minecraft mc, Held held, @Nullable Pointed at) {
-		return !held.track() || at == null || !at.machine ? null : Laying.end(mc, ThroughputClient.view(mc.level, at.y), at.x, at.z);
+	/** Where laying would begin on the track one points at. */
+	private static TrackEnds.Found begins(Minecraft mc, Held held, @Nullable Pointed at) {
+		if (!held.track() || at == null || Interaction.overCarriage()) {
+			return TrackEnds.Found.NOTHING;
+		}
+
+		ThroughputClient.View view = ThroughputClient.view(mc.level, at.y);
+		ChunkData.Entity e = view == null || !at.machine ? null : view.statics().peekAt(view.surface(), at.tx, at.tz);
+		Protos.EntityProto p = e == null ? null : view.sim().entity(e.proto());
+		boolean track = p != null && p.entityClass() == Layout.CLASS_TRACK;
+		BlockHitResult hit = track ? null : aim(mc);
+		// The hit is on the box of the track itself, or on something else, which one does not see through.
+		return Laying.ends(mc, view, at.y, track ? Double.MAX_VALUE : hit == null ? 0 : hit.getLocation().distanceTo(eye(mc)) + 0.01);
 	}
 
 	/** Draws the track that is being laid, or shows the end one points at to begin there. True if that is all there is to see of what is in hand. */
@@ -912,12 +918,10 @@ public final class Placing {
 		}
 
 		Pointed at = pointed(mc);
-		TrackPlan.End e = end(mc, held, at);
+		TrackEnds.Found found = begins(mc, held, at);
 
-		if (e != null) {
-			Laying.arrow(context, e, at.y);
-			return true;
-		} else if (older(mc, held, at)) {
+		if (found.any()) {
+			Laying.arrows(context, found.ends(), at.y);
 			return true;
 		}
 

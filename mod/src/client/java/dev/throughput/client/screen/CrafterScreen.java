@@ -1,6 +1,7 @@
 package dev.throughput.client.screen;
 
 import dev.throughput.Names;
+import dev.throughput.client.Hands;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Part;
@@ -10,6 +11,7 @@ import dev.throughput.world.SimMenu;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
@@ -87,6 +89,21 @@ final class CrafterScreen extends SimScreen {
 		}
 
 		y = blocks(held(d, Layout.ROLE_CARGO, Layout.ROLE_TRASH), y);
+
+		if (s.place() >= 0) {
+			ui.button(0, y, INNER, "New platform...", "Asks for one over " + Icons.place(p, s.place()) + ". It is built once a rocket brings it a starter pack", () -> {
+				List<String> taken = s.overhead().stream().map(Part.Platform::name).toList();
+				int n = 1;
+
+				while (taken.contains("Platform " + n)) {
+					n++;
+				}
+
+				Consumer<String> make = name -> push(Action.createPlatform(Hands.now().force(), s.place(), name));
+				ui.open(Picker.name("Call it", List.of("Platform " + n), make, make));
+			});
+			y += 18;
+		}
 
 		if (s.overhead().isEmpty()) {
 			ui.text(0, y + 2, "No platform is overhead", Grey.DIM);

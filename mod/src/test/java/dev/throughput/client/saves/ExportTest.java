@@ -20,8 +20,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.DeflaterOutputStream;
 import java.util.zip.ZipEntry;
@@ -50,6 +52,17 @@ class ExportTest {
 		info("extra", "2.1.28", "base >= 2.1", "+ needed", "? wished", "! refused");
 		info("needed", "2.1.28", "base");
 		info("wished", "2.1.28", "base");
+	}
+
+	/** One file left out, and the real game stops at once: lib/robots.lua was missing in the fifth demo, and no save could be copied. */
+	@Test
+	void theGameGetsEveryFileOfTheExporter() throws Exception {
+		Path at = Path.of(Export.class.getResource("/" + ModList.EXPORTER + "/info.json").toURI()).getParent();
+
+		try (Stream<Path> all = Files.walk(at)) {
+			assertEquals(all.filter(Files::isRegularFile).map(p -> at.relativize(p).toString().replace('\\', '/')).collect(Collectors.toCollection(TreeSet::new)),
+					new TreeSet<>(Export.MOD));
+		}
 	}
 
 	private void info(String name, String version, String... needs) throws IOException {

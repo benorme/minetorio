@@ -10,10 +10,15 @@ import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.map.BigMap;
 import dev.throughput.client.bar.Bar;
 import dev.throughput.client.render.HeldModel;
+import dev.throughput.client.screen.SimScreen;
 import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.client.screen.StatisticsScreen.Tab;
+import dev.throughput.nat.EntityDetail;
+import dev.throughput.nat.Layout;
+import dev.throughput.sim.OpenPayload;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Scale;
+import dev.throughput.world.Surfaces;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
@@ -22,18 +27,22 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.BooleanSupplier;
+import java.util.stream.IntStream;
 import net.fabricmc.fabric.api.client.creativetab.v1.FabricCreativeModeInventoryScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.network.chat.Component;
 import net.minecraft.util.HttpUtil;
 
 /**
@@ -113,7 +122,7 @@ public final class GuestClientTest implements FabricClientGameTest {
 		try {
 			Files.createDirectories(MEET);
 
-			for (String old : new String[] {"port", "placed", "toolbar", "creative", "done"}) {
+			for (String old : new String[] {"port", "placed", "toolbar", "creative", "asks", "machine", "done"}) {
 				Files.deleteIfExists(MEET.resolve(old));
 			}
 		} catch (IOException e) {
@@ -171,7 +180,14 @@ public final class GuestClientTest implements FabricClientGameTest {
 			hear("toolbar");
 			game.getServer().runCommand("gamemode creative Guest");
 			say("creative", "");
+			hear("asks");
+			int machine = beside(game);
+			this.context.runOnClient(mc -> ClientPlayNetworking.send(new OpenPayload(machine)));
+			until("the host's menu", 30, () -> menu(machine));
+			say("machine", String.valueOf(machine));
 			hear("done");
+			check(menu(machine), "the host's menu stays when a guest is turned away from the same machine");
+			this.context.setScreen(() -> null);
 			until("the other game's end", 120, () -> !this.other.isAlive());
 			check(this.other.exitValue() == 0, "the other game ended with " + this.other.exitValue());
 		} finally {
@@ -180,6 +196,45 @@ public final class GuestClientTest implements FabricClientGameTest {
 				this.other.destroy();
 			}
 		}
+	}
+
+	/** Takes both to a machine; which one. */
+	private int beside(TestSingleplayerContext game) {
+		EntityDetail d = game.getServer().computeOnServer(s -> IntStream.range(0, SimHost.active().stats().entities() * 2).mapToObj(SimHost.active()::entity)
+				.filter(e -> e != null && e.surface() == 0 && e.entityClass() == Layout.CLASS_CRAFTER).findFirst().orElseThrow());
+		game.getServer().runCommand(String.format(Locale.ROOT, "execute in %s run teleport @a %.2f %.2f %.2f", Surfaces.dimension(d.surface()).identifier(),
+				Scale.blocks(d.entity().x() / 256.0), Surfaces.PART_Y + Scale.blocks(3), Scale.blocks(d.entity().z() / 256.0)));
+		this.context.waitTicks(20);
+		return d.entity().id();
+	}
+
+	/** Whether this game shows the menu of that machine, with something in it. */
+	private boolean menu(int machine) {
+		return this.context.computeOnClient(mc -> mc.gui.screen() instanceof SimScreen s && s.getMenu().entity == machine && s.shown() != null);
+	}
+
+	/** A guest who opens a machine is told why it does not stay open. The factory is in the host's game alone. */
+	private void machine() {
+		say("asks", "");
+		int machine = Integer.parseInt(hear("machine").trim());
+		this.context.runOnClient(mc -> ClientPlayNetworking.send(new OpenPayload(machine)));
+		until("a word about it", 30, () -> message().startsWith("As a guest"));
+		this.context.waitTicks(5);
+		check(this.context.computeOnClient(mc -> mc.gui.screen() == null && mc.player.containerMenu == mc.player.inventoryMenu), "no empty menu stays open");
+		shot("machine");
+	}
+
+	/** The line over the bar. */
+	private String message() {
+		return this.context.computeOnClient(mc -> {
+			try {
+				java.lang.reflect.Field f = mc.gui.hud.getClass().getDeclaredField("overlayMessageString");
+				f.setAccessible(true);
+				return f.get(mc.gui.hud) instanceof Component c ? c.getString() : "";
+			} catch (ReflectiveOperationException e) {
+				return e.toString();
+			}
+		});
 	}
 
 	/** Whether this game knows that the player has set a slot of the row in hand. */
@@ -289,8 +344,9 @@ public final class GuestClientTest implements FabricClientGameTest {
 				"the land round a guest is on it");
 		shot("bigmap");
 		this.context.setScreen(() -> null);
+		machine();
 		say("done", "");
-		this.context.runOnClient(mc -> mc.level.disconnect(net.minecraft.network.chat.Component.literal("done")));
+		this.context.runOnClient(mc -> mc.level.disconnect(Component.literal("done")));
 		until("away again", 30, () -> this.context.computeOnClient(mc -> mc.level == null));
 		this.context.setScreen(TitleScreen::new);
 		this.context.waitTicks(5);

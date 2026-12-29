@@ -100,6 +100,33 @@ effects), **D** (the roboport, waits for a yes to drawings), **E** (trains, toge
 | 56 | **The view stutters while one turns**: it stops at intervals | **measured on a quiet Mac**, three times each, turning in the owner's factory: 120 pictures a second with the edge smoothing of Distant Horizons off, 105 to 107 with it on, when the view also stands still for one picture some 14 times a second. Ours takes 0.15 to 0.45 ms of 9. Whether that was the stutter, only the owner can say |
 | 57 | **The owner's Mac stays free for the owner**, and everything can be stopped even when Claude cannot answer | `local/night/stop-all.py` stops all and keeps queued tests from starting. From now on tests run on GitHub; here only what needs the owner's Factorio or save, on few cores |
 
+## Found by the owner while playing the sixth demo's test copy (2026-12-29, morning)
+
+Numbers begin at 70, since the tester counts its own findings up to 69. First what is wrong (73 to 78, 81, 83, 85 to 88), then what is new. More comes when
+the owner has played survival.
+
+| # | Wish | State |
+|---|---|---|
+| 70 | **All armour and all that goes into it**: every kind of armour up to the mech armour, the grid with its modules (shields, batteries, reactors, solar cells, exoskeletons, robots of one's own, lasers and the rest), all working. **How each looks on the player is drawn first and needs the owner's yes by number** | not begun |
+| 71 | **The spidertron**, driven and steered from afar, with its grid. Its look needs the owner's yes as well | not begun |
+| 72 | **All weapons carried in the hand work**, together with 70 | not begun |
+| 73 | Copying the owner's save failed in the sixth demo's test copy | **cause found**: a new file of the exporter was not handed to the game, in the fifth demo either. Mended, with a test that no file is ever left out again |
+| 74 | **The roboport**: a hole in the supports of the coils; spikes on the coils, whose turns lie too close together, where one smooth surface is wanted; wide gaps to see through in the rectangular antennas and in some of the lumps on the upper ring | found, not begun |
+| 75 | Holes to see through in the cargo wagon | found, not begun |
+| 76 | **Every single thing is looked over for gaps in its surface**: "I think this would add a lot more polish" | not begun; by a program that looks at every model from all sides, then by eye |
+| 77 | A carriage snaps to the nearest train only once it is placed. The blue preview must show the same place | found, not begun |
+| 78 | Zooming the big map with a trackpad is far too sensitive: hardly a movement, and it is at one end | found, not begun |
+| 79 | **The list of planets and platforms at the left of the map is made anew as in the original**: platforms told apart, a new one made there, what each does and where it is | not begun |
+| 80 | **Grass gets darker, browner and greyer where there is much pollution.** For it pollution has to work in full and exactly as in the original | not begun; first what is missing against the original |
+| 81 | An underground belt's second end is shown the wrong way round or as the wrong end while it is still a preview; once placed it is right | found, not begun |
+| 82 | The map shows pollution, robots and everything else that can be switched on in the original's, with or after building and working from the map (6) | not begun |
+| 83 | An inserter in the hand turns with the view at times. It turns with R and with nothing else | found, not begun |
+| 84 | A train stop snaps to the track, and to the direction if trains go only one way there. **Only if the original does so**: to be measured first | not begun |
+| 85 | Fulgora's ruins look good but are thin as paper: they need mass and thickness | found, not begun |
+| 86 | Goods on a full belt flicker where they lie side by side: their surfaces overlap | found, not begun |
+| 87 | Seen from the side, the land behind shows through the steam of a steam engine as if there were none | found, not begun |
+| 88 | Steam rises from steam engines that do not run | found, not begun |
+
 ## Found by us, not asked for by the owner
 
 Gaps against the original that the tester and the agents met. They come after the owner's own wishes.
@@ -117,7 +144,7 @@ Gaps against the original that the tester and the agents met. They come after th
 | With a shader pack in Iris, goods on belts, arms, wires, creatures and shots are not drawn | open; the owner has Iris, so it matters |
 | Interrupts of trains and platforms, a new platform from a silo, dropping goods from a hub: no button | interrupts are in the main version since 2026-12-29; a new platform and dropping goods onto a landing pad are built (`land/menus-42`), next version |
 | Robots make far more trips than the original's (922 for 358): there a robot books a full load where it fetches | being built (`land/robots-loads`): 126 trips for 504 plates, as in the original; the factory still to be measured |
-| Goods dropped from a platform with no landing pad below: the original leaves a container on the ground | the button asks for a pad until then; not begun |
+| Goods dropped from a platform need a landing pad below; in the original they do without | later. Measured there, 41 pods: they come down 6 to 16 tiles from where their side starts, in a container that stays on the ground, and so does a pod whose pad is taken away while it is on its way. Ours refuses without a pad and gives the goods back to the hub: nothing is lost |
 | Pumps fill and empty trains at the original's pace | built (`land/pumps`), +0.6 % a tick |
 | When power is short, machines here are up to 3 % too slow; an assembler 3 with four legendary speed 3 is off by 23.8 kJ a craft | found, not begun |
 | Track can be laid on water in ordinary worlds; nothing says why no track can go where one points | found, not begun |

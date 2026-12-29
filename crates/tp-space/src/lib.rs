@@ -313,7 +313,7 @@ pub enum Effect {
     /// `lost`: the receiver no longer exists. One `Unload` per item follows.
     Landed { pod: PodId, from: End, to: End, tag: u32, lost: bool },
     /// Add to `to`. Report the stock again if not all of it fits.
-    Unload { pod: PodId, to: End, key: Key, count: u32, lost: bool },
+    Unload { pod: PodId, from: End, to: End, key: Key, count: u32, lost: bool },
     /// Platforms at `location` ask for this many more than any silo can send
     /// at present: have it brought to one.
     Demand { location: LocationId, force: ForceId, key: Key, missing: u32 },

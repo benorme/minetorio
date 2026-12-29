@@ -8,6 +8,7 @@ import dev.throughput.sim.SimHost;
 import dev.throughput.world.Obstacles;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.TrackEnds;
 import dev.throughput.world.TrackGrid;
 import dev.throughput.world.TrackPath;
 import dev.throughput.world.TrackPlan;
@@ -30,8 +31,10 @@ import org.jspecify.annotations.Nullable;
  * lays it, and it goes on from the new end. The attack key ends it, as does taking something else in hand. Client thread.
  */
 final class Laying {
-	/** How near an end one points to begin at it, in tiles. */
-	private static final double BY = 1.25;
+	/** How high the sleepers are, in blocks. It is them one sees along a line; the box that the game meets is higher, and so nearer, by a tile if one looks far ahead. */
+	private static final double SLEEPER = 5 / 16.0;
+	/** How far from a joint the middle of an arrow lies if there are two, in blocks: an arrow is not quite a block and a half long. */
+	private static final double APART = 0.95;
 	/** Ends looked at for one picture. What is in the way is asked for each once, so the first picture of a way costs the most. */
 	private static final int LOOKS = 250;
 	/** After this many the best so far is as good as it gets. */
@@ -96,56 +99,22 @@ final class Laying {
 		from = List.copyOf(ends);
 	}
 
-	/** The end of track one points at to begin there, or null. An end to which nothing is joined goes before one in the middle of a line. */
-	static TrackPlan.@Nullable End end(Minecraft mc, ThroughputClient.@Nullable View view, double x, double z) {
-		TrackPlan.End best = null;
-		double least = BY;
+	/**
+	 * Where a click would begin on track that lies there, see {@link TrackEnds}. {@code hit} says how far off the crosshair meets
+	 * anything but track, in blocks: if it does so before the ground, on a wall or a machine, no track is meant.
+	 */
+	static TrackEnds.Found ends(Minecraft mc, ThroughputClient.@Nullable View view, int height, double hit) {
+		Vec3 eye = Placing.eye(mc);
+		Vec3 look = Placing.look(mc);
 
-		if (view == null) {
-			return null;
+		if (view == null || look.y > -1e-3 || eye.y < height + SLEEPER || (height - eye.y) / look.y > hit) {
+			return TrackEnds.Found.NOTHING;
 		}
 
-		List<ChunkData.Rail> near = Tracks.near(view, x, z);
-		Vec3 look = mc.player.getLookAngle();
-
-		for (ChunkData.Rail r : near) {
-			if (!TrackGrid.on(r)) {
-				// Nothing new joins it.
-				continue;
-			}
-
-			for (int i = 0; i < 2; i++) {
-				TrackPlan.End e = i == 0 ? new TrackPlan.End(r.ax(), r.az(), r.aDir()) : new TrackPlan.End(r.bx(), r.bz(), r.bDir());
-				double far = Math.hypot(e.x() / 256.0 - x, e.z() / 256.0 - z);
-
-				if ((i == 0 ? r.aHigh() : r.bHigh()) || far > BY) {
-					continue;
-				}
-
-				boolean open = near.stream().noneMatch(o -> joins(e, o));
-				double a = TrackPath.heading(e.dir());
-				boolean away = Math.sin(a) * look.x - Math.cos(a) * look.z > 0;
-				far += (open ? 0 : 2 * BY) + (away ? 0 : BY);
-
-				if (best == null || far < least) {
-					best = e;
-					least = far;
-				}
-			}
-		}
-
-		return best;
-	}
-
-	/** Whether one points at an end of track that an earlier version let lie beside the grid. Nothing new joins that. */
-	static boolean older(ThroughputClient.@Nullable View view, double x, double z) {
-		return view != null && Tracks.near(view, x, z).stream().anyMatch(r -> !TrackGrid.on(r)
-				&& (!r.aHigh() && Math.hypot(r.ax() / 256.0 - x, r.az() / 256.0 - z) <= BY || !r.bHigh() && Math.hypot(r.bx() / 256.0 - x, r.bz() / 256.0 - z) <= BY));
-	}
-
-	private static boolean joins(TrackPlan.End e, ChunkData.Rail o) {
-		TrackPlan.End b = e.back();
-		return o.ax() == b.x() && o.az() == b.z() && o.aDir() == b.dir() || o.bx() == b.x() && o.bz() == b.z() && o.bDir() == b.dir();
+		double high = (height + SLEEPER - eye.y) / look.y;
+		double ground = (height - eye.y) / look.y;
+		return TrackEnds.find((x, z) -> Tracks.near(view, x, z), Scale.tiles(eye.x + look.x * high), Scale.tiles(eye.z + look.z * high), Scale.tiles(eye.x + look.x * ground),
+				Scale.tiles(eye.z + look.z * ground));
 	}
 
 	/** What a click would lay now, from the end it goes on from. Looked for once a picture at most. */
@@ -321,7 +290,7 @@ final class Laying {
 		SimClient.Statics s = view.statics().peek(view.surface(), p.x() >> 13, p.z() >> 13);
 
 		for (ChunkData.Rail r : s == null ? new ChunkData.Rail[0] : s.rails()) {
-			if (r.kind() == p.kind() && joins(p.from(), r) && joins(p.to().back(), r)) {
+			if (r.kind() == p.kind() && TrackEnds.joins(p.from(), r) && TrackEnds.joins(p.to().back(), r)) {
 				return true;
 			}
 		}
@@ -339,9 +308,7 @@ final class Laying {
 			List<TrackPlan.Piece> now = way(mc, protos);
 			now.forEach(p -> draw(context, p, y, Hologram.Tone.CLEAR));
 
-			for (TrackPlan.End e : now.isEmpty() ? from : List.of(now.getLast().to())) {
-				arrow(context, e, y);
-			}
+			arrows(context, now.isEmpty() ? from : List.of(now.getLast().to()), y);
 		}
 	}
 
@@ -350,9 +317,15 @@ final class Laying {
 		Hologram.track(context.submitNodeCollector(), context.poseStack(), p.x() * Scale.FX - cam.x, height + 0.01 - cam.y, p.z() * Scale.FX - cam.z, p, tone);
 	}
 
-	/** Shows where track goes on, and which way. */
-	static void arrow(LevelSubmitContext context, TrackPlan.End e, int height) {
+	/** Shows where track goes on, and which way: over the end, or, where it can go both ways from one joint, to either side of it. */
+	static void arrows(LevelSubmitContext context, List<TrackPlan.End> ends, int height) {
 		Vec3 cam = context.levelState().cameraRenderState.pos;
-		Hologram.arrow(context.submitNodeCollector(), context.poseStack(), e.x() * Scale.FX - cam.x, height + 0.01 - cam.y, e.z() * Scale.FX - cam.z, e.dir(), Hologram.Tone.CLEAR);
+
+		for (TrackPlan.End e : ends) {
+			double out = ends.contains(e.back()) ? APART : 0;
+			double way = TrackPath.heading(e.dir());
+			Hologram.arrow(context.submitNodeCollector(), context.poseStack(), e.x() * Scale.FX + Math.sin(way) * out - cam.x, height + 0.01 - cam.y, e.z() * Scale.FX - Math.cos(way) * out - cam.z, e.dir(),
+					Hologram.Tone.CLEAR);
+		}
 	}
 }

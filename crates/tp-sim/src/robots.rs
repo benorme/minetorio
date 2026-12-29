@@ -704,6 +704,7 @@ impl World {
         self.robots.ports.push(RoboportRow { id, port, clock, material });
         if self.store_insert(id) {
             self.robots.logi.set_port_clock(port, ClockId::WORLD.0, 0);
+            self.robots.logi.set_port_active(port, true, 0);
         }
         self.drain_robots(None);
     }

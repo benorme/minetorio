@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 81;
+pub const ABI_VERSION: u32 = 83;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -505,7 +505,7 @@ pub const PART_BEACON: u16 = 15;
 pub const PART_RECIPES: u16 = 16;
 /// rocket u8 (0 none, 1 being raised, 2 ready), ticks until ready u32, parts u32 of need u32,
 /// automatic bool, item u16 and quality u8 it is to bring (`NONE` for nothing), then
-/// n u32 platforms it can reach: id u32, name string.
+/// n u32 platforms it can reach: id u32, name string; then the place it stands at u16 (`NONE` if it is none).
 pub const PART_SILO: u16 = 17;
 /// rounds u32, has a target bool, is out of ammunition bool, health and full health u64,
 /// spares all others bool, n u32 first targets u16, n u32 possible targets u16.

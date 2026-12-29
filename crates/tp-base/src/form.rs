@@ -39,6 +39,8 @@ forms! {
     CARRIED,
     /// Fluid boxes that are a piece of their pipe, and which openings lead to one.
     FLUIDS,
+    /// The doors of roboports.
+    DOORS,
     // New ones here, at the end. Nothing else has a number to change.
 }
 

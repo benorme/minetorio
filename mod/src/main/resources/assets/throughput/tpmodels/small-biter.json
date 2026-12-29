@@ -1,4 +1,4 @@
-{"format":1,"name":"small-biter","footprint":[1,1],"height":19,"texture":"throughput:block/machine/small-biter","texture_size":[256,128],"pixels_per_block":32,"overhang":true,"parts":[
+{"format":1,"name":"small-biter","footprint":[1,1],"height":19,"texture":"throughput:creature/small-biter","texture_size":[256,128],"pixels_per_block":32,"overhang":true,"parts":[
 {"name":"body","anim":{"kind":"slide","pivot":[0,0,0],"axis":[0,1,0],"driver":"travel","scale":0.75,"rate":3.9426,"wave":"tri"},"boxes":[
 ]},
 {"name":"back","parent":"body","lod":"near","boxes":[

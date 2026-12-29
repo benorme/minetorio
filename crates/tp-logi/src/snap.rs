@@ -112,6 +112,11 @@ impl Snapshot for Logi {
         }
         let mut s = Logi::default();
         columns!(get_columns!(s, r, Field));
+        if r.form() < form::DOORS {
+            // Waiting for a pad cost nothing, so nobody noted since when.
+            let waiting = |rob: &&mut Robot| rob.state == State::Waiting as u8;
+            s.robots.iter_mut().filter(waiting).for_each(|rob| rob.depart = s.now);
+        }
         s.validate()?;
         s.rebuild();
         Ok(s)

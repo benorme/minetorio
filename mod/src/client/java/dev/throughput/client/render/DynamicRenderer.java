@@ -356,6 +356,7 @@ public final class DynamicRenderer {
 	private final Instances.Layer running = new Instances.Layer("belts");
 	private final Instances.Layer moving = new Instances.Layer("moving parts");
 	private final Herd herd = new Herd();
+	private final CreatureSheet creatures = new CreatureSheet();
 	private final Herd.Walkers walkers = new Herd.Walkers();
 	/** By prototype, as far as one was seen. */
 	private final Int2ObjectOpenHashMap<HerdMesh.@Nullable Kind> kinds = new Int2ObjectOpenHashMap<>();
@@ -367,6 +368,8 @@ public final class DynamicRenderer {
 	private long rowedTick;
 	private boolean rowsTurn;
 	private boolean rowsStale;
+	/** How many heads there were when rows were laid out last. */
+	private int rowsLaid;
 	private final Docking docking = new Docking();
 	private int robotsDrawn;
 	private int robotsBlack;
@@ -440,6 +443,8 @@ public final class DynamicRenderer {
 	/** Corners of each item's picture, as the GPU takes them. */
 	private int[] pictures = {};
 	private @Nullable BakedTpModel @Nullable [] robotModels;
+	/** An item that is drawn as a robot though its name does not say so: the robots of the tests' worlds have names of their own. */
+	private String porter = "";
 
 	/** Longest spent since last asked: preparing, going through chunks, writing what moves. For measurements. */
 	private final long[] worst = new long[3];
@@ -655,7 +660,7 @@ public final class DynamicRenderer {
 		Matrix4f modelView = RenderSystem.getModelViewMatrixCopy();
 		Vector3f offset = new Vector3f((float) (this.anchorX - this.camera.x), (float) (this.y - this.camera.y), (float) (this.anchorZ - this.camera.z));
 		this.instances.drawParts(context.renderPass(), this.blockTextures, modelView, offset, this.clock, this.still, this.running, this.moving);
-		this.herd.draw(context.renderPass(), this.blockTextures, modelView, offset, this.clock, this.ahead);
+		this.herd.draw(context.renderPass(), this.creatures.instead(this.blockTextures), modelView, offset, this.clock, this.ahead);
 		this.shots.draw(context.renderPass(), this.blockTextures, modelView, offset, this.clock);
 		this.instances.drawThings(context.renderPass(), this.itemTextures, modelView, offset, this.clock, this.carried, this.handled);
 		int n = this.still.vertices() + this.running.vertices();
@@ -708,7 +713,8 @@ public final class DynamicRenderer {
 		}
 
 		if (this.robotModels == null) {
-			this.robotModels = view.sim().items().stream().map(i -> i.name().endsWith("-robot") ? this.models.named(i.name(), 1, 1) : null).toArray(BakedTpModel[]::new);
+			this.robotModels = view.sim().items().stream().map(i -> i.name().endsWith("-robot") ? this.models.named(i.name(), 1, 1)
+					: i.name().equals(this.porter) ? this.models.named("logistic-robot", 1, 1) : null).toArray(BakedTpModel[]::new);
 		}
 	}
 
@@ -757,7 +763,7 @@ public final class DynamicRenderer {
 
 			if (c.visible) {
 				arrived(level, c, frame.tick());
-				c.visible = c.arrival.anyBuilt();
+				c.visible = c.arrival.anyBuilt() || c.robots.length > 0;
 			} else if (c.span != null && this.frustum.isVisible(c.span)) {
 				this.strung.add(c);
 			}
@@ -800,9 +806,16 @@ public final class DynamicRenderer {
 		this.under.cz = c.cz * Scale.GAME_CHUNKS;
 
 		if (c.arrival.ask(this.under)) {
-			c.stale = c.beltsStale = c.itemsStale = c.flockStale = true;
+			relit(c);
 			this.plumes.stale();
 		}
+	}
+
+	/** Everything on a chunk is laid out again, for the light there or what of it is known has changed. */
+	private void relit(Chunk c) {
+		c.stale = c.beltsStale = c.itemsStale = c.flockStale = true;
+		// The rings of a row may lie here while its head is elsewhere.
+		this.rowsStale |= c.heads || this.rowsLaid > 0;
 	}
 
 	/** Which of the game's chunks under a sim chunk are on screen, as {@link #cell} counts them, one bit each. */
@@ -1165,7 +1178,7 @@ public final class DynamicRenderer {
 			if (came != 0) {
 				// Read at once and not at the next look: until then its things would stand there black.
 				light(level, c, came);
-				c.stale = c.beltsStale = c.itemsStale = c.flockStale = true;
+				relit(c);
 				c.wired = false;
 			}
 
@@ -1176,7 +1189,7 @@ public final class DynamicRenderer {
 				if (c.first || lit != c.lit) {
 					c.lit = lit;
 					light(level, c, -1);
-					c.stale = c.beltsStale = c.itemsStale = c.flockStale = true;
+					relit(c);
 					c.wired = false;
 				}
 
@@ -1690,13 +1703,24 @@ public final class DynamicRenderer {
 						continue;
 					}
 
-					n++;
-					this.rowsTurn |= creature(this.rowed, kind, r, tick, this.rowedX, this.rowedZ, c.light(r.x() >> 8, r.z() >> 8));
-					this.rows.add(this.rows.follow(r, kind, tick), r, kind, this.rowedX / (double) Scale.BLOCKS_PER_TILE, this.rowedZ / (double) Scale.BLOCKS_PER_TILE, this::lightAt, this.rowed);
+					// One below 0 is only there to be looked at, without the rest of its row.
+					boolean row = r.life() >= 0;
+					n += row ? 1 : 0;
+
+					// Until the light there is known it would be black.
+					if (c.ready(cell(r.x() >> 8, r.z() >> 8))) {
+						this.rowsTurn |= creature(this.rowed, kind, r, tick, this.rowedX, this.rowedZ, c.light(r.x() >> 8, r.z() >> 8));
+					}
+
+					if (row) {
+						this.rows.add(this.rows.follow(r, kind, tick), r, kind, this.rowedX / (double) Scale.BLOCKS_PER_TILE, this.rowedZ / (double) Scale.BLOCKS_PER_TILE, this::lightAt,
+								this.rowed);
+					}
 				}
 			}
 
 			this.rows.sweep(tick, n);
+			this.rowsLaid = n;
 		}
 
 		// They may be both near and far: both meshes are laid out, and the GPU shows one.
@@ -1901,6 +1925,17 @@ public final class DynamicRenderer {
 		return new int[] {this.robotsDrawn, this.docking.sinking(), this.arcs.volley.count, this.robotsBlack};
 	}
 
+	/** For tests: has an item of this name drawn as a robot. */
+	public void drawsAsRobot(String item) {
+		this.porter = item;
+		this.robotModels = null;
+	}
+
+	/** Robots that wait at a roboport's door in the core, and how many of them are seen to go in. */
+	public int[] robotsAtDoors() {
+		return this.docking.atDoors();
+	}
+
 	/** Creatures drawn last frame. */
 	public int herdCount() {
 		return this.herd.count();
@@ -2103,7 +2138,7 @@ public final class DynamicRenderer {
 
 		BakedTpModel m = this.robotModels[r.item()];
 
-		if (m == null || !c.ready(cell(r.x() >> 8, r.z() >> 8))) {
+		if (m == null || !c.arrival.there(cell(r.x() >> 8, r.z() >> 8))) {
 			return;
 		}
 

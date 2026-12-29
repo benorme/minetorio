@@ -402,7 +402,23 @@ def build(all_=False):
                                                 "families": index}, indent=1) + "\n").encode()
     far, wrong = tones.table(files)
     files.update(far)
+    apart(files)
     return files, errors + wrong, index, stats, designs
+
+
+def apart(files):
+    """The pictures of creatures go onto a sheet of their own: they are drawn by a path of their own (Herd.java), and never as part of
+    the ground, whose sheet has no room to spare. Creatures are what walks, what has others in a row behind it, and the last of a row."""
+    models = {n[len("tpmodels/"):-len(".json")]: json.loads(d) for n, d in files.items() if n.startswith("tpmodels/") and not n.startswith("tpmodels/index")}
+    those = {n for n, j in models.items() if "next" in j.get("attach", {}) or any(p.get("anim", {}).get("kind") == "step" for p in j.get("parts", ()))}
+    for n in sorted(those | {n + "-tail" for n in those} & models.keys()):
+        old, new = "block/machine/" + n, "creature/" + n
+        told = b'"throughput:%s"' % old.encode()
+        js = files["tpmodels/%s.json" % n]
+        if js.count(b'"throughput:block/') != 1 or js.count(told) != 1:
+            raise ValueError(n + ": a creature has one picture, and it is its own")
+        files["tpmodels/%s.json" % n] = js.replace(told, b'"throughput:%s"' % new.encode())
+        files["textures/%s.png" % new] = files.pop("textures/%s.png" % old)
 
 
 def gives_off():

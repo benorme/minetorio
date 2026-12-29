@@ -340,9 +340,11 @@ impl World {
                 let at = if lost { EntityId::NONE } else { self.end_entity(to) };
                 self.events.push(Event::PodLanded { pod: pod.0, at });
             }
-            Effect::Unload { to, key, count, lost, .. } => {
+            Effect::Unload { from, to, key, count, lost, .. } => {
                 let stack = ItemStack { item: key.item(), quality: key.quality(), count };
                 match to {
+                    // The pad was taken away meanwhile: back to the hub.
+                    End::Pad(_) if lost => self.dock_put(self.end_entity(from), stack),
                     // What it was sent to is gone, and the cargo with it.
                     _ if lost => {}
                     End::Ground { location, pos } => {

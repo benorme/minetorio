@@ -13,7 +13,7 @@ use crate::*;
 const PAD_QUEUE: usize = 2;
 
 pub(crate) fn port_item(p: u32, pos: Pos) -> Item {
-    Item { owner: p, tie: p, pos, ready: 0 }
+    Item { owner: p, tie: p, pos, reach: 0 }
 }
 
 impl Logi {
@@ -45,6 +45,7 @@ impl Logi {
         cargo: Option<(Key, u32)>,
     ) -> RobotId {
         let r = self.new_robot(surface, force, pos, spec, tag, energy, NIL);
+        self.comes_out(r);
         let net = self.nearest_net(surface.0, force.0, pos);
         self.move_robot(r, net);
         if let Some((key, n)) = cargo.filter(|c| c.1 > 0) {
@@ -78,6 +79,7 @@ impl Logi {
             energy: energy.min(self.robot_specs[spec.idx()].max_energy),
             key: Key::NONE,
             n: 0,
+            out: 0,
             free_node: NIL,
             in_stuck: false,
         };
@@ -162,29 +164,22 @@ impl Logi {
         self.refresh_free(r);
     }
 
-    /// Lists the robot as about to be free, if it is.
+    /// Lists the robot as free for work, if it is.
     pub(crate) fn refresh_free(&mut self, r: u32) {
         let rob = &self.robots[r as usize];
         let [task, follow_up] = self.tasks[r as usize];
         let free = rob.net != NIL
+            && rob.phase == Phase::Idle as u8
+            && !task.is_some()
             && !follow_up.is_some()
-            && match self.state(r) {
-                State::Hover | State::ToDock => true,
-                State::Flying if rob.phase == Phase::Carry as u8 && !rob.divert => match task.kind {
-                    1 => !self.points[self.slots[task.dst as usize].point as usize].moving,
-                    2 => {
-                        let j = &self.jobs[task.job as usize];
-                        j.work == 0 && j.gives_n == 0
-                    }
-                    _ => false,
-                },
-                _ => false,
-            };
+            && matches!(
+                self.state(r),
+                State::Hover | State::ToDock | State::ToCharge | State::Waiting | State::ToPad | State::Charging
+            );
         let kind = self.kind(r) as u32;
         let rob = &self.robots[r as usize];
         let (node, net) = (rob.free_node, rob.net);
-        let ready = if self.in_motion(r) { rob.end } else { 0 };
-        let item = Item { owner: r, tie: r, pos: rob.to, ready };
+        let item = Item { owner: r, tie: r, pos: rob.to, reach: rob.dist };
         let list = free.then(|| (self.nets[net as usize].lists + FREE + kind, item));
         let (node, _) = self.file(node, list);
         self.robots[r as usize].free_node = node;
@@ -232,10 +227,16 @@ impl Logi {
         let pos = self.ports[p as usize].pos;
         let rob = &mut self.robots[r as usize];
         (rob.port, rob.from, rob.to, rob.dist, rob.end, rob.wake) = (p, pos, pos, 0, u64::MAX, u64::MAX);
+        rob.out = 0;
         self.ports[p as usize].docked[kind] += 1;
         self.fifo_push(p, kind, r);
         self.refresh_dock(p);
         self.refresh_free(r);
+    }
+    /// Notes that it is in the air from now on.
+    pub(crate) fn comes_out(&mut self, r: u32) {
+        self.next_seq += 1;
+        self.robots[r as usize].out = self.next_seq;
     }
     /// Out of the port; the robot hovers above it.
     fn undock(&mut self, r: u32) {
@@ -243,6 +244,7 @@ impl Logi {
         self.ports[p as usize].docked[kind] -= 1;
         self.fifo_remove(p, kind, r);
         self.robots[r as usize].port = NIL;
+        self.comes_out(r);
         self.set_state(r, State::Hover);
         self.refresh_dock(p);
         self.room_to_dock(p);
@@ -279,12 +281,51 @@ impl Logi {
         if !self.in_motion(r) {
             return;
         }
-        let (f, now) = (self.flight(r), self.now);
+        let (f, now, left) = (self.flight(r), self.now, self.charge_at(r, self.now));
         let rob = &mut self.robots[r as usize];
-        let t = now - rob.depart;
-        rob.from = along(rob.from, rob.to, rob.dist, f.covered(rob.energy, t));
-        rob.energy = f.energy_after(rob.energy, t);
+        if rob.dist > 0 {
+            rob.from = along(rob.from, rob.to, rob.dist, f.covered(rob.energy, now - rob.depart));
+        }
+        rob.energy = left;
         (rob.to, rob.dist, rob.depart) = (rob.from, 0, now);
+    }
+
+    /// Its battery at a tick, now or later, if it goes on as it does. At a door
+    /// and in the queue for a pad it uses what it needs to stay up.
+    pub(crate) fn charge_at(&self, r: u32, at: u64) -> u64 {
+        let rob = &self.robots[r as usize];
+        let moves = self.in_motion(r);
+        if moves && rob.dist > 0 {
+            self.flight(r).energy_after(rob.energy, at - rob.depart)
+        } else if moves || self.state(r) == State::Waiting {
+            let idle = self.robot_specs[rob.spec as usize].energy_per_tick;
+            rob.energy.saturating_sub(idle.saturating_mul(at - rob.depart))
+        } else {
+            rob.energy
+        }
+    }
+    /// Whether it is on a leg that leads nowhere: at the door of a port.
+    pub(crate) fn lingers(&self, r: u32) -> bool {
+        self.robots[r as usize].dist == 0
+    }
+    /// A leg of no length that takes until `end`.
+    fn linger(&mut self, r: u32, state: State, end: u64) {
+        self.set_state(r, state);
+        let rob = &mut self.robots[r as usize];
+        (rob.to, rob.dist, rob.depart, rob.divert, rob.end, rob.wake) = (rob.from, 0, self.now, false, end, end);
+        let (surface, at) = (rob.surface, rob.from);
+        self.legs.insert(r, surface, at, at);
+        self.out.wakes.push(Wake::At { at: end, token: r });
+    }
+    /// A robot asks for the door of a port: when it will be through.
+    fn pass_door(&mut self, p: u32) -> u64 {
+        let (t, now) = (self.tuning, self.now);
+        let port = &mut self.ports[p as usize];
+        let closed = if port.door_shut == 0 { u64::MAX } else { now.saturating_sub(port.door_shut) };
+        // One that has begun to close opens from where it is.
+        port.door_open = port.door_open.max(now + closed.min(t.door_ticks as u64));
+        port.door_shut = port.door_open + t.door_stays as u64;
+        port.door_open + t.rise_ticks as u64
     }
 
     /// Starts a leg from where the robot is.
@@ -404,8 +445,9 @@ impl Logi {
     fn rest(&mut self, r: u32, state: State) {
         self.set_state(r, state);
         let rob = &mut self.robots[r as usize];
-        // No time of arrival, so that resting again changes nothing.
-        (rob.to, rob.dist, rob.depart, rob.divert) = (rob.from, 0, 0, false);
+        // No time of arrival, so that resting again changes nothing. Only waiting for a pad costs.
+        let since = if state == State::Waiting { self.now } else { 0 };
+        (rob.to, rob.dist, rob.depart, rob.divert) = (rob.from, 0, since, false);
         (rob.end, rob.wake) = (u64::MAX, u64::MAX);
         let (surface, at) = (rob.surface, rob.from);
         self.legs.insert(r, surface, at, at);
@@ -444,6 +486,9 @@ impl Logi {
     /// Gives up the robot's place at a port, or its work. It hovers.
     pub(crate) fn leave(&mut self, r: u32) {
         let (state, p) = (self.state(r), self.robots[r as usize].port);
+        if state == State::Waiting {
+            self.has_waited(r);
+        }
         if !matches!(state, State::Hover) {
             self.set_state(r, State::Hover);
         }
@@ -469,29 +514,42 @@ impl Logi {
                 if next != NIL {
                     self.fifo_remove(p, PAD_QUEUE, next);
                     self.ports[p as usize].pads[i] = next;
+                    self.has_waited(next);
                     self.fly_to_pad(next, p);
+                    self.refresh_free(next);
                 }
             }
             _ => {}
         }
+    }
+    /// Takes what waiting for a pad cost from the battery.
+    fn has_waited(&mut self, r: u32) {
+        let (left, now) = (self.charge_at(r, self.now), self.now);
+        let rob = &mut self.robots[r as usize];
+        (rob.energy, rob.depart) = (left, now);
     }
 
     // ----- decisions -----
 
     /// Starts the next activity. The robot is settled and claims nothing.
     pub(crate) fn think(&mut self, r: u32) {
-        if self.robots[r as usize].phase == Phase::Idle as u8 && self.tasks[r as usize][1].is_some() {
-            let next = self.tasks[r as usize][1];
-            self.tasks[r as usize] = [next, Task::NONE];
-            let phase = if next.src != NIL { Phase::Fetch } else { Phase::Carry };
-            self.robots[r as usize].phase = phase as u8;
-        }
+        self.take_up(r);
         match self.target(r) {
             Some(to) => self.fly(r, to, State::Flying, true),
             None if self.robots[r as usize].phase == Phase::Idle as u8 => self.go_home(r),
             None => self.stow(r),
         }
         self.refresh_free(r);
+    }
+
+    /// Turns to the task it was given last, if it has no other.
+    fn take_up(&mut self, r: u32) {
+        if self.robots[r as usize].phase == Phase::Idle as u8 && self.tasks[r as usize][1].is_some() {
+            let next = self.tasks[r as usize][1];
+            self.tasks[r as usize] = [next, Task::NONE];
+            let phase = if next.src != NIL { Phase::Fetch } else { Phase::Carry };
+            self.robots[r as usize].phase = phase as u8;
+        }
     }
 
     fn go_home(&mut self, r: u32) {
@@ -569,8 +627,16 @@ impl Logi {
         debug_assert!(!self.tasks[r as usize][1].is_some());
         self.tasks[r as usize][1] = t;
         match self.state(r) {
-            State::Flying => return self.refresh_free(r),
-            State::Docked => self.undock(r),
+            // One that has a pad or waits for one fills up first.
+            State::Waiting | State::ToPad | State::Charging => return self.refresh_free(r),
+            State::Docked => {
+                let p = self.robots[r as usize].port;
+                self.undock(r);
+                self.take_up(r);
+                let out = self.pass_door(p);
+                self.linger(r, State::Flying, out);
+                return self.refresh_free(r);
+            }
             _ => {
                 self.settle(r);
                 self.leave(r);
@@ -666,8 +732,20 @@ impl Logi {
             return self.lose(r);
         }
         match state {
-            State::ToCharge => self.queue_for_pad(r, rob.port),
-            State::ToPad => self.begin_charge(r, clocks),
+            State::ToCharge => {
+                self.queue_for_pad(r, rob.port);
+                self.refresh_free(r);
+            }
+            State::ToPad => {
+                self.begin_charge(r, clocks);
+                self.refresh_free(r);
+            }
+            // At the door first, then in.
+            State::ToDock if rob.dist > 0 => {
+                let inside = self.pass_door(rob.port);
+                self.linger(r, State::ToDock, inside);
+                self.refresh_free(r);
+            }
             State::ToDock => {
                 self.ports[rob.port as usize].inbound -= 1;
                 self.dock(r, rob.port);

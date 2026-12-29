@@ -6,6 +6,15 @@ use crate::*;
 /// Never looks by itself.
 const NEVER: u64 = u64::MAX;
 
+/// Guns send another shell unless those in the air take off a twentieth of its
+/// full health more than a target has left.
+const SURE: u64 = 20;
+
+/// Artillery: it has no eyes for creatures, only for what stands.
+fn is_gun(a: &Attack) -> bool {
+    a.mask & class::CREATURE == 0
+}
+
 impl Combat {
     /// `facing` is the direction it was built in (65536 per turn). `clock`
     /// names the clock its rate of fire follows, or [`WORLD_CLOCK`].
@@ -243,7 +252,7 @@ impl Combat {
         list.retain(|&i| {
             let Some(t) = self.turrets.get(i).filter(|t| !t.engaged) else { return true };
             let ready = self.armed(t) && self.clock(t.clock, clocks).is_some();
-            if ready && self.pick(t, &self.turret_specs[t.spec.idx()].attack).is_some() {
+            if ready && self.pick(t, &self.turret_specs[t.spec.idx()].attack, &[]).is_some() {
                 return true;
             }
             let look = if ready { self.next_look(t) } else { NEVER };
@@ -272,10 +281,12 @@ impl Combat {
                 self.disengage(i, NEVER);
                 return;
             };
-            let kept = t.engaged && self.deref(t.target).is_some_and(|b| self.eligible(t, &spec.attack, b));
+            let falling = self.falling(t, &spec.attack);
+            let kept = t.engaged
+                && self.deref(t.target).is_some_and(|b| self.eligible(t, &spec.attack, b) && !self.doomed(&falling, t.target.id));
             if !kept {
-                let Some(target) = self.pick(t, &spec.attack) else {
-                    let look = self.next_look(t);
+                let Some(target) = self.pick(t, &spec.attack, &falling) else {
+                    let look = if falling.is_empty() { self.next_look(t) } else { self.next_healed(t, &spec.attack, &falling) };
                     self.disengage(i, look);
                     return;
                 };
@@ -380,8 +391,42 @@ impl Combat {
             && (!t.only_priority || t.priority.contains(&self.body_spec(b).group))
     }
 
-    /// The target with the best priority, then the lowest score, then id.
-    fn pick(&self, t: &Turret, a: &Attack) -> Option<Ref> {
+    /// Shells of its side in the air over its surface, for a gun. A nest is ten
+    /// seconds away from a gun and dies of one shell, so guns count them.
+    fn falling(&self, t: &Turret, a: &Attack) -> Vec<Shot> {
+        if !is_gun(a) {
+            return vec![];
+        }
+        let own = &self.bodies[t.body];
+        let of_guns = |s: &Shot| !self.shot_specs[s.shot.idx()].homing && self.from_gun(s.source);
+        self.shots.iter().map(|(_, s)| *s).filter(|s| (s.surface, s.force) == (own.surface, own.force) && of_guns(s)).collect()
+    }
+    /// Whether a gun fired it. One that is gone by now counts as a gun.
+    pub(crate) fn from_gun(&self, source: Ref) -> bool {
+        self.deref(source).is_none_or(|b| b.kind == Kind::Turret as u8 && is_gun(&self.turret_specs[self.turrets[b.part].spec.idx()].attack))
+    }
+    /// Whether the shells in the air will finish it off, also those meant for its neighbours.
+    fn doomed(&self, falling: &[Shot], id: u32) -> bool {
+        !falling.is_empty() && self.dealt_by(falling, id) >= self.health_of(&self.bodies[id]) + self.body_spec(&self.bodies[id]).health / SURE
+    }
+    fn dealt_by(&self, falling: &[Shot], id: u32) -> u64 {
+        let b = &self.bodies[id];
+        let spec = self.body_spec(b);
+        let mut dealt = 0;
+        for s in falling {
+            let off = gap2(s.to, Pos::default(), b.pos, spec.half);
+            for hit in &self.shot_specs[s.shot.idx()].hits {
+                let struck = if hit.radius == 0 { s.target.id == id } else { off <= sq(hit.radius) };
+                dealt += if struck { self.resisted(spec, hit.kind, q16(hit.amount, s.power as u64)) } else { 0 };
+            }
+        }
+        dealt
+    }
+
+    /// The target with the best priority, then the lowest score, then id. A gun
+    /// searches the chunks around its own ring by ring, each ring row by row, and
+    /// takes the newest in the first chunk that has any.
+    fn pick(&self, t: &Turret, a: &Attack, falling: &[Shot]) -> Option<Ref> {
         let own = &self.bodies[t.body];
         let half = self.body_spec(own).half;
         let range = self.range_of(t);
@@ -393,11 +438,18 @@ impl Combat {
                     return;
                 }
                 let b = &self.bodies[id];
-                if !self.eligible(t, a, b) {
+                if !self.eligible(t, a, b) || self.doomed(falling, id) {
                     return;
                 }
                 let spec = self.body_spec(b);
                 let rank = t.priority.iter().position(|&g| g == spec.group).unwrap_or(usize::MAX);
+                if is_gun(a) {
+                    let (from, to) = (chunk_of(own.pos), chunk_of(b.pos));
+                    let (x, y) = ((to.x - from.x) as i64, (to.y - from.y) as i64);
+                    let key = (rank, x.abs().max(y.abs()) << 40 | (y + (1 << 19)) << 20 | (x + (1 << 19)), !id);
+                    best = Some(best.map_or(key, |k| k.min(key)));
+                    return;
+                }
                 let mut score = isqrt(dist2(own.pos, b.pos)) as i64;
                 if a.health_penalty != 0 {
                     score += (a.health_penalty as i128 * self.health_of(b) as i128 / spec.health as i128) as i64;
@@ -413,7 +465,31 @@ impl Combat {
                 }
             });
         }
-        best.map(|(_, _, id)| self.make_ref(id))
+        best.map(|(_, _, id)| self.make_ref(if is_gun(a) { !id } else { id }))
+    }
+
+    /// The first tick in which one that a gun leaves to the shells in the air has
+    /// healed so far that they are not enough. When they land it is looked at anyway.
+    fn next_healed(&self, t: &Turret, a: &Attack, falling: &[Shot]) -> Tick {
+        let own = &self.bodies[t.body];
+        let area = Rect::around(own.pos, self.range_of(t) as i32 + self.max_half);
+        let mut least = NEVER;
+        for plane in (0..class::COUNT).filter(|p| a.mask >> p & 1 != 0) {
+            self.index.in_rect(own.surface, plane, area, |id, _| {
+                let b = &self.bodies[id];
+                let spec = self.body_spec(b);
+                if b.hurt == NIL || spec.heal == 0 || !self.eligible(t, a, b) {
+                    return;
+                }
+                let (dealt, sure) = (self.dealt_by(falling, id), spec.health / SURE);
+                if dealt < spec.health + sure {
+                    // Above this it needs another.
+                    let gap = (dealt + 1).saturating_sub(self.health_of(b) + sure);
+                    least = least.min(self.now + gap.div_ceil(spec.heal).max(1));
+                }
+            });
+        }
+        least
     }
 
     /// The first tick in which a creature that is moving now, in the chunks

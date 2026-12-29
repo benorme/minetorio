@@ -69,7 +69,16 @@ impl Combat {
             Some(t) if gap2(s.to, Pos::default(), t.pos, self.body_spec(t).half) == 0 => (s.target, s.to),
             _ => (Ref::NONE, s.to),
         };
+        let (guns, blast) = (!spec.homing && self.from_gun(s.source), spec.hits.iter().map(|h| h.radius).max().unwrap_or(0));
         self.impact(s.shot, s.power, s.surface, s.force, s.source, target, s.from, to);
+        if guns {
+            // Guns left alone what this was to finish off. What still stands is a target again.
+            let mut left = std::mem::take(&mut self.scratch);
+            self.around(s.surface, to, blast, s.force, false, &mut left);
+            left.iter().for_each(|&id| self.stir(id));
+            left.clear();
+            self.scratch = left;
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -202,7 +211,7 @@ impl Combat {
     }
 
     /// Damage that gets through to a body.
-    fn resisted(&self, spec: &BodySpec, kind: u8, amount: u64) -> u64 {
+    pub(crate) fn resisted(&self, spec: &BodySpec, kind: u8, amount: u64) -> u64 {
         let Some(r) = spec.resists.iter().find(|r| r.kind == kind) else { return amount };
         let mut left = amount;
         if r.flat > 0 {

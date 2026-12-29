@@ -38,6 +38,8 @@ pub struct DockView<'a> {
     pub sections: &'a [SpaceSection],
     /// Arrived, but without room so far.
     pub waiting: &'a [(Key, u32)],
+    /// Of a hub: there is a landing pad of its side where it is.
+    pub pad: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,7 +130,7 @@ impl World {
             Some(_) => LocationId::NONE,
             None => self.silo_place(id).unwrap_or_default(),
         };
-        Some(DockView { hub: d.hub, platform, location, sections: &d.sections, waiting: &d.waiting })
+        Some(DockView { hub: d.hub, platform, location, sections: &d.sections, waiting: &d.waiting, pad: self.pad_below(id).is_some() })
     }
 
     /// The rocket's side of a silo; see also `crafter_view` and `role::CARGO`.

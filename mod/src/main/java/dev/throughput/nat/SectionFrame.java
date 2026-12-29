@@ -123,7 +123,8 @@ public final class SectionFrame {
 
 	/**
 	 * A creature. {@code body} is used again after a death, then with another
-	 * {@code life}. Position in 1/256 tile, velocity in the same unit per tick,
+	 * {@code life}, 0 to 255; one below 0 only stands there to be looked at, without the rest of its row.
+	 * Position in 1/256 tile, velocity in the same unit per tick,
 	 * {@code facing} 65536 a turn from north clockwise, {@code state} a
 	 * {@code Layout.CREATURE_*}, {@code health} 1 to 255 for whole. While it strikes, {@code next} is
 	 * the low half of the tick of its next blow and {@code pause} the ticks from one to the next.

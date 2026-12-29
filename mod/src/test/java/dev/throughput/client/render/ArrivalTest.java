@@ -70,6 +70,20 @@ class ArrivalTest {
 	}
 
 	@Test
+	void whatFliesNeedsOnlyTheChunk() {
+		Arrival a = new Arrival(4);
+		Game game = new Game();
+		game.there = 0b0111;
+		game.built = 0b0001;
+		a.ask(game);
+		assertTrue(a.there(1) && !a.built(1));
+		assertFalse(a.there(3));
+		game.there = 0b0101;
+		a.ask(game);
+		assertFalse(a.there(1));
+	}
+
+	@Test
 	void whatIsHereIsNotAskedForAgain() {
 		Arrival a = new Arrival(16);
 		Game game = new Game();

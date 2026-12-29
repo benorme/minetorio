@@ -138,8 +138,8 @@ impl Logi {
             let net = near(p)?;
             nets.retain(|&m| m == net);
             src = self.find_slot(p.0, key)?;
-            let v = &self.slots[src as usize];
-            if self.mode(p.0) == Mode::Requester || v.have.saturating_sub(v.out) < n || n == 0 {
+            // More may be booked than lies there, see `assign_slot`.
+            if self.mode(p.0) == Mode::Requester || n == 0 {
                 return None;
             }
         }
@@ -149,6 +149,7 @@ impl Logi {
         }
 
         let r = self.new_robot(surface, force, pos, spec, tag, energy, net);
+        self.comes_out(r);
         let mut t = Task { kind: 2, src, dst: NIL, job: NIL, n: n.max(1) };
         if src != NIL {
             self.edit(src, false, |v| v.out += n);

@@ -45,6 +45,8 @@ impl Logi {
             first: [NIL; 3],
             last: [NIL; 3],
             pads: vec![NIL; self.port_specs[spec.idx()].pads.len()],
+            door_open: 0,
+            door_shut: 0,
             dock_node: [NIL; 2],
             port_node: NIL,
         };

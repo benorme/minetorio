@@ -30,7 +30,24 @@ final class ChestScreen extends SimScreen {
 
 	@Override
 	protected List<Tool> tools(EntityDetail d) {
-		return List.of(sort(d, Layout.ROLE_MAIN, Layout.ROLE_TRASH));
+		Part.Dock dock = d.part(Part.DOCK);
+		Protos p = protos();
+		Tool sort = sort(d, Layout.ROLE_MAIN, Layout.ROLE_TRASH);
+		List<EntityDetail.Slot> held = d.inventory(Layout.ROLE_MAIN) == null ? List.of() : d.inventory(Layout.ROLE_MAIN).slots();
+
+		if (p == null || dock == null || !dock.pad() || held.stream().allMatch(s -> s.count() == 0)) {
+			return List.of(sort);
+		}
+
+		return List.of(sort, new Tool("Drop to " + Icons.place(p, dock.place()), Icons.own(Items.DROPPER), () -> this.ui.open(Picker.held(p, "Drop what?", held, this::drop))));
+	}
+
+	/** How many go down. A pod takes some stacks, and the core knows how many. */
+	private void drop(int item, int quality) {
+		int stack = protos().items.get(item).stackSize();
+		List<String> names = stack == 1 ? List.of("As many as a pod takes", "One") : List.of("As many as a pod takes", "A stack of " + stack, "One");
+		this.ui.open(Picker.name("How many?", names, null, n -> push(Action.dropCargo(this.menu.entity, -1, item, quality,
+				n.equals("One") ? 1 : n.equals(names.getFirst()) ? Integer.MAX_VALUE : stack))));
 	}
 
 	// ---- the orders of the platform it is the hub of ----
@@ -149,6 +166,11 @@ final class ChestScreen extends SimScreen {
 			}
 
 			y += (dock.waiting().size() - 1) / COLUMNS * 18 + 23;
+		}
+
+		if (dock.hub() && dock.place() >= 0 && !dock.pad()) {
+			ui.fit(0, y, INNER, "To drop goods, build a landing pad below", Grey.DIM);
+			y += 13;
 		}
 
 		ui.text(0, y, dock.hub() ? "Asks places and platforms for" : "Asks platforms above for", Grey.DIM);

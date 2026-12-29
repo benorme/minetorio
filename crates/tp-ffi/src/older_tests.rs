@@ -13,6 +13,8 @@ const SPLIT: &str = "a splitter sends its first piece right, and arms lay on it 
 
 const ARMS: &str = "arms at belts have an order, turn on the way they turned last and by steps of 24 bits, so they come sooner or later and draw a little more or less";
 
+const DOORS: &str = "robots that were on their way when it was stored had waited for no door, and nobody had noted who was out longest";
+
 /// What is meant to be different when a scene comes from a file of an older form: files before
 /// this form (`form::X + 1` if those of X differ too), the scene or "" for all, the part of the
 /// world as in `World::sums`, and why.
@@ -70,6 +72,8 @@ const DIFFERENT: &[(u32, &str, &str, &str)] = &[
     (form::FLUIDS, "factory.tps", "stats", ARMS),
     (form::FLUIDS, "flight.tps", "grid", ARMS),
     (form::FLUIDS, "flight.tps", "stats", ARMS),
+    (form::DOORS, "robots.tps", "robots", DOORS),
+    (form::DOORS, "robots.tps", "wheel", DOORS),
 ];
 
 fn all() -> PathBuf {

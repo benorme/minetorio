@@ -206,8 +206,8 @@ state_enum! {
         107 => SetSilo { entity: EntityId, automatic: bool },
         /// The chunks a collector takes; an empty list is any.
         108 => SetCollector { entity: EntityId, chunks: Vec<crate::proto::AsteroidChunkId> },
-        /// Drop items from a hub to a landing pad, or without one to the origin
-        /// of the place below.
+        /// Drop items from a hub to a landing pad. With `NONE` it is the pad of
+        /// the place below; without one nothing is dropped.
         109 => DropCargo { hub: EntityId, pad: EntityId, item: ItemId, quality: QualityId, count: u32 },
     }
 }

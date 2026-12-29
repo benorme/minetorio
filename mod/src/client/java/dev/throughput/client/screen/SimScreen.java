@@ -391,6 +391,10 @@ public abstract class SimScreen extends AbstractContainerScreen<SimMenu> impleme
 		SimClient sim = ThroughputClient.sim();
 
 		if (sim == null || sim.gone(this.menu.entity)) {
+			if (sim == null && !this.minecraft.hasSingleplayerServer()) {
+				this.minecraft.player.sendOverlayMessage(Component.literal("As a guest you cannot see into machines yet").withStyle(ChatFormatting.GOLD));
+			}
+
 			onClose();
 		}
 	}

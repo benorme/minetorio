@@ -1171,6 +1171,19 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			away();
 			shot("menu-silo-platforms");
 		});
+		scene("a new platform asked for", () -> {
+			int id = find("a silo at a place", Layout.CLASS_CRAFTER, d -> d.has(Part.SILO) && d.part(Part.SILO).place() >= 0);
+			int before = part(id, Part.SILO).overhead().size();
+			visit(id);
+			press("New platform...");
+			away();
+			shot("menu-silo-new-platform");
+			pick("Far shore");
+			until("a platform of that name", () -> part(id, Part.SILO).overhead().size() == before + 1
+					&& part(id, Part.SILO).overhead().stream().anyMatch(o -> o.name().equals("Far shore")));
+			away();
+			shot("menu-silo-asked");
+		});
 		picture("drill", Layout.CLASS_DRILL, d -> d.progress() > 0 && d.fact(Layout.FACT_ORE_KIND, -1) >= 0);
 		picture("gun-turret", Layout.CLASS_TURRET, d -> d.inventory(Layout.ROLE_AMMO) != null);
 		picture("laser-turret", Layout.CLASS_TURRET, d -> d.energy() == Layout.ENERGY_ELECTRIC);
@@ -1215,6 +1228,27 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			toTheEnd();
 			press("Remove interrupt " + (n + 1));
 			until("no interrupt", () -> part(id, Part.SHIP).schedule().interrupts.size() == n);
+		});
+		scene("goods dropped from a hub", () -> {
+			int id = find("a hub over a landing pad, with goods", Layout.CLASS_CHEST, d -> d.has(Part.SHIP) && d.has(Part.DOCK) && d.part(Part.DOCK).pad()
+					&& d.inventory(Layout.ROLE_MAIN).slots().stream().anyMatch(o -> o.count() > 0));
+			visit(id);
+			// It must not leave meanwhile.
+			boolean paused = part(id, Part.SHIP).paused();
+			this.context.runOnClient(mc -> ThroughputClient.sim().push(Action.setPlatformPaused(part(id, Part.SHIP).id(), true)));
+			until("a pause", () -> part(id, Part.SHIP).paused());
+			EntityDetail.Slot first = entity(id).inventory(Layout.ROLE_MAIN).slots().stream().filter(o -> o.count() > 0).findFirst().orElseThrow();
+			int before = contents(id).get(first.item());
+			press("Drop to ");
+			away();
+			shot("menu-hub-drop");
+			this.input.pressKey(InputConstants.KEY_RETURN);
+			this.context.waitTicks(4);
+			away();
+			shot("menu-hub-drop-many");
+			pick("one");
+			until("a pod with one of them", () -> contents(id).getOrDefault(first.item(), 0) < before);
+			this.context.runOnClient(mc -> ThroughputClient.sim().push(Action.setPlatformPaused(part(id, Part.SHIP).id(), paused)));
 		});
 		picture("reactor", Layout.CLASS_REACTOR, d -> true);
 		picture("turbine", Layout.CLASS_GENERATOR, d -> d.has(Part.FLUIDS));

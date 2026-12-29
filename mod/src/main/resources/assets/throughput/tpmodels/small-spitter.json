@@ -1,4 +1,4 @@
-{"format":1,"name":"small-spitter","footprint":[1,1],"height":26,"texture":"throughput:block/machine/small-spitter","texture_size":[256,128],"pixels_per_block":32,"overhang":true,"attach":{"muzzle":{"part":"tail","pos":[16,24.95,28.44]}},"parts":[
+{"format":1,"name":"small-spitter","footprint":[1,1],"height":26,"texture":"throughput:creature/small-spitter","texture_size":[256,128],"pixels_per_block":32,"overhang":true,"attach":{"muzzle":{"part":"tail","pos":[16,24.95,28.44]}},"parts":[
 {"name":"body","anim":{"kind":"slide","pivot":[0,0,0],"axis":[0,1,0],"driver":"travel","scale":0.66,"rate":5.1254,"wave":"tri"},"boxes":[
 ]},
 {"name":"fore","parent":"body","lod":"near","boxes":[

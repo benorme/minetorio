@@ -121,14 +121,14 @@ pub const CELL: i32 = 32 * FX;
 /// Lists this short are scanned instead of searched ring by ring.
 const SCAN: usize = 24;
 
-/// What is filed: `owner` at `pos`, with `tie` to break ties, usable from
-/// tick `ready` on.
+/// What is filed: `owner` at `pos`, with `tie` to break ties. One that flies
+/// there is at most `reach` units away from it.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Item {
     pub owner: u32,
     pub tie: u32,
     pub pos: Pos,
-    pub ready: u64,
+    pub reach: u32,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -144,6 +144,8 @@ struct Node {
 pub struct Near {
     /// Items with their nodes.
     lists: Vec<Vec<(Item, u32)>>,
+    /// The longest `reach` in each list since it was last empty.
+    far: Vec<u32>,
     nodes: u32,
     free: Vec<u32>,
     grid: Grid<Node>,
@@ -153,6 +155,7 @@ impl Near {
     /// Appends `n` empty lists and returns the first index.
     pub fn add_lists(&mut self, n: usize) -> u32 {
         self.lists.resize_with(self.lists.len() + n, Vec::new);
+        self.far.resize(self.lists.len(), 0);
         (self.lists.len() - n) as u32
     }
     #[inline]
@@ -172,7 +175,8 @@ impl Near {
             self.nodes += 1;
             self.nodes - 1
         });
-        let l = &mut self.lists[list as usize];
+        let (l, far) = (&mut self.lists[list as usize], &mut self.far[list as usize]);
+        *far = if l.is_empty() { item.reach } else { item.reach.max(*far) };
         l.push((item, node));
         let at = l.len() as u32 - 1;
         self.grid.insert(node, Self::key(list, item.pos));
@@ -211,6 +215,8 @@ impl Near {
         mut cost: impl FnMut(&Item, Option<K>) -> Option<K>,
     ) -> Option<(K, u32)> {
         let items = &self.lists[list as usize];
+        let far = self.far[list as usize] as u64;
+        let floor = |d: u64| floor(d.saturating_sub(far));
         let (mut limit, mut found) = (limit, None);
         let mut consider = |limit: &mut Option<K>, i: &Item| {
             if let Some(k) = cost(i, *limit) {
@@ -356,7 +362,7 @@ mod tests {
             let mut live: Vec<(u32, u32, Pos, u32)> = vec![];
             for id in 0..600 {
                 let (l, at) = (lists + rng.below(3), p(&mut rng));
-                live.push((l, id, at, n.insert(l, Item { owner: id, tie: id, pos: at, ready: 0 })));
+                live.push((l, id, at, n.insert(l, Item { owner: id, tie: id, pos: at, reach: 0 })));
                 if rng.below(3) == 0 {
                     let dead = live.swap_remove(rng.below(live.len() as u32) as usize);
                     n.remove(dead.3);

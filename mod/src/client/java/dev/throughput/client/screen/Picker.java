@@ -2,11 +2,13 @@ package dev.throughput.client.screen;
 
 import dev.throughput.Names;
 import dev.throughput.nat.Circuit;
+import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Protos;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -136,6 +138,21 @@ final class Picker implements Ui.Overlay {
 		k.add(p, Protos.SignalKind.ITEM, p.items.size(), (i, group, row) -> !real(p.items.get(i).name()) ? null
 				: new Entry(Icons.item(p, i, p.baseQuality), Icons.itemName(p, i, p.baseQuality), group, row, Ui.tip(Icons.itemName(p, i, p.baseQuality)), q -> then.of(i, q)));
 		return none == null ? k : k.withNone(none, () -> then.of(-1, p.baseQuality));
+	}
+
+	/** One of the things that lie in {@code slots}. */
+	static Picker held(Protos p, String title, List<EntityDetail.Slot> slots, ItemChoice then) {
+		Picker k = new Picker(title);
+		k.list = true;
+		Map<Long, Integer> all = new LinkedHashMap<>();
+		slots.stream().filter(s -> s.count() > 0).forEach(s -> all.merge((long) s.item() << 8 | s.quality(), s.count(), Integer::sum));
+		all.forEach((key, n) -> {
+			int item = (int) (key >> 8);
+			int quality = (int) (key & 0xFF);
+			String name = Icons.itemName(p, item, quality);
+			k.entries.add(new Entry(Icons.item(p, item, quality), String.format(Locale.ROOT, "%s: %,d", name, n), 0, 0, Ui.tip(name), q -> then.of(item, quality)));
+		});
+		return k;
 	}
 
 	/** Where quality makes no difference. */
@@ -283,7 +300,7 @@ final class Picker implements Ui.Overlay {
 		});
 
 		if (typed.isEmpty()) {
-			ui.text(x0 + 86, this.top + 7, "Search...", 0xFF8B8B8B);
+			ui.text(x0 + 86, this.top + 7, this.free == null ? "Search..." : "Type a name...", 0xFF8B8B8B);
 		}
 
 		ui.add(x0 + INNER - 13, this.top + 4, 14, 14, "Close", (g, x, y, hot) -> Grey.cross(g, x, y, hot), b -> ui.close(), Ui.tip("Close"));

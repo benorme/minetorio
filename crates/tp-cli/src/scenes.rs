@@ -551,6 +551,10 @@ impl<'a> Stage<'a> {
                     inside[self.names.fluids.name(v.fluid.0)] = json!(v.amount as f64 / FLUID_UNIT);
                 }
             }
+            // Robots at home, all of the one kind the scenes put there.
+            if let Some(v) = self.w.roboport_view(self.ids[i]).filter(|v| v.docked[0] > 0) {
+                inside["logistic-robot"] = json!(v.docked[0]);
+            }
             at.insert(label(i, t), inside);
         }
         let mut belts = BTreeMap::new();

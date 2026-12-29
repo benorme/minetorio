@@ -2,14 +2,18 @@ package dev.throughput.test;
 
 import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
+import dev.throughput.nat.Layout;
+import dev.throughput.sim.SimHost;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.TrackPlan;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -32,7 +36,8 @@ public final class LayingFilm implements FabricClientGameTest {
 			new Move(40, 0, 15, 6, 2, 6, false), new Move(40, 0, 14, 6, 6, 5.5, false), new Move(16, 0, 14, 6, 6, 5.5, true),
 			// It keeps going the way it points, past what stands in the way.
 			new Move(50, 3, 7, 7, 10, 0, false), new Move(60, 3, 4, 7, 8.5, -4, false), new Move(16, 3, 4, 7, 8.5, -4, true),
-			new Move(60, 5, -3, 7, 8.5, -12, false), new Move(16, 5, -3, 7, 8.5, -12, true), new Move(40, 5, -1, 9, 6, -8, false),
+			new Move(60, 5, -3, 7, 8.5, -12, false), new Move(16, 5, -3, 7, 8.5, -12, true),
+			new Move(40, 6, -10, 7, 9, -19, false), new Move(16, 6, -10, 7, 9, -19, true), new Move(40, 5, -6, 9, 7, -14, false),
 	};
 
 	@Override
@@ -65,10 +70,19 @@ public final class LayingFilm implements FabricClientGameTest {
 			Move was = MOVES[0];
 			stand(context, was, was, 1);
 			context.waitTicks(20);
+
+			// The line is to lead north, whichever way another test in this game has left the rail in hand.
+			for (int i = 0; i < 4 && context.computeOnClient(mc -> Interaction.ghost(mc) == null || (Interaction.ghost(mc).dir() & 7) != 0); i++) {
+				context.getInput().pressKey(Interaction.ROTATE);
+				context.waitTicks(3);
+			}
+
 			g.getConnection().waitForChunksRender();
 			context.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(true));
 			int picture = 0;
-			int most = 0;
+			int laid = 0;
+			TrackPlan.End end = null;
+			int before = g.getServer().computeOnServer(s -> SimHost.active().stats().entities());
 
 			for (Move m : MOVES) {
 				for (int i = 1; i <= m.ticks; i++) {
@@ -76,20 +90,36 @@ public final class LayingFilm implements FabricClientGameTest {
 					stand(context, was, m, part * part * (3 - 2 * part));
 
 					if (i == m.ticks && m.click) {
+						List<TrackPlan.Piece> way = context.computeOnClient(Interaction::track);
+
+						if (laid > 0) {
+							check(!way.isEmpty(), "track is shown on the way to " + m + ", after " + laid);
+							check(end == null || end.equals(way.getFirst().from()), "from where the last ended, " + end + ": " + way);
+							end = way.getLast().to();
+							// A bend is five tiles long, so the best way may well end a few beside it.
+							check(end.from(m.atX * Layout.FX, m.atZ * Layout.FX) < 4 * Layout.FX, "it leads to the crosshair, " + m + ": " + end);
+						}
+
+						laid += Math.max(1, way.size());
 						context.getInput().pressKey(o -> o.keyUse);
 					}
 
 					context.waitTicks(1);
-					most = Math.max(most, context.computeOnClient(Interaction::track).size());
 					context.takeScreenshot(TestScreenshotOptions.of(String.format("film-%04d", picture++)).disableCounterPrefix().withDestinationDir(Path.of("../../../run/screenshots")));
 				}
 
 				was = m;
 			}
 
-			if (most < 3) {
-				throw new AssertionError("at most " + most + " pieces were shown");
-			}
+			check(laid >= 11, "ten pieces follow the first: " + laid);
+			int lie = g.getServer().computeOnServer(s -> SimHost.active().stats().entities()) - before;
+			check(lie == laid, laid + " were laid, " + lie + " lie there");
+		}
+	}
+
+	private static void check(boolean ok, String what) {
+		if (!ok) {
+			throw new AssertionError(what);
 		}
 	}
 

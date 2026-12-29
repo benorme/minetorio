@@ -1,15 +1,19 @@
 package dev.throughput.test;
 
 import com.mojang.authlib.GameProfile;
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Throughput;
+import dev.throughput.client.screen.SimScreen;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.HandPayload;
+import dev.throughput.sim.OpenPayload;
 import dev.throughput.sim.PlacePayload;
 import dev.throughput.sim.SimHost;
+import dev.throughput.world.SimMenu;
 import dev.throughput.world.Surfaces;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.io.IOException;
@@ -18,6 +22,9 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -27,6 +34,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.network.Connection;
 import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.chat.Component;
@@ -50,8 +58,8 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * Two players on one server: whatever they do in the same tick, and whoever leaves in the middle of it,
- * nothing is built twice and no item is lost or made. The second has no client, so this says nothing
- * about what a second player sees.
+ * nothing is built twice and no item is lost or made. The second has no client, so this says what the first
+ * sees of the second, and nothing about what a second player sees.
  */
 public final class TwoPlayersTest implements FabricClientGameTest {
 	/** No force named, which is the sender's own. A number would be a force of this world: 0 is the enemy's. */
@@ -172,6 +180,7 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 			check(both("yard-crate") == 4, "and given to one of them only: " + both("yard-crate"));
 
 			hands();
+			menus();
 			bodies();
 			dying();
 			run(TwoPlayersTest::leave);
@@ -224,6 +233,127 @@ public final class TwoPlayersTest implements FabricClientGameTest {
 	private static void make(ServerPlayer p, int times) {
 		int recipe = SimHost.active().protos().recipes.stream().map(Protos.RecipeProto::name).toList().indexOf("press-ratchet");
 		SimHost.active().hand(p, new HandPayload(HandPayload.MAKE, recipe, times));
+	}
+
+	/** One crate open in front of both. The host looks at a real screen and clicks in it while the guest sorts, empties and takes away. */
+	private void menus() {
+		int crate = at(4, 2).id();
+		run(s -> {
+			for (ServerPlayer p : s.getPlayerList().getPlayers()) {
+				p.getInventory().clearContent();
+			}
+
+			give(two(s), "ratchet", 6);
+			give(two(s), "plate-blank", 7);
+			into(two(s), crate, 1, "ratchet", 4);
+			into(two(s), crate, 2, "plate-blank", 7);
+			into(two(s), crate, 3, "ratchet", 2);
+		});
+		until("three places filled", () -> inside(crate) == 13);
+		Map<String, Integer> all = all(crate);
+		this.context.runOnClient(mc -> ClientPlayNetworking.send(new OpenPayload(crate)));
+		run(s -> OpenPayload.handle(new OpenPayload(crate), two(s)));
+		until("the host's menu", () -> seen(crate).stream().mapToInt(EntityDetail.Slot::count).sum() == 13);
+		check(host(s -> two(s).containerMenu instanceof SimMenu m && m.entity == crate), "the guest has it open too");
+		int places = seen(crate).size();
+
+		run(s -> SimHost.active().push(two(s), Action.sort(crate, Layout.ROLE_MAIN), false));
+		until("the guest's order is seen by the host", () -> IntStream.range(1, places).noneMatch(i -> seen(crate).get(i).count() > 0 && seen(crate).get(i - 1).count() == 0));
+		same("sorted by the guest", all, crate, places);
+
+		// The host clicks what the guest has just taken: one of them has it.
+		run(s -> empty(two(s), crate));
+		click(crate, 0);
+		until("empty", () -> inside(crate) == 0);
+		this.context.waitTicks(10);
+		same("emptied by the guest", all, crate, places);
+		check(seen(crate).stream().allMatch(i -> i.count() == 0), "and the host sees that it is empty");
+
+		// What the host has on the cursor stays there, whatever the guest does to the place it came from.
+		run(s -> {
+			s.getPlayerList().getPlayers().forEach(p -> p.getInventory().clearContent());
+			one(s).containerMenu.setCarried(ItemStack.EMPTY);
+			give(two(s), "ratchet", 6);
+			give(two(s), "plate-blank", 7);
+			into(two(s), crate, 0, "ratchet", 6);
+		});
+		until("one place filled", () -> seen(crate).getFirst().count() == 6);
+		click(crate, 0);
+		until("on the host's cursor", () -> host(s -> one(s).containerMenu.getCarried().getCount()) == 6);
+		run(s -> into(two(s), crate, 0, "plate-blank", 7));
+		until("something else in its place", () -> seen(crate).getFirst().count() == 7);
+		same("the host with a full hand", all, crate, places);
+		click(crate, 0);
+		this.context.waitTicks(10);
+		same("exchanged by the host", all, crate, places);
+		check(inside(crate) == 6 && host(s -> one(s).containerMenu.getCarried().getCount()) == 7, "as if nobody else were there");
+
+		// In the same tick both shut places to machines; what was said last holds, for both.
+		run(s -> {
+			SimHost.active().push(two(s), Action.setBar(crate, Layout.ROLE_MAIN, 2), false);
+			SimHost.active().push(one(s), Action.setBar(crate, Layout.ROLE_MAIN, 3), false);
+		});
+		until("the last word", () -> host(s -> SimHost.active().entity(crate).inventory(Layout.ROLE_MAIN).bar()) == 3);
+
+		run(s -> SimHost.active().push(two(s), Action.mine(crate), false));
+		until("the host's menu shuts with the crate gone", () -> this.context.computeOnClient(mc -> mc.gui.screen() == null));
+		until("and the guest's", () -> host(s -> !(two(s).containerMenu instanceof SimMenu)));
+		this.context.waitTicks(10);
+		check(all(-1).equals(all), "nothing is lost with the crate: " + all(-1) + " instead of " + all);
+		check(host(s -> one(s).containerMenu.getCarried().isEmpty() && count(one(s), "plate-blank") == 7), "the host has in the bag what was on the cursor");
+	}
+
+	private void same(String when, Map<String, Integer> all, int crate, int places) {
+		check(all(crate).equals(all), when + ", nothing is lost or made: " + all(crate) + " instead of " + all);
+		check(seen(crate).size() == places, when + ", the host still sees every place: " + seen(crate).size() + " of " + places);
+	}
+
+	/** The places the host's screen shows; none if it is not open. */
+	private List<EntityDetail.Slot> seen(int crate) {
+		return this.context.computeOnClient(mc -> {
+			if (!(mc.gui.screen() instanceof SimScreen s) || s.getMenu().entity != crate || s.shown() == null) {
+				return List.of();
+			}
+
+			List<EntityDetail.Slot> slots = s.shown().inventory(Layout.ROLE_MAIN).slots();
+			return IntStream.range(0, slots.size()).filter(i -> s.slotCentre(Layout.ROLE_MAIN, i) != null).mapToObj(slots::get).toList();
+		});
+	}
+
+	private void click(int crate, int place) {
+		double[] at = this.context.computeOnClient(mc -> {
+			double[] c = ((SimScreen) mc.gui.screen()).slotCentre(Layout.ROLE_MAIN, place);
+			double scale = mc.getWindow().getGuiScale();
+			return new double[] {c[0] * scale, c[1] * scale};
+		});
+		this.context.getInput().setCursorPos(at[0], at[1]);
+		this.context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+	}
+
+	private static void into(ServerPlayer p, int entity, int place, String item, int n) {
+		SimHost.active().push(p, Action.putStack(entity, Layout.ROLE_MAIN, place, SimHost.active().protos().itemId(item), plain(), n), false);
+	}
+
+	private static void empty(ServerPlayer p, int entity) {
+		SimHost.active().entity(entity).inventory(Layout.ROLE_MAIN).slots().stream().filter(i -> i.count() > 0)
+				.forEach(i -> SimHost.active().push(p, Action.takeStack(entity, Layout.ROLE_MAIN, Layout.ANY_SLOT, i.item(), i.count()), false));
+	}
+
+	/** What there is of plates and ratchets: carried, on a cursor, or in the crate. */
+	private Map<String, Integer> all(int crate) {
+		return host(s -> {
+			Map<String, Integer> all = new TreeMap<>();
+
+			for (String item : new String[] {"plate-blank", "ratchet"}) {
+				int id = SimHost.active().protos().itemId(item);
+				int n = s.getPlayerList().getPlayers().stream().mapToInt(p -> count(p, item)
+						+ (item.equals(p.containerMenu.getCarried().get(Throughput.SIM_ITEM)) ? p.containerMenu.getCarried().getCount() : 0)).sum();
+				all.put(item, n + (crate < 0 ? 0 : SimHost.active().entity(crate).inventory(Layout.ROLE_MAIN).slots().stream()
+						.filter(i -> i.count() > 0 && i.item() == id).mapToInt(EntityDetail.Slot::count).sum()));
+			}
+
+			return all;
+		});
 	}
 
 	/** Nobody is built over, whoever builds. The guest stands on tile 4, 5. */

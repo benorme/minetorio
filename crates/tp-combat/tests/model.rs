@@ -252,6 +252,18 @@ fn place(p: Pos, k: u32, spacing: i32) -> Pos {
 fn centre(c: Pos) -> Pos {
     Pos::from_tile(c.x * 32 + 16, c.y * 32 + 16)
 }
+/// What a hit takes off a body of this kind.
+fn through(s: &BodySpec, h: Hit, power: u32) -> u64 {
+    let mut amount = part(h.amount, power as u64);
+    if let Some(r) = s.resists.iter().find(|r| r.kind == h.kind) {
+        if r.flat > 0 {
+            let less = (HP as u128 * HP as u128 / (r.flat + 2 * HP).saturating_sub(amount).max(1) as u128) as u64;
+            amount = if amount >= r.flat + HP { amount - r.flat } else { less.min(amount) };
+        }
+        amount = part(amount, r.pass as u64);
+    }
+    amount
+}
 fn chunk(p: Pos) -> Pos {
     Pos::new(p.x.div_euclid(32 * 256), p.y.div_euclid(32 * 256))
 }
@@ -1066,9 +1078,40 @@ impl Reference {
             && (a.arc == ONE || turn_between(heading(own.pos, b.pos), t.facing) <= a.arc / 2)
             && (!t.only || t.priority.contains(&s.group))
     }
+    fn is_gun(&self, t: usize) -> bool {
+        self.d.turrets[self.turrets[t].spec].attack.mask & class::CREATURE == 0
+    }
+    /// A gun leaves alone what the shells of guns in the air take off, and a twentieth more.
+    fn left_to_shells(&self, i: usize, id: usize) -> bool {
+        let force = self.bodies[self.turrets[i].body].force;
+        let (b, spec) = (&self.bodies[id], self.spec(&self.bodies[id]));
+        let (mut sum, mut any) = (0, false);
+        for f in self.flying.v.iter().flatten().filter(|f| f.force == force && !self.d.shots[f.shot].homing) {
+            if self.alive(f.source).is_some_and(|s| s.kind != Kind::Turret || !self.is_gun(s.part)) {
+                continue;
+            }
+            any = true;
+            for h in &self.d.shots[f.shot].hits {
+                let hit = if h.radius > 0 { box2(f.to, Pos::default(), b.pos, spec.half) <= (h.radius as u64).pow(2) } else { f.target.0 == id };
+                sum += if hit { through(spec, *h, f.power) } else { 0 };
+            }
+        }
+        any && self.is_gun(i) && sum >= b.health + spec.health / 20
+    }
     fn choose(&self, i: usize) -> Option<Who> {
         let t = &self.turrets[i];
         let (own, a) = (&self.bodies[t.body], self.d.turrets[t.spec].attack);
+        if self.is_gun(i) {
+            // Ring by ring of chunks, each row by row, the newest first.
+            let key = |&id: &usize| {
+                let b = &self.bodies[id];
+                let rank = t.priority.iter().position(|&g| g == self.spec(b).group).unwrap_or(99);
+                let (from, to) = (chunk(own.pos), chunk(b.pos));
+                (rank, (to.x - from.x).abs().max((to.y - from.y).abs()), to.y, to.x, std::cmp::Reverse(id))
+            };
+            let free = |&id: &usize| self.may_shoot(i, id) && !self.left_to_shells(i, id);
+            return self.bodies.ids().into_iter().filter(free).min_by_key(key).map(|id| self.who(id));
+        }
         let score = |&id: &usize| {
             let b = &self.bodies[id];
             let s = self.spec(b);
@@ -1100,7 +1143,7 @@ impl Reference {
         loop {
             let t = self.turrets[i].clone();
             let armed = self.armed(i);
-            let keep = armed && t.target.is_some_and(|w| self.alive(w).is_some() && self.may_shoot(i, w.0));
+            let keep = armed && t.target.is_some_and(|w| self.alive(w).is_some() && self.may_shoot(i, w.0) && !self.left_to_shells(i, w.0));
             if !keep {
                 let new = if armed { self.choose(i) } else { None };
                 let Some(w) = new else {
@@ -1227,14 +1270,7 @@ impl Reference {
     }
     fn hurt(&mut self, w: Who, h: Hit, power: u32, source: Who, force: u8) {
         let Some(b) = self.alive(w).cloned() else { return };
-        let mut amount = part(h.amount, power as u64);
-        if let Some(r) = self.spec(&b).resists.iter().find(|r| r.kind == h.kind) {
-            if r.flat > 0 {
-                let less = (HP as u128 * HP as u128 / (r.flat + 2 * HP).saturating_sub(amount).max(1) as u128) as u64;
-                amount = if amount >= r.flat + HP { amount - r.flat } else { less.min(amount) };
-            }
-            amount = part(amount, r.pass as u64);
-        }
+        let amount = through(self.spec(&b), h, power);
         if amount == 0 {
             return;
         }

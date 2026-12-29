@@ -18,6 +18,7 @@ final class Arrival {
 	}
 
 	private final int all;
+	private int there;
 	private int built;
 	private int lit;
 	private int fresh;
@@ -29,6 +30,14 @@ final class Arrival {
 
 	boolean built(int cell) {
 		return (this.built >> cell & 1) != 0;
+	}
+
+	/**
+	 * Whether the game has the cell at all. That is enough for what flies: the game builds only what may be seen, and that is not
+	 * always so of the ground the machines stand on, under a hill or over a hollow.
+	 */
+	boolean there(int cell) {
+		return (this.there >> cell & 1) != 0;
 	}
 
 	/** The cells that are built, one bit each. */
@@ -73,11 +82,18 @@ final class Arrival {
 
 	/** Asks for what is missing, and whether the rest is still there. True if others are built than before. */
 	boolean ask(Game game) {
+		int h = 0;
 		int b = 0;
 		int l = 0;
 
 		for (int i = 0; 1 << i <= this.all; i++) {
-			if (game.there(i) && (built(i) || game.built(i))) {
+			if (!game.there(i)) {
+				continue;
+			}
+
+			h |= 1 << i;
+
+			if (built(i) || game.built(i)) {
 				b |= 1 << i;
 				l |= (this.lit >> i & 1) != 0 || game.lit(i) ? 1 << i : 0;
 			}
@@ -88,6 +104,7 @@ final class Arrival {
 		boolean changed = b != this.built;
 		this.fresh |= came;
 		this.spans &= (this.built & ~b) == 0;
+		this.there = h;
 		this.built = b;
 		this.lit = l;
 		return changed;

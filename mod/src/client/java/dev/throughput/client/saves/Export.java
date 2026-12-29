@@ -23,8 +23,8 @@ import org.jspecify.annotations.Nullable;
  * configuration, a folder of mods and a folder to write into that are ours, without a window and without sound.
  */
 final class Export {
-	private static final List<String> MOD = List.of("info.json", "config.lua", "control.lua", "lib/attrs.lua", "lib/conv.lua", "lib/entity.lua", "lib/export.lua", "lib/out.lua",
-			"lib/trace.lua");
+	static final List<String> MOD = List.of("info.json", "config.lua", "control.lua", "lib/attrs.lua", "lib/conv.lua", "lib/entity.lua", "lib/export.lua", "lib/out.lua",
+			"lib/robots.lua", "lib/trace.lua");
 	/** What an export takes on the disk while it is made: some of it always, the rest by the size of the save. */
 	private static final long ROOM = 400L << 20;
 	private static final int TIMES = 20;

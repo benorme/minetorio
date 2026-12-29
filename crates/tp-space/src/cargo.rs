@@ -597,7 +597,7 @@ impl Space {
         self.out.effects.push(Effect::Landed { pod: pod_id, from, to, tag, lost: !there });
         for i in 0..self.pods[id as usize].cargo.len() {
             let (key, count) = self.pods[id as usize].cargo[i];
-            self.out.effects.push(Effect::Unload { pod: pod_id, to, key, count, lost: !there });
+            self.out.effects.push(Effect::Unload { pod: pod_id, from, to, key, count, lost: !there });
             if let Some(n) = node {
                 let s = self.nodes[n as usize].stock_mut(key);
                 s.coming -= count;

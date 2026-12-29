@@ -308,6 +308,108 @@ fn a_request_is_split_by_payload_and_met_exactly() {
     assert_eq!(w.out.chests[&to].get(key(1)), 15);
 }
 
+/// Measured in the original: a robot that sets out for one piece books a full
+/// load, takes what has come in by the time it arrives, and no second one goes
+/// before the chest holds more than is booked.
+#[test]
+fn a_robot_books_a_full_load_where_little_lies() {
+    let (mut w, from, to) = line(3, 6);
+    w.logi.set_bonus(FORCE, Bonus { speed: 0, payload: 2 });
+    w.logi.set_request(to, key(1), 30);
+    w.put(from, key(1), 0);
+    w.tick(&[CLOCK_ONE]);
+    assert_eq!(w.logi.targeted(from, key(1)), (0, 0), "nothing to fetch yet");
+    // One piece: one robot, booked for four.
+    w.put(from, key(1), 1);
+    w.tick(&[CLOCK_ONE]);
+    assert_eq!((w.logi.targeted(from, key(1)), w.logi.targeted(to, key(1))), ((4, 0), (0, 4)));
+    // Three more are its own; with the fifth another sets out.
+    w.put(from, key(1), 4);
+    w.tick(&[CLOCK_ONE]);
+    assert_eq!(w.logi.targeted(from, key(1)), (4, 0));
+    w.put(from, key(1), 5);
+    w.tick(&[CLOCK_ONE]);
+    assert_eq!((w.logi.targeted(from, key(1)), w.logi.targeted(to, key(1))), ((8, 0), (0, 8)));
+    // What was booked and is not there is given back.
+    w.run(3000);
+    let moved = |put: bool| -> Vec<u32> {
+        let it = w.out.log.iter().filter_map(|e| match e {
+            Effect::Take { count, .. } if !put => Some(*count),
+            Effect::Put { count, .. } if put => Some(*count),
+            _ => None,
+        });
+        it.collect()
+    };
+    assert_eq!((moved(false), moved(true)), (vec![4, 1], vec![4, 1]));
+    assert_eq!((w.logi.targeted(from, key(1)), w.logi.targeted(to, key(1))), ((0, 0), (0, 0)));
+    let n = w.logi.networks().next().unwrap();
+    assert_eq!(w.logi.item_totals(n, key(1)), ItemTotals { supply: 0, demand: 25 });
+}
+
+/// Measured in the original: of two chests that ask each gets a robot in turn,
+/// and a buffer that asked first waits until both have what they want.
+#[test]
+fn chests_take_turns_and_buffers_come_last() {
+    let (mut w, from, to) = line(3, 4);
+    let buffer = w.chest(point(at(30, 3), Mode::Buffer));
+    let other = w.chest(point(at(36, 3), Mode::Requester));
+    w.logi.set_request(buffer, key(1), 8);
+    w.logi.set_request(to, key(1), 8);
+    w.logi.set_request(other, key(1), 4);
+    let due = |w: &World| [buffer, to, other].map(|p| w.logi.targeted(p, key(1)).1);
+    w.tick(&[CLOCK_ONE]);
+    // Four robots, two pieces each.
+    assert_eq!(due(&w), [0, 4, 4]);
+    assert_eq!(w.logi.targeted(from, key(1)), (8, 0));
+    w.run(6000);
+    assert_eq!([buffer, to, other].map(|p| w.out.chests[&p].get(key(1))), [8, 8, 4]);
+}
+
+#[test]
+fn robots_wait_for_the_door_of_a_port() {
+    let (mut w, _, to) = line(3, 4);
+    // The tick in which each robot is off, counted from the order.
+    let off = |w: &mut World, n: u32| {
+        w.logi.set_request(to, key(1), n);
+        let mut times = vec![];
+        for t in 1..=60 {
+            w.tick(&[CLOCK_ONE]);
+            let out = (0..4)
+                .filter(|&r| w.logi.robot(RobotId(r)).is_some_and(|v| v.pos != at(0, 0)))
+                .count();
+            (times.len()..out).for_each(|_| times.push(t));
+        }
+        times
+    };
+    // Two loads: both robots wait for the same door, which takes 17 ticks, and rise for 17 more.
+    assert_eq!(off(&mut w, 4), [36, 36]);
+}
+
+#[test]
+fn a_robot_that_charges_is_called_and_fills_up_first() {
+    let (mut w, from, to) = line(3, 0);
+    let r = w
+        .logi
+        .add_flying_robot(SURFACE, FORCE, at(4, 0), CARRIER, 0, 1_000_000, None);
+    w.drain();
+    let state = |w: &World| w.logi.robot(r).unwrap();
+    while state(&w).state != State::Charging {
+        w.tick(&[CLOCK_ONE]);
+    }
+    w.logi.set_request(to, key(1), 2);
+    w.tick(&[CLOCK_ONE]);
+    assert_eq!(w.logi.targeted(from, key(1)), (2, 0));
+    assert_eq!(state(&w).state, State::Charging);
+    while state(&w).state == State::Charging {
+        w.tick(&[CLOCK_ONE]);
+    }
+    // Straight from the pad, without going in.
+    assert_eq!(state(&w).state, State::Flying);
+    assert!(state(&w).energy > robot_specs()[0].max_energy * 98 / 100);
+    w.run(3000);
+    assert_eq!(w.out.chests[&to].get(key(1)), 2);
+}
+
 #[test]
 fn pads_serve_in_order_and_brownouts_stretch_the_charge() {
     let times = |satisfaction: u64| {

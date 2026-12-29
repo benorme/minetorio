@@ -115,11 +115,14 @@ impl World {
         self.protos.extra.stores.get(&self.ents.info(id)?.proto).copied()
     }
 
-    /// A new roboport. True if it has a store, which starts out empty.
+    /// A new roboport. True if it has a store, which starts out with a tenth of
+    /// what it holds and works at once, as measured in the original; only one
+    /// that ran dry waits for the level at which it starts again.
     pub(crate) fn store_insert(&mut self, id: EntityId) -> bool {
-        let has = self.store_proto(id).is_some();
-        if has {
-            self.watch.stores.insert(id, Store { level: 0, asked: 0, active: false, busy: false });
+        let proto = self.store_proto(id);
+        let has = proto.is_some();
+        if let Some(p) = proto {
+            self.watch.stores.insert(id, Store { level: p.capacity / 10, asked: 0, active: true, busy: false });
             self.store_wake(id);
         }
         has

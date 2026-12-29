@@ -469,6 +469,11 @@ impl Sink for Builder<'_> {
                 if class == Live::Inserter {
                     self.b.burner(id, 0);
                 }
+                // A new roboport has something in its store; one without power has nothing, and
+                // then nothing is said of it.
+                if class == Live::Roboport {
+                    self.b.roboport_energy(id, 0);
+                }
                 if p.unit != 0 {
                     self.units.push((p.unit, id));
                 }

@@ -39,6 +39,8 @@ class BlockSheetTest {
 	/** The game offers 2-, 4- and 8-fold smoothing at a slant. */
 	private static final int FINEST = 3;
 	private static final List<Picture> ALL = new ArrayList<>();
+	/** Those of what walks lie on a sheet of their own: 43 MB. */
+	private static final List<Picture> CREATURES = new ArrayList<>();
 
 	private record Picture(Identifier name, int width, int height) implements Stitcher.Entry {
 		int texels() {
@@ -48,19 +50,21 @@ class BlockSheetTest {
 
 	@BeforeAll
 	static void gather() throws IOException {
-		gather(Path.of("src/main/resources/assets/throughput/textures"), "throughput");
+		Path own = Path.of("src/main/resources/assets/throughput/textures");
+		gather(own, "block", "throughput", ALL);
+		gather(own, "creature", "throughput", CREATURES);
 		URL stone = Stitcher.class.getResource("/assets/minecraft/textures/block/stone.png");
 		URI jar = URI.create("jar:" + ((JarURLConnection) stone.openConnection()).getJarFileURL());
 
 		try (FileSystem game = FileSystems.newFileSystem(jar, Map.of())) {
-			gather(game.getPath("assets/minecraft/textures"), "minecraft");
+			gather(game.getPath("assets/minecraft/textures"), "block", "minecraft", ALL);
 		}
 
 		assertTrue(ALL.size() > 1500, "only " + ALL.size() + " pictures found");
 	}
 
-	private static void gather(Path textures, String space) throws IOException {
-		try (Stream<Path> files = Files.walk(textures.resolve("block"))) {
+	private static void gather(Path textures, String folder, String space, List<Picture> to) throws IOException {
+		try (Stream<Path> files = Files.walk(textures.resolve(folder))) {
 			for (Path f : files.filter(p -> p.toString().endsWith(".png")).toList()) {
 				String name = textures.relativize(f).toString().replace('\\', '/').replace(".png", "");
 				int w;
@@ -82,15 +86,15 @@ class BlockSheetTest {
 					h = moves.has("height") ? moves.get("height").getAsInt() : least;
 				}
 
-				ALL.add(new Picture(Identifier.fromNamespaceAndPath(space, name), w, h));
+				to.add(new Picture(Identifier.fromNamespaceAndPath(space, name), w, h));
 			}
 		}
 	}
 
 	/** The sheet as the game lays it out; {@code smoothing} is its setting for faces seen at a slant, 1 to 4 or 0 for none: the higher, the wider the rim round each picture. */
-	private static Stitcher<Picture> laidOut(int smoothing) {
+	private static Stitcher<Picture> laidOut(List<Picture> pictures, int smoothing) {
 		Stitcher<Picture> out = new Stitcher<>(LARGEST, LARGEST, HALVINGS, smoothing);
-		ALL.forEach(out::registerSprite);
+		pictures.forEach(out::registerSprite);
 		out.stitch();
 		return out;
 	}
@@ -101,11 +105,21 @@ class BlockSheetTest {
 
 	@Test
 	void theSheetStaysWithinItsSize() {
-		Stitcher<Picture> sheet = laidOut(0);
+		Stitcher<Picture> sheet = laidOut(ALL, 0);
 		assertTrue(sheet.getWidth() <= SIDE && sheet.getHeight() <= SIDE, () -> "all pictures of blocks together take " + sheet.getWidth() + " by " + sheet.getHeight()
 				+ " and no longer " + SIDE + " by " + SIDE + ": twice the memory on every player's graphics chip. Ours are "
 				+ ALL.stream().filter(p -> p.name().getNamespace().equals("throughput")).mapToLong(Picture::texels).sum() * 100 / SIDE / SIDE
 				+ " % of that sheet without their rims. The largest: " + largest());
+	}
+
+	@Test
+	void theSheetOfCreaturesStaysWithinItsSize() {
+		assertTrue(CREATURES.size() >= 17, "only " + CREATURES.size() + " pictures of creatures found");
+
+		for (int smoothing = 0; smoothing <= FINEST; smoothing++) {
+			Stitcher<Picture> sheet = laidOut(CREATURES, smoothing);
+			assertTrue((long) sheet.getWidth() * sheet.getHeight() <= SIDE * SIDE / 8, "all pictures of creatures together take " + sheet.getWidth() + " by " + sheet.getHeight());
+		}
 	}
 
 	/** With every setting there is; the stitcher throws if it does not fit, and then the game does not start. */
@@ -113,7 +127,7 @@ class BlockSheetTest {
 	void theGameStartsOnEveryChip() {
 		for (int wanted = 0; wanted <= FINEST; wanted++) {
 			assertEquals(wanted, SheetSize.smoothing(ALL, LARGEST, LARGEST, HALVINGS, wanted));
-			laidOut(wanted);
+			laidOut(ALL, wanted);
 		}
 	}
 
@@ -128,6 +142,6 @@ class BlockSheetTest {
 	/** One picture whose sides are not would keep the game from halving any of them as often as it wants to. */
 	@Test
 	void sidesAreWholeSixteens() {
-		assertEquals(List.of(), ALL.stream().filter(p -> p.name().getNamespace().equals("throughput") && (p.width() % 16 != 0 || p.height() % 16 != 0)).toList());
+		assertEquals(List.of(), Stream.concat(ALL.stream(), CREATURES.stream()).filter(p -> p.name().getNamespace().equals("throughput") && (p.width() % 16 != 0 || p.height() % 16 != 0)).toList());
 	}
 }

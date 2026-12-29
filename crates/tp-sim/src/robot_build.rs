@@ -55,7 +55,8 @@ impl WorldBuilder {
     }
     /// Energy in a roboport's own store, micro-joules.
     pub fn roboport_energy(&mut self, roboport: EntityId, uj: u64) {
-        let ok = self.w.store_set(roboport, uj);
+        // Nothing is lost where nothing was to be put into a port without a store.
+        let ok = self.w.store_set(roboport, uj) || uj == 0;
         self.ignored += !ok as u32;
     }
     pub fn robot(&mut self, r: RobotSetup) {

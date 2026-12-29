@@ -732,7 +732,7 @@ for it before free ones. Only if a filter was set over something else, and nothi
 end up under a filter for another. All this is measured. Nothing is lost or made. Arms that wait for a free
 slot look again. A train at a stop does not take it for loading.
 
-## 12. C ABI (`tp-ffi`, version 81)
+## 12. C ABI (`tp-ffi`, version 83)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -954,6 +954,11 @@ and texture from code, so the look stays coherent and nothing is hand-copied.
   Where a graphics chip takes no sheet as large as a setting asks for, as one that takes 8192 at most
   with "Fabulous", the rims get narrower and the log says so (`SheetSize`); without that the game would not start. It narrows rims and nothing
   else: if the pictures do not fit even then, as with a large texture pack on a small chip, it does not.
+- Creatures have a sheet of their own, `textures/creature`, 4096 by 2048 with every setting (`CreatureSheet`):
+  they are drawn by `Herd` and never as part of the ground, and so leave the blocks their room. Creatures
+  are what walks, what has others in a row behind it, and the last of a row; `art/build.py` puts their
+  pictures there. Worms, nests and what is left of the dead stand on the ground and stay with the blocks.
+  Nothing but `Herd` can draw a creature, in the gallery too.
 
 ## 15. Mod
 
@@ -1691,15 +1696,26 @@ A network is the set of active roboports of a force whose logistic areas touch. 
 trash) report absolute contents; requesters post an **order** when contents plus what is on the
 way fall short.
 
-**Dispatch.** Each tick each network serves a bounded number of orders, oldest first. An order
-that lacks a source or storage waits in a heap per item and costs nothing. The source is chosen
-by class, then distance; the robot by earliest arrival, among the docked and those on their last
-leg, which may book one follow-up task. Every choice is the minimum of a total order ending in
-an id, so wake order never matters.
+**Dispatch.** Each tick each network serves a bounded number of orders, oldest first. One that
+was served goes to the end of the line, so chests that ask take turns; buffer chests come after
+all others. An order that lacks a source or storage waits in a heap per item and costs nothing.
+The source is chosen by class, then distance; the robot among all without
+work: at home, on their way there or to charge, or at the pads, when it fills up first. Of those
+nearer than the nearest port with a robot at home the one that is out longest goes, else one of
+that port; with nobody at home, the nearest. One that carries is never booked ahead. A robot books a full load at the chest that gives even where less
+lies, and takes what has come in by then. Every choice is the minimum of a total order ending in
+an id, so wake order never matters. All of this is measured in the original (`bench/`, the scenes
+`robots-*`).
+
+**Doors.** A roboport's door takes 17 ticks to open and stays open for 15 after the last robot
+asked for it; a robot takes 17 to rise out of it or to sink in. A robot that sets out from home
+is off after 34 ticks, or after 17 through an open door. The port holds two times for that and
+nothing ticks; a robot at the door is on a leg of no length.
 
 **Robots are records, not entities.** A leg is one timer and the renderer interpolates. Energy
-is charged per leg in closed form. Robots divert to charge, queue at an approach distance, and
-take pads first in first out; a charge is a deadline on the roboport's clock. A delivery uses
+is charged per leg in closed form. Robots below a fifth of their battery divert to charge, however
+near the goal is, queue at an approach distance, which uses what staying up uses, and take pads
+first in first out; a charge is a deadline on the roboport's clock. A delivery uses
 the space actually free on arrival and carries leftovers to storage.
 
 The crate owns no timers and no inventories. It returns `Wake` requests and `Effect`s; the world
@@ -1708,7 +1724,7 @@ applies all item movements of a stage first, then what may add or remove entitie
 **In the world** (`robots.rs`, `construct.rs`, `extras.rs`): a logistic chest sleeps on its own
 inventory and reports what changed when woken. Ghosts, entities marked for removal and loose
 items at sites are jobs; a finished one runs the same `build` or `mine` a player action does. A
-roboport with an energy store lives off it: an empty store takes the port out of its network
+roboport with an energy store lives off it and starts with a tenth of it: an empty store takes the port out of its network
 until it holds the restart level, and robots charge at full speed while it is active. A port
 without a store follows its power clock and leaves its network on the frozen one.
 
@@ -1791,6 +1807,19 @@ bit for each cell in use, by blocks of 8 by 8 cells, so a look over a long range
 there and not the area. It asks for rounds with
 `NeedRounds`, or reports its draw while firing. Projectiles are records with an arrival tick;
 fire and acid are patches that pulse.
+
+**Artillery** (a turret that has no eyes for creatures) has to do with targets that are ten seconds
+away. A gun leaves alone what the shells of its side in the air will take off, blast on neighbours
+included, once that is a twentieth of the target's full health more than the target has left. The
+sum is made of the shells themselves when a gun looks for a target, so nothing more is stored. It
+searches the chunks around its own ring by ring, each ring row by row from the north, and takes the
+newest in the first chunk that has one. It does not ask whether its side has seen the ground. A gun
+that leaves everything to shells sleeps until one lands beside something that still stands, or until
+a target has healed so far that they are not enough. All this is measured in the original: 40 scenes
+for the sum, and ten minutes of a save. Two things are known to differ. A gun of the original takes
+time to find a target (ten chunks a tick), to unfold (32 ticks) and to begin to turn after a shot (30
+ticks), so ours fire a few seconds earlier. And its nests have ten times the health at full
+evolution (350 times 10 to the power of evolution), ours always the same.
 
 A turret counts the enemies it finished off and the health it took off enemies, in `hurt`, through
 which all damage goes; no more is counted than was left. Fire counts for whoever fed it last, a shell

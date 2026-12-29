@@ -2740,7 +2740,8 @@ fn a_silo_tells_its_rocket_and_who_is_overhead() {
     assert_eq!((ready[0], u32_at(&ready, 1), ready[13], u16_at(&ready, 14)), (tp_sim::rocket::READY, 0, 1, ItemId::NONE.0));
     assert!(u32_at(&ready, 9) > 0);
     assert_eq!((u32_at(&ready, 17), u32_at(&ready, 21)), (1, 0));
-    assert_eq!(&ready[ready.len() - 4..], b"raft");
+    let end = ready.len() - 2;
+    assert_eq!((&ready[end - 4..end], u16_at(&ready, end)), (&b"raft"[..], HOME.0));
 }
 
 #[test]
@@ -2781,7 +2782,8 @@ fn a_hub_tells_its_requests_and_orders_and_a_collector_its_chunks() {
     let mut o = Writer::default();
     vec![wanted].put(&mut o);
     assert_eq!((dock[0], u16_at(&dock, 1)), (1, HOME.0));
-    assert_eq!(dock[3..], [&o.buf[..], &[0; 4]].concat());
+    // Nothing waits, and no pad is below.
+    assert_eq!(dock[3..], [&o.buf[..], &[0; 5]].concat());
 
     let ship = part_of(&r, hub.0, PART_PLATFORM);
     let mut o = Writer::default();

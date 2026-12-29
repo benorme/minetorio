@@ -47,6 +47,9 @@ pub fn compile_sections(sections: &[Section<'_>]) -> Vec<(Key, u32)> {
     v
 }
 
+/// Set in the turn of an order that is served after all without it.
+const AFTER_ALL: u64 = 1 << 62;
+
 impl Logi {
     pub fn add_point(&mut self, s: PointSpec) -> PointId {
         self.need_force(s.force);
@@ -376,7 +379,7 @@ impl Logi {
                 self.nets[pt.net as usize].lists + ANY_STORE
             }
         });
-        let (node, first) = self.file(pt.node, list.map(|l| (l, Item { owner: p, tie: p, pos: pt.pos, ready: 0 })));
+        let (node, first) = self.file(pt.node, list.map(|l| (l, Item { owner: p, tie: p, pos: pt.pos, reach: 0 })));
         self.points[p as usize].node = node;
         if first {
             let row = exact.then(|| self.need_row(pt.net, pt.filter));
@@ -408,8 +411,7 @@ impl Logi {
         // Its order. Age survives anything but the need going away.
         let exists = need > 0 || (mode == Mode::Active && avail > 0);
         if exists && v.seq == 0 {
-            self.next_seq += 1;
-            self.slots[s as usize].seq = self.next_seq;
+            self.slots[s as usize].seq = self.new_turn(mode);
         } else if !exists {
             if v.heap != NIL {
                 self.unqueue(s);
@@ -419,7 +421,7 @@ impl Logi {
 
         // What it supplies, and whether it takes more of the same.
         let supplies = joined && avail > 0;
-        let item = Item { owner: s, tie: v.point, pos: pt.pos, ready: 0 };
+        let item = Item { owner: s, tie: v.point, pos: pt.pos, reach: 0 };
         let list = supplies.then(|| (self.rows[v.row as usize].lists + mode as u32, item));
         let (node, first) = self.file(v.supply_node, list);
         self.slots[s as usize].supply_node = node;
@@ -449,6 +451,13 @@ impl Logi {
         if !joined {
             self.slots[s as usize].row = NIL;
         }
+    }
+
+    /// The place of an order at the end of its queue: behind every other one,
+    /// and a buffer's behind all that ask for themselves.
+    pub(crate) fn new_turn(&mut self, mode: Mode) -> u64 {
+        self.next_seq += 1;
+        self.next_seq | if mode == Mode::Buffer { AFTER_ALL } else { 0 }
     }
 
     pub(crate) fn need_row(&mut self, net: u32, key: Key) -> u32 {

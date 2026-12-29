@@ -7,9 +7,11 @@ import dev.throughput.client.SimClient;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import dev.throughput.nat.SectionFrame;
 import dev.throughput.world.FieldBlock;
 import dev.throughput.world.Look;
 import dev.throughput.world.PartBlock;
+import dev.throughput.world.Scale;
 import java.io.IOException;
 import java.io.Reader;
 import java.util.Collections;
@@ -40,7 +42,7 @@ public final class Models {
 	static final Identifier PLAIN = Identifier.withDefaultNamespace("block/white_concrete");
 	private static final FileToIdConverter FILES = FileToIdConverter.json("tpmodels");
 
-	private static volatile Models current = new Models(new Source(Map.of(), Map.of(), Map.of(), null, null, Map.of()), id -> {
+	private static volatile Models current = new Models(new Source(Map.of(), Map.of(), Map.of(), null, null, Map.of(), null), id -> {
 		throw new IllegalStateException("Models are not baked yet");
 	});
 
@@ -48,9 +50,12 @@ public final class Models {
 	private record Alias(String model, float scale) {
 	}
 
-	/** Everything read from {@code tpmodels/}, and how track and floors are laid. */
+	/** Everything read from {@code tpmodels/}, how track and floors are laid, and where the pictures of creatures are. */
 	private record Source(Map<String, TpModel> models, Map<String, Alias> aliases, Map<String, String> skipped, @Nullable JsonObject track, @Nullable Laying laying,
-			Map<String, Plumes.Gift[]> gifts) {
+			Map<String, Plumes.Gift[]> gifts, @Nullable Function<Identifier, TextureAtlasSprite> creatures) {
+		Source with(Function<Identifier, TextureAtlasSprite> creatures) {
+			return new Source(this.models, this.aliases, this.skipped, this.track, this.laying, this.gifts, creatures);
+		}
 	}
 
 	private static final BakedTpModel.BakedQuad[] NO_QUADS = {};
@@ -74,13 +79,17 @@ public final class Models {
 		// Here, aside, and not in the frame in which the first of them comes into view.
 		source.models.forEach((name, m) -> {
 			if (m.walks() || m.behind() != 0) {
-				this.herds.put(name, HerdMesh.Kind.of(m, sprites));
+				this.herds.put(name, HerdMesh.Kind.of(m, source.creatures));
 			}
 		});
-		this.herds.forEach((name, kind) -> {
+		Map.copyOf(this.herds).forEach((name, kind) -> {
 			TpModel tail = source.models.get(name + "-tail");
 			kind.ring = this.herds.get(name + "-segment");
-			kind.tail = kind.ring == null || tail == null ? null : HerdMesh.Kind.of(tail, sprites);
+			kind.tail = kind.ring == null || tail == null ? null : HerdMesh.Kind.of(tail, source.creatures);
+
+			if (kind.tail != null) {
+				this.herds.put(name + "-tail", kind.tail);
+			}
 		});
 	}
 
@@ -155,7 +164,31 @@ public final class Models {
 				.getOrDefault(ChunkData.index(x, z), NO_QUADS);
 	}
 
+	/** Whether it is a creature, or a part of one: those are drawn by {@link Herd} alone, and from a sheet of their own. */
+	private boolean creature(String name) {
+		return this.herds.containsKey(name);
+	}
+
+	/** One that stands there to be looked at, in the middle of the place it is given, or null if that is no creature. */
+	public SectionFrame.@Nullable Creature shown(int id, Protos.EntityProto p, ChunkData.Entity e) {
+		HerdMesh.Kind kind = this.herds.get(p.name());
+
+		if (kind == null) {
+			return null;
+		}
+
+		// Others have their place under their mouths.
+		float facing = e.dir() / 16f;
+		float in = Layout.FX / (float) Scale.BLOCKS_PER_TILE;
+		return new SectionFrame.Creature(id, -1, e.proto(), 0, e.x() - Math.round(kind.backX(facing) * in), e.z() - Math.round(kind.backZ(facing) * in), 0, 0, e.dir() * 4096,
+				Layout.CREATURE_REST, 255, 0, 0);
+	}
+
 	private TpModel choose(Protos.EntityProto p) {
+		if (creature(p.name())) {
+			return TpModel.nothing(p.w(), p.h());
+		}
+
 		TpModel own = this.source.models.get(p.name());
 		Alias alias = this.source.aliases.get(p.name());
 		String none = this.source.skipped.get(p.name());
@@ -178,8 +211,9 @@ public final class Models {
 	}
 
 	public static void register() {
+		CreatureSheet.register();
 		FieldModel.colour(Throughput.FIELDS.values().toArray(Block[]::new));
-		PreparableModelLoadingPlugin.register((shared, executor) -> CompletableFuture.supplyAsync(() -> load(shared.resourceManager()), executor),
+		PreparableModelLoadingPlugin.register((shared, executor) -> CompletableFuture.supplyAsync(() -> load(shared.resourceManager()), executor).thenCombine(CreatureSheet.laidOut(shared), Source::with),
 				(source, context) -> {
 					Root root = new Root(source);
 
@@ -234,7 +268,7 @@ public final class Models {
 		JsonObject laying = read(resources, "laying.json");
 
 		Throughput.LOG.info("Loaded {} tpmodels, {} aliases", out.size(), aliases.size());
-		return new Source(out, aliases, skipped, track, laying == null ? null : new Laying(laying), gifts);
+		return new Source(out, aliases, skipped, track, laying == null ? null : new Laying(laying), gifts, null);
 	}
 
 	private static @Nullable JsonObject read(ResourceManager resources, String name) {

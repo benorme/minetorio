@@ -1233,7 +1233,7 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 					Layout.AC_SET_COMBINATOR, Layout.AC_SET_DEVICE, Layout.AC_SET_FILTERING, Layout.AC_SET_PUMP_FILTER, Layout.AC_SET_REQUESTS,
 					Layout.AC_SET_REQUEST_RULES, Layout.AC_SET_STORAGE_FILTER, Layout.AC_MARK_DECONSTRUCT, Layout.AC_SET_STOP,
 					Layout.AC_SET_SCHEDULE, Layout.AC_SET_TRAIN_MANUAL, Layout.AC_SEND_TRAIN, Layout.AC_PART_TRAIN, Layout.AC_JOIN_TRAIN,
-					Layout.AC_SET_PRIORITY, Layout.AC_LAUNCH_ROCKET, Layout.AC_SET_SILO,
+					Layout.AC_SET_PRIORITY, Layout.AC_LAUNCH_ROCKET, Layout.AC_SET_SILO, Layout.AC_DROP_CARGO,
 					Layout.AC_SET_SPACE_REQUESTS, Layout.AC_SET_COLLECTOR,
 					Layout.AC_SORT, Layout.AC_FLUSH, Layout.AC_SET_COLOUR -> {
 				if (mayTouch(player, b.getInt())) {
@@ -1259,6 +1259,15 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 				Part.Ship ship = hub == null ? null : hub.part(Part.SHIP);
 
 				if (ship != null && ship.id() == b.getInt()) {
+					send(player, action);
+				}
+			}
+			case Layout.AC_CREATE_PLATFORM -> {
+				// Asked for at a silo, for the place it stands at.
+				EntityDetail silo = player.containerMenu instanceof SimMenu m && mayTouch(player, m.entity) ? entity(m.entity) : null;
+				Part.Silo s = silo == null ? null : silo.part(Part.SILO);
+
+				if (s != null && Byte.toUnsignedInt(b.get()) == forceOf(player) && s.place() >= 0 && Short.toUnsignedInt(b.getShort()) == s.place()) {
 					send(player, action);
 				}
 			}

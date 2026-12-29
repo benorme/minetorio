@@ -16,7 +16,8 @@ import org.jspecify.annotations.Nullable;
  * How high robots are, and what they do at a roboport: they queue one above another, come down on a coil, charge, sink into the opening and
  * rise out of it. The core knows where a robot is over the ground and what it is about; all else is made up here, so none of it is computed,
  * saved or sent. A robot is drawn where the core has it, but for the moments after it came out or has charged: then it starts late, straight
- * up, and catches up.
+ * up, and catches up. The core has it wait at a roboport's door, out as in: it stands over the middle until it is through. Nobody sees that:
+ * coming out it rises meanwhile, and home it sinks.
  *
  * <p>Those near the camera are remembered by their number, from the first frame they are seen in to the last. All others only get a height.
  * Lengths are blocks, times are ticks and parts of them. Nothing in here draws. Render thread.
@@ -55,8 +56,9 @@ final class Docking {
 	/** Robots that use an opening the same way, and against each other: ticks from one to the next. */
 	private static final float AFTER = 24;
 	private static final float AGAINST = 62;
-	/** Who would have to wait longer than this for the opening does without the show. */
+	/** Who would have to wait longer than this for its turn at the opening goes at once, past the others, in the time the core takes for a shut door. */
 	private static final float PATIENCE = 75;
+	private static final float QUICK = 34;
 	/** An arc is there so long. */
 	static final int ARC = 5;
 
@@ -97,8 +99,9 @@ final class Docking {
 		double atZ;
 		double left;
 		double speed;
-		/** When it begins to sink: it is home already, and only still seen. */
+		/** When it begins to sink, and how long that takes. It is home then; the core may still have it wait at the door. */
 		double sinks = Double.NaN;
+		float takes;
 
 		Known(int id) {
 			this.id = id;
@@ -199,16 +202,23 @@ final class Docking {
 			i.remove();
 
 			if (k.state == Layout.ROBOT_TO_DOCK && k.left < 3 * k.speed + 0.3) {
-				double at = turn(k.atX, k.atZ, now, true);
-
-				if (at - now < PATIENCE) {
-					k.sinks = at + STANDS;
-					this.sinking.add(k);
-				}
+				home(k, now);
+				this.sinking.add(k);
 			}
 		}
 
-		this.sinking.removeIf(k -> now > k.sinks + SINKS);
+		this.sinking.removeIf(k -> now > k.sinks + k.takes);
+	}
+
+	/** One has come home: when it sinks, if that is not settled yet. */
+	private void home(Known k, double now) {
+		if (Double.isNaN(k.sinks)) {
+			double at = turn(k.atX, k.atZ, now, true);
+			boolean patient = at - now < PATIENCE;
+			k.sinks = patient ? at + STANDS : now;
+			k.takes = patient ? SINKS : QUICK;
+			k.rise = 0;
+		}
 	}
 
 	/** When it is somebody's turn at the opening over {@code x, z}, in blocks. */
@@ -255,10 +265,13 @@ final class Docking {
 				double middleX = Math.round(x / Scale.BLOCKS_PER_TILE) * (double) Scale.BLOCKS_PER_TILE;
 				double middleZ = Math.round(z / Scale.BLOCKS_PER_TILE) * (double) Scale.BLOCKS_PER_TILE;
 				double at = turn(middleX, middleZ, now, false);
+				boolean patient = at - now < PATIENCE;
+				sets(k, middleX, FLOOR, middleZ, patient ? at : now, patient ? RISES : QUICK);
+				k.y = FLOOR;
 
-				if (at - now < PATIENCE) {
-					sets(k, middleX, FLOOR, middleZ, at, RISES);
-					k.y = FLOOR;
+				// Where it is bound for it does not know before it is through the door: it stands as the opening does.
+				if (left <= 0.01) {
+					k.heading = (r.id() & 3) / 4f;
 				}
 			}
 		} else if (r.state() != k.state) {
@@ -282,6 +295,18 @@ final class Docking {
 		k.last = now;
 		double wants = height(k.state, left) + (k.state == Layout.ROBOT_WAITING ? k.rank * STACK : 0);
 		to.charges = k.state == Layout.ROBOT_CHARGING;
+
+		if (waits(r)) {
+			home(k, now);
+			sink(k, now, passed, to);
+			return;
+		}
+
+		if (!Double.isNaN(k.sinks)) {
+			// Called while it sank: up again from where it is.
+			k.sinks = Double.NaN;
+			sets(k, k.x, k.y, k.z, now, Math.max(1, RISES * (HIGH - (float) k.y) / (HIGH - FLOOR)));
+		}
 
 		if (k.rise > 0) {
 			double t = now - k.since;
@@ -324,6 +349,11 @@ final class Docking {
 		to.dim = k.y < MOUTH && overPort(k.x, k.z, WIDE) ? dim(k.y) : 1;
 	}
 
+	/** Whether it is over its roboport and the core has it wait for the door. */
+	private static boolean waits(SectionFrame.Robot r) {
+		return r.state() == Layout.ROBOT_TO_DOCK && r.x() == r.toX() && r.z() == r.toZ();
+	}
+
 	private static void sets(Known k, double x, double y, double z, double at, float rise) {
 		k.fromX = x;
 		k.fromY = y;
@@ -337,6 +367,20 @@ final class Docking {
 		return this.sinking.size();
 	}
 
+	/** Those that wait at a door, as the core has it, and how many of them are seen to sink or to hang there for their turn. For tests. */
+	int[] atDoors() {
+		int[] n = new int[2];
+
+		for (Known k : this.known.values()) {
+			if (k.state == Layout.ROBOT_TO_DOCK && k.left < 0.05 && k.speed == 0) {
+				n[0]++;
+				n[1] += Double.isNaN(k.sinks) ? 0 : 1;
+			}
+		}
+
+		return n;
+	}
+
 	int light(int i) {
 		return this.sinking.get(i).light;
 	}
@@ -345,28 +389,36 @@ final class Docking {
 	int sinks(int i, float ahead, Place to) {
 		Known k = this.sinking.get(i);
 		double now = this.tick + ahead;
-		double t = (now - k.sinks) / SINKS;
 
-		if (t >= 1) {
+		if (now >= k.sinks + k.takes) {
 			return -1;
 		}
 
-		// Until it is its turn it hangs above the one before it.
-		double wait = Math.max(0, k.sinks - STANDS - now) / AFTER * STACK;
-		double y = FLOOR + (HIGH - FLOOR) * (1 - ease(t));
 		float passed = (float) Math.clamp(now - k.last, 0, 20);
 		k.last = now;
+		sink(k, now, passed, to);
+		return k.item;
+	}
+
+	/** Where one is that is home: over the opening, and then ever deeper in it. */
+	private static void sink(Known k, double now, float passed, Place to) {
+		// Until it is its turn it hangs above the one before it.
+		double wait = Math.max(0, k.sinks - STANDS - now) / AFTER * STACK;
+		double y = FLOOR + (HIGH - FLOOR) * (1 - ease((now - k.sinks) / k.takes));
 		k.y += Math.clamp(y + wait - k.y, -2 * STEEP * passed, STEEP * passed);
-		to.x = k.atX;
+		// One that has only just charged may be a little behind.
+		double on = 1 - Math.pow(0.85, passed);
+		k.x += (k.atX - k.x) * on;
+		k.z += (k.atZ - k.z) * on;
+		to.x = k.x;
 		to.y = k.y;
-		to.z = k.atZ;
+		to.z = k.z;
 		// It squares up with the opening.
 		float off = Math.round(k.heading * 4) / 4f - k.heading;
 		k.heading += Math.clamp(off, -TURN * passed, TURN * passed);
 		to.heading = k.heading;
 		to.dim = dim(y);
 		to.charges = false;
-		return k.item;
 	}
 
 	/** Down in the shaft it gets dark, so that one does not see where a robot is put away. */

@@ -54,11 +54,7 @@ impl Logi {
     pub fn robot(&self, id: RobotId) -> Option<RobotView> {
         let rob = self.robots.get(id.idx()).filter(|r| r.state != State::Dead as u8)?;
         let state = self.state(id.0);
-        let energy = if self.in_motion(id.0) {
-            self.flight(id.0).energy_after(rob.energy, self.now - rob.depart)
-        } else {
-            rob.energy
-        };
+        let energy = self.charge_at(id.0, self.now);
         Some(RobotView {
             robot: id,
             spec: RobotSpecId(rob.spec),

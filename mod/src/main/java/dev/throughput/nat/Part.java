@@ -161,13 +161,13 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 		}
 	}
 
-	/** {@code item} is what an automatic one is to bring, -1 for nothing; {@code overhead} are the platforms it can reach. */
-	public record Silo(int rocket, int readyIn, int parts, int need, boolean automatic, int item, int quality, List<Platform> overhead) {
+	/** {@code item} is what an automatic one is to bring, -1 for nothing; {@code overhead} are the platforms it can reach, {@code place} is where it stands, or -1. */
+	public record Silo(int rocket, int readyIn, int parts, int need, boolean automatic, int item, int quality, List<Platform> overhead, int place) {
 		public static final int RAISING = 1;
 		public static final int READY = 2;
 
 		static Silo read(Bytes.In in) {
-			return new Silo(in.u8(), in.i32(), in.i32(), in.i32(), in.bool(), in.id16(), in.u8(), in.list(i -> new Platform(i.i32(), i.string())));
+			return new Silo(in.u8(), in.i32(), in.i32(), in.i32(), in.bool(), in.id16(), in.u8(), in.list(i -> new Platform(i.i32(), i.string())), in.id16());
 		}
 	}
 
@@ -181,13 +181,16 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 		}
 	}
 
-	/** Of a hub or landing pad. {@code place} is where it is, -1 on the way; {@code waiting} has arrived and found no room. */
-	public record Dock(boolean hub, int place, List<Requests.Section> sections, List<Requests.Filter> waiting) {
+	/**
+	 * Of a hub or landing pad. {@code place} is where it is, -1 on the way; {@code waiting} has arrived and found no room. A hub has a
+	 * {@code pad} if one of its side stands below.
+	 */
+	public record Dock(boolean hub, int place, List<Requests.Section> sections, List<Requests.Filter> waiting, boolean pad) {
 		static Dock read(Bytes.In in) {
 			return new Dock(in.bool(), in.id16(), in.list(Requests.Section::readDock), in.list(i -> {
 				int key = i.i32();
 				return new Requests.Filter(key & 0xFFFF, key >> 16 & 0xFF, i.i32(), Requests.NO_MAX);
-			}));
+			}), in.bool());
 		}
 	}
 

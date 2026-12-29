@@ -524,17 +524,32 @@ fn a_landing_pad_gets_what_it_asks_of_a_platform() {
     });
     until(&mut d, 3000, "the pad has what it asked for", |d| d.count(pad, role::MAIN, "ratchet") >= 80 && d.world.pods().count() == 0);
     assert_eq!(d.count(full, role::MAIN, "ash"), 50);
-    // By hand to the pad, and to the open ground.
+    // By hand to the pad, named or not; not at all once there is none.
     let ratchet = item(&d, "ratchet");
     let drop = |pad| ActionKind::DropCargo { hub, pad, item: ratchet, quality: Q, count: 5 };
     let before = d.count(hub, role::MAIN, "ratchet");
+    quiet(&mut d);
     d.act(drop(pad));
     d.act(drop(EntityId::NONE));
     d.run(201);
     assert_eq!(d.count(hub, role::MAIN, "ratchet"), before - 10);
     let ev = quiet(&mut d);
-    let on_ground = Event::ItemSpilled { surface: GROUND, pos: Pos::new(0, 0), stack: d.stack("ratchet", 5) };
-    assert!(ev.contains(&on_ground), "{ev:?}");
+    let landed = |ev: &[Event], at| ev.iter().filter(|e| matches!(e, Event::PodLanded { at: a, .. } if *a == at)).count();
+    assert_eq!(landed(&ev, pad), 2, "{ev:?}");
+    assert!(d.world.dock_view(hub).unwrap().pad);
+    // The pad is taken away while one is on its way: what is in it comes back.
+    d.act(drop(EntityId::NONE));
+    d.run(50);
+    assert_eq!((d.count(hub, role::MAIN, "ratchet"), d.world.pods().count()), (before - 15, 1));
+    d.act(ActionKind::Mine { entity: pad });
+    d.run(1);
+    assert!(!d.world.dock_view(hub).unwrap().pad);
+    d.run(200);
+    assert_eq!((d.count(hub, role::MAIN, "ratchet"), d.world.pods().count()), (before - 10, 0), "nothing is lost with the pad");
+    // And without one nothing leaves.
+    assert_eq!(rejected(&mut d, drop(EntityId::NONE)), Some(Reject::NotThere as u8));
+    d.run(201);
+    assert_eq!((d.count(hub, role::MAIN, "ratchet"), d.world.pods().count()), (before - 10, 0), "without a pad nothing leaves");
 }
 
 // --- a platform's life -------------------------------------------------------------------------

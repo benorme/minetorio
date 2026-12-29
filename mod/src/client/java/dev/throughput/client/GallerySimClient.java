@@ -1,6 +1,7 @@
 package dev.throughput.client;
 
 import dev.throughput.Throughput;
+import dev.throughput.client.render.Models;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.NativeWorld;
@@ -28,6 +29,8 @@ final class GallerySimClient implements SimClient {
 	private static final int ROUND = 1500;
 	private static final int AWAY = 9 * Layout.FX;
 	private static final double ROBOT_SPEED = 13;
+	/** How long the core has one wait at a roboport's shut door, out as in. */
+	private static final int DOOR = 34;
 
 	private final Gallery gallery = Gallery.get();
 	private final List<Protos.ItemProto> items;
@@ -140,7 +143,14 @@ final class GallerySimClient implements SimClient {
 
 		// Sections also carry wires and standing models, so every chunk in use needs one.
 		for (int id = 0; id < this.gallery.entities.size(); id++) {
-			at(out, id);
+			ChunkData.Entity e = this.gallery.entities.get(id);
+			Part p = at(out, id);
+
+			SectionFrame.Creature c = Models.current().shown(id, entity(e.proto()), e);
+
+			if (c != null) {
+				p.creatures.add(c);
+			}
 		}
 
 		return List.copyOf(out.values());
@@ -169,14 +179,15 @@ final class GallerySimClient implements SimClient {
 		}
 	}
 
-	/** Out, back with little charge, a wait, down on a coil, up and away, and home; nothing for the rest of the round. */
+	/** Through the door and out, back with little charge, a wait, down on a coil, up and away, and home; nothing for the rest of the round. */
 	private SectionFrame.@Nullable Robot robot(int i, int t) {
 		double a = Math.PI / 4 + i * 2.4;
 		int side = (i & 1) == 0 ? 1 : -1;
 		int[] padAt = {side * 384, (i & 2) == 0 ? 256 : -256};
-		int[][] legs = {{(int) (AWAY * 0.9 * Math.cos(a)), (int) (AWAY * 0.9 * Math.sin(a)), Layout.ROBOT_FLYING, 0},
+		int[][] legs = {{0, 0, Layout.ROBOT_FLYING, DOOR}, {(int) (AWAY * 0.9 * Math.cos(a)), (int) (AWAY * 0.9 * Math.sin(a)), Layout.ROBOT_FLYING, 0},
 				{side * 1100, padAt[1] * 2, Layout.ROBOT_TO_CHARGE, 0}, {side * 1100, padAt[1] * 2, Layout.ROBOT_WAITING, 90}, {padAt[0], padAt[1], Layout.ROBOT_TO_PAD, 0},
-				{padAt[0], padAt[1], Layout.ROBOT_CHARGING, 260}, {(int) (-1500 * Math.cos(a)), (int) (1500 * Math.sin(a)), Layout.ROBOT_FLYING, 0}, {0, 0, Layout.ROBOT_TO_DOCK, 0}};
+				{padAt[0], padAt[1], Layout.ROBOT_CHARGING, 260}, {(int) (-1500 * Math.cos(a)), (int) (1500 * Math.sin(a)), Layout.ROBOT_FLYING, 0}, {0, 0, Layout.ROBOT_TO_DOCK, 0},
+				{0, 0, Layout.ROBOT_TO_DOCK, DOOR}};
 		double x = 0;
 		double z = 0;
 
@@ -253,6 +264,7 @@ final class GallerySimClient implements SimClient {
 		private final IntArrayList arms = new IntArrayList();
 		private final IntArrayList anims = new IntArrayList();
 		private final List<SectionFrame.Robot> robots = new ArrayList<>(0);
+		private final List<SectionFrame.Creature> creatures = new ArrayList<>(0);
 
 		Part(int cx, int cz) {
 			this.cx = cx;
@@ -275,6 +287,10 @@ final class GallerySimClient implements SimClient {
 
 		@Override
 		public int version(int kind) {
+			if (kind == Layout.KIND_CREATURES) {
+				return this.creatures.isEmpty() ? 0 : 1;
+			}
+
 			return count(kind) == 0 && kind != Layout.KIND_ITEMS && kind != Layout.KIND_ROBOTS ? 0 : (int) tick();
 		}
 
@@ -285,6 +301,7 @@ final class GallerySimClient implements SimClient {
 			case Layout.KIND_ARMS -> this.arms.size();
 			case Layout.KIND_ANIMS -> this.anims.size();
 			case Layout.KIND_ROBOTS -> this.robots.size();
+			case Layout.KIND_CREATURES -> this.creatures.size();
 			default -> 0;
 			};
 		}
@@ -385,12 +402,12 @@ final class GallerySimClient implements SimClient {
 
 		@Override
 		public SectionFrame.Creature creature(int i) {
-			throw new IndexOutOfBoundsException(i);
+			return this.creatures.get(i);
 		}
 
 		@Override
 		public int creatureProto(int i) {
-			throw new IndexOutOfBoundsException(i);
+			return this.creatures.get(i).proto();
 		}
 
 		@Override

@@ -98,6 +98,7 @@ As of 2026-12-29, 08:20. Each wish and its branch is in `docs/WISHES.md`.
    steam, dust and sparks of machines that work (`Plumes.java`). Drawn as a proposal: the look of screens (643 to 647). Sounds (674 to 686) wait on a branch for the owner to listen.
    Trees, rocks, fish and cliffs stand where the save has them (`check-world` compares all 537,490).
    With a shader pack in Iris, items on belts, arms, wires, creatures and shots are not drawn: Iris skips pipelines it does not know.
+   Whoever mends that for creatures: their pictures are on a sheet of their own (`CreatureSheet`).
 6. **Speed**, headless (`tp-cli bench`), the real save, 2026-12-28, Apple M5, 24 GB, load 4 to 5 (macOS and Steam):
    the whole tick takes 0.420 ms in the median, the worst of 18,000 ticks 0.80 ms (five runs of 3,600 after 600 to
    warm up). Over ten minutes of the factory, 36,000 ticks: median 0.377 ms, worst 2.03 ms. A tick has 16.7 ms.

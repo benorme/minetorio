@@ -1,4 +1,4 @@
-{"format":1,"name":"medium-demolisher-tail","footprint":[3,3],"height":37,"texture":"throughput:block/machine/medium-demolisher-tail","texture_size":[256,256],"pixels_per_block":32,"overhang":true,"parts":[
+{"format":1,"name":"medium-demolisher-tail","footprint":[3,3],"height":37,"texture":"throughput:creature/medium-demolisher-tail","texture_size":[256,256],"pixels_per_block":32,"overhang":true,"parts":[
 {"name":"tail","lod":"near","boxes":[
 {"from":[27,18,49],"to":[69,53,50],"faces":{"south":[164,1,206,36]},"rotation":{"axis":[-1.0,0.0,-0.0],"angle":90.0,"origin":[48.0,35.926,49.494]}},
 {"from":[27,14,26],"to":[69,39,27],"faces":{"south":[208,1,250,26]},"rotation":{"axis":[0.0,0.920505,0.390731],"angle":180.0,"origin":[48.0,27.0464,25.2127]}},

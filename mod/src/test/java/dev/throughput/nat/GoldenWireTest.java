@@ -255,7 +255,9 @@ class GoldenWireTest {
 				Map.entry(82, Action.gather(SURFACE, X, Z, 0x1B1C)),
 				Map.entry(90, Action.setPriority(ENTITY, List.of(0x090A, 0x2F30), true)),
 				Map.entry(102, Action.setPlatformSchedule(7, flight, 1)),
+				Map.entry(100, Action.createPlatform(1, 3, "scow")),
 				Map.entry(103, Action.setPlatformPaused(7, true)),
+				Map.entry(109, Action.dropCargo(ENTITY, OTHER, 0x2324, 2, 300)),
 				Map.entry(104, Action.sendPlatform(7, 3)),
 				Map.entry(105, Action.launchRocket(ENTITY, 7)),
 				Map.entry(106, Action.setSpaceRequests(ENTITY, List.of(wanted))),
@@ -283,7 +285,7 @@ class GoldenWireTest {
 	void laterActionsEncodeToo() throws Exception {
 		Map<Integer, String> golden = laterGolden("action");
 		// What no screen does yet.
-		golden.keySet().removeAll(List.of(91, 92, 93, 94, 95, 96, 100, 101, 109));
+		golden.keySet().removeAll(List.of(91, 92, 93, 94, 95, 96, 101));
 		Map<Integer, Action> ours = laterActions();
 		assertEquals(golden.keySet(), new TreeMap<>(ours).keySet());
 		golden.forEach((kind, bytes) -> {

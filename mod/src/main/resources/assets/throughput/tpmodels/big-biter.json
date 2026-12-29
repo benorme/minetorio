@@ -1,4 +1,4 @@
-{"format":1,"name":"big-biter","footprint":[1,1],"height":40,"texture":"throughput:block/machine/big-biter","texture_size":[512,512],"pixels_per_block":32,"overhang":true,"parts":[
+{"format":1,"name":"big-biter","footprint":[1,1],"height":40,"texture":"throughput:creature/big-biter","texture_size":[512,512],"pixels_per_block":32,"overhang":true,"parts":[
 {"name":"body","anim":{"kind":"slide","pivot":[0,0,0],"axis":[0,1,0],"driver":"travel","scale":1.38,"rate":1.8304,"wave":"tri"},"boxes":[
 ]},
 {"name":"back","parent":"body","lod":"near","boxes":[

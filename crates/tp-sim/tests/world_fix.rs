@@ -215,14 +215,14 @@ fn a_roboport_lives_off_its_store_until_it_is_empty() {
     d.build("zz-nest", 0, 0);
     d.build("mast", 4, 0);
     d.build("dynamo", 5, 0);
-    d.run(1);
+    d.run(3);
     let (nest, dynamo) = (d.at(0, 0), d.at(5, 0));
     let up = |d: &Driver| d.world.logistic_network_of(nest).is_some();
     let level = |d: &Driver| d.world.roboport_energy(nest).unwrap().0;
-    // Empty at first; five units a tick until forty are in.
-    assert!(!up(&d));
-    d.run(12);
-    assert!(up(&d), "{}", level(&d));
+    // A tenth full at first, and at work all the same.
+    assert!(up(&d) && level(&d) < 25 * NEST_USE, "{}", level(&d));
+    d.run(9);
+    assert!(up(&d));
     d.run(60);
     assert_eq!(level(&d), 100 * NEST_USE);
     assert_eq!(t::demand(&d.world, d.at(4, 0)), NEST_USE);
@@ -232,7 +232,7 @@ fn a_roboport_lives_off_its_store_until_it_is_empty() {
     assert!(up(&d) && level(&d) < 10 * NEST_USE);
     d.run(10);
     assert!(!up(&d));
-    // Back only once it holds forty again.
+    // Back only once it holds forty again, five units a tick.
     t::set_generator_output(&mut d.world, dynamo, u64::MAX >> 24);
     d.run(5);
     assert!(!up(&d));

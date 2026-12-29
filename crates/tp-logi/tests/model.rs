@@ -15,6 +15,9 @@ use tp_logi::*;
 
 type P = u32;
 
+/// Buffers are served after all that ask for themselves.
+const LATE: u64 = 1 << 40;
+
 #[derive(Clone, Copy, Default)]
 struct Item {
     have: u32,
@@ -40,6 +43,11 @@ struct RPort {
     docked: [VecDeque<u32>; 2],
     queue: VecDeque<u32>,
     pads: Vec<Option<u32>>,
+    /// Ticks the door still takes to open, those it then stays, and how far it
+    /// has closed since.
+    opens: u64,
+    stays: u64,
+    closed: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -81,6 +89,9 @@ struct RRobot {
     flown: u64,
     ticks: u64,
     may_divert: bool,
+    out: u64,
+    /// Ticks still to spend at the door of a port.
+    door: Option<u64>,
     energy: u64,
     /// Clock units of charge, or ticks of work, still to come.
     left: u64,
@@ -92,6 +103,7 @@ struct RRobot {
 
 struct Reference {
     now: Tick,
+    outs: u64,
     seq: u64,
     bonus: Bonus,
     points: BTreeMap<P, RPoint>,
@@ -179,12 +191,13 @@ impl Reference {
         if moved {
             pt.free = pt.free + old - stacks(k, i.have);
         }
-        let push = pt.spec.mode == Mode::Active && self.avail(p, k) > 0;
+        let mode = pt.spec.mode;
+        let push = mode == Mode::Active && self.avail(p, k) > 0;
         let order = push || self.need(p, k) > 0;
         let i = self.points.get_mut(&p).unwrap().items.get_mut(&k).unwrap();
         if order && i.seq == 0 {
             self.seq += 1;
-            i.seq = self.seq;
+            i.seq = self.seq + if mode == Mode::Buffer { LATE } else { 0 };
         } else if !order {
             i.seq = 0;
         }
@@ -228,48 +241,29 @@ impl Reference {
         all.min().map(|c| c.2)
     }
     fn robot_for(&self, net: NetId, kind: usize, at: Pos) -> Option<u32> {
-        let docked = self.ports.iter().enumerate().filter(|(_, p)| p.net == net).filter_map(|(i, p)| {
-            let &r = p.docked[kind].front()?;
-            Some((self.now + self.flight_ticks(kind, p.pos, at), 0, i as u32, r))
+        let docks = self.ports.iter().enumerate().filter(|(_, p)| p.net == net);
+        let home = docks.filter_map(|(i, p)| Some((d2(p.pos, at), i, *p.docked[kind].front()?))).min();
+        // In the air without work: where, who, and whether it charges first.
+        let free = self.robots.iter().enumerate().filter_map(|(i, r)| {
+            let idle = r.net == net && r.kind == kind && r.task.is_none() && r.then.is_none() && r.cargo.is_none();
+            let pads = matches!(r.state, State::Waiting | State::ToPad | State::Charging);
+            let flies = matches!(r.state, State::Hover | State::ToDock | State::ToCharge);
+            (idle && (pads || flies)).then(|| (part(r.from, r.to, r.flown), r, i as u32, pads))
         });
-        let busy = self.robots.iter().enumerate().filter_map(|(i, r)| {
-            if r.net != net || r.kind != kind || r.then.is_some() {
-                return None;
+        if let Some((near, _, first)) = home {
+            let near = free.filter(|f| d2(f.0, at) < near && (f.3 || f.1.energy >= Self::low(kind)));
+            return Some(near.map(|f| (f.1.out, f.2)).min().map_or(first, |f| f.1));
+        }
+        let ways = free.map(|(pos, r, i, pads)| {
+            let mut way = length(pos, at);
+            if pads {
+                way += (300 * self.speed(kind)) >> 16;
+            } else if r.energy < Self::low(kind) {
+                way = way * 150 / 100;
             }
-            // How this leg goes on, tick by tick.
-            let (mut q, mut e, mut t) = (r.flown, r.energy, self.now);
-            match (r.state, r.task) {
-                (State::Hover, _) => {}
-                (State::ToDock, _) | (State::Flying, Some(_)) => {
-                    let whole = length(r.from, r.to) << 16;
-                    let mut n = r.ticks;
-                    while n == 0 || q < whole {
-                        (q, e) = self.advance(kind, q, e);
-                        (n, t) = (n + 1, t + 1);
-                        if r.state == State::Flying && r.may_divert && q < whole && e < Self::low(kind) {
-                            return None;
-                        }
-                    }
-                }
-                _ => return None,
-            }
-            if r.state == State::Flying {
-                if !r.carrying {
-                    return None;
-                }
-                if let To::Site(j) = r.task?.dst {
-                    if self.jobs[&j].work > 0 || self.jobs[&j].gives.is_some() {
-                        return None;
-                    }
-                }
-            }
-            let mut fly = self.flight_ticks(kind, r.to, at);
-            if e < Self::low(kind) {
-                fly = fly * 150 / 100;
-            }
-            Some((t + fly, 1, i as u32, i as u32))
+            (way / 256, r.out, i)
         });
-        docked.chain(busy).min().map(|c| c.3)
+        ways.min().map(|w| w.2)
     }
     fn advance(&self, kind: usize, q: u64, e: u64) -> (u64, u64) {
         if e > 0 {
@@ -283,13 +277,25 @@ impl Reference {
     fn land(&mut self, r: u32) {
         let v = &mut self.robots[r as usize];
         v.from = part(v.from, v.to, v.flown);
-        (v.to, v.flown, v.ticks) = (v.from, 0, 0);
+        (v.to, v.flown, v.ticks, v.door) = (v.from, 0, 0, None);
+    }
+    /// Through the door of a port, which opens for whoever asks.
+    fn pass_door(&mut self, r: u32, p: u32, state: State) {
+        let port = &mut self.ports[p as usize];
+        if port.opens == 0 && port.stays == 0 {
+            port.opens = port.closed;
+        }
+        (port.stays, port.closed) = (15, 0);
+        let opens = port.opens;
+        let v = &mut self.robots[r as usize];
+        (v.to, v.flown, v.ticks, v.may_divert) = (v.from, 0, 0, false);
+        (v.state, v.door) = (state, Some(opens + 17));
     }
     fn fly(&mut self, r: u32, to: Pos, state: State, may_divert: bool) {
         let v = &self.robots[r as usize];
         let may_divert = may_divert && state == State::Flying;
         let already_low = v.energy < Self::low(v.kind);
-        if may_divert && already_low && self.divert(r, to) {
+        if may_divert && already_low && self.divert(r) {
             return;
         }
         let v = &mut self.robots[r as usize];
@@ -308,10 +314,9 @@ impl Reference {
         });
         cost.min().map(|c| c.1)
     }
-    fn divert(&mut self, r: u32, to: Pos) -> bool {
-        let from = self.robots[r as usize].from;
+    fn divert(&mut self, r: u32) -> bool {
         match self.charge_port(r) {
-            Some(p) if d2(from, to) >= d2(from, self.ports[p as usize].pos) => {
+            Some(p) => {
                 self.go_charge(r, p);
                 true
             }
@@ -408,10 +413,15 @@ impl Reference {
         let v = &mut self.robots[r as usize];
         v.then = Some(t);
         match v.state {
-            State::Flying => return,
+            State::Charging | State::Waiting | State::ToPad => return,
             State::Docked => {
-                let (p, kind) = (v.port as usize, v.kind);
-                self.ports[p].docked[kind].pop_front();
+                let (p, kind) = (v.port, v.kind);
+                (v.task, v.then, v.port) = (Some(t), None, u32::MAX);
+                self.outs += 1;
+                v.out = self.outs;
+                v.carrying = t.src.is_none();
+                self.ports[p as usize].docked[kind].pop_front();
+                return self.pass_door(r, p, State::Flying);
             }
             _ => self.land(r),
         }
@@ -587,9 +597,14 @@ impl Reference {
                         (self.source(net, k, pos, buffers).unwrap(), p, most)
                     };
                     let r = self.robot_for(net, kind, self.points[&src].spec.pos).unwrap();
-                    let n = most.min(self.payload(kind)).min(self.avail(src, k)).min(self.room(dst, k));
+                    let n = most.min(self.payload(kind)).min(self.room(dst, k));
                     self.edit(src, k, false, |i| i.out += n);
                     self.edit(dst, k, false, |i| i.inc += n);
+                    // Chests take turns.
+                    if self.item(p, k).seq > 0 {
+                        self.points.get_mut(&p).unwrap().items.get_mut(&k).unwrap().seq = 0;
+                        self.edit(p, k, false, |_| ());
+                    }
                     self.assign(r, RTask { src: Some(src), dst: To::Chest(dst), key: Some(k), n });
                 }
             }
@@ -598,9 +613,22 @@ impl Reference {
 
     fn tick(&mut self, steps: &[u64]) {
         self.now += 1;
+        for p in &mut self.ports {
+            match (p.opens, p.stays) {
+                (0, 0) => p.closed = (p.closed + 1).min(17),
+                (0, _) => p.stays -= 1,
+                _ => p.opens -= 1,
+            }
+        }
         for r in 0..self.robots.len() {
             let v = &self.robots[r];
+            let idle = v.energy.saturating_sub(robot_specs()[v.kind].energy_per_tick);
             match v.state {
+                State::Waiting => self.robots[r].energy = idle,
+                State::Flying | State::ToCharge | State::ToPad | State::ToDock if v.from == v.to => {
+                    let v = &mut self.robots[r];
+                    (v.door, v.energy, v.ticks) = (v.door.map(|n| n - 1), idle, v.ticks + 1);
+                }
                 State::Flying | State::ToCharge | State::ToPad | State::ToDock => {
                     let (q, e) = self.advance(v.kind, v.flown, v.energy);
                     let v = &mut self.robots[r];
@@ -635,14 +663,21 @@ impl Reference {
                     if !there {
                         if v.may_divert && v.energy < Self::low(v.kind) {
                             self.land(r);
-                            if !self.divert(r, v.to) {
+                            if !self.divert(r) {
                                 self.fly(r, v.to, State::Flying, false);
                             }
                         }
                         continue;
                     }
+                    if v.door.is_some_and(|n| n > 0) {
+                        continue;
+                    }
                     self.land(r);
                     match v.state {
+                        State::ToDock if length(v.from, v.to) > 0 => self.pass_door(r, v.port, State::ToDock),
+                        State::Flying if v.door.is_some() && length(v.from, self.target(r).unwrap()) > 256 => {
+                            self.fly(r, self.target(r).unwrap(), State::Flying, true)
+                        }
                         State::ToCharge => self.queue(r, v.port),
                         State::ToPad => {
                             let missing = robot_specs()[v.kind].max_energy - self.robots[r as usize].energy;
@@ -695,6 +730,7 @@ fn play(seed: u64, ticks: u64, sum: &mut Totals) {
     let mut w = World::new(2);
     let mut m = Reference {
         now: 0,
+        outs: 0,
         seq: 0,
         bonus: Bonus::default(),
         points: BTreeMap::new(),
@@ -715,6 +751,9 @@ fn play(seed: u64, ticks: u64, sum: &mut Totals) {
             docked: Default::default(),
             queue: VecDeque::new(),
             pads: vec![None; 2],
+            opens: 0,
+            stays: 0,
+            closed: 17,
         });
     }
     for (i, p) in m.ports.iter_mut().enumerate() {
@@ -737,11 +776,13 @@ fn play(seed: u64, ticks: u64, sum: &mut Totals) {
                 flown: 0,
                 ticks: 0,
                 may_divert: false,
+                out: 0,
                 energy,
                 left: 0,
                 carrying: false,
                 task: None,
                 then: None,
+                door: None,
                 cargo: None,
             });
         }
@@ -808,11 +849,13 @@ fn play(seed: u64, ticks: u64, sum: &mut Totals) {
                             flown: 0,
                             ticks: 0,
                             may_divert: false,
+                            out: { m.outs += 1; m.outs },
                             energy,
                             left: 0,
                             carrying: cargo.is_some(),
                             task: None,
                             then: None,
+                            door: None,
                             cargo,
                         });
                         m.think(id.0);
@@ -825,7 +868,7 @@ fn play(seed: u64, ticks: u64, sum: &mut Totals) {
                     w.drain();
                     if b != m.bonus {
                         let moving = |s| matches!(s, State::Flying | State::ToCharge | State::ToPad | State::ToDock);
-                        let r: Vec<u32> = (0..m.robots.len() as u32).filter(|&r| moving(m.robots[r as usize].state)).collect();
+                        let r: Vec<u32> = (0..m.robots.len() as u32).filter(|&r| moving(m.robots[r as usize].state) && m.robots[r as usize].from != m.robots[r as usize].to).collect();
                         r.iter().for_each(|&r| m.land(r));
                         m.bonus = b;
                         for r in r {

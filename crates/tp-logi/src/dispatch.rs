@@ -1,9 +1,11 @@
 //! Orders and who does them.
 //!
 //! **What it computes.** Each tick, each network goes through its orders from
-//! the oldest on, skips those that cannot be served, and makes a bounded number
-//! of assignments; an order that needs several robots gets them all before a
-//! younger one gets any.
+//! the first on, skips those that cannot be served, and makes a bounded number
+//! of assignments. Chests take turns: one that was given a robot and wants more
+//! goes to the end, so two that ask share what there is; buffers come after all
+//! that ask for themselves. Both are measured in the original. A site that
+//! needs several robots gets them all before a younger one gets any.
 //!
 //! **How.** Looking at orders that cannot be served would be polling, so they
 //! wait in a heap for the thing they lack: a source of their item, or storage
@@ -15,9 +17,9 @@
 //! chests waiting for one item do not all wake up for each unit of it.
 
 use crate::math::{dist, dist2};
-use crate::near::Item;
 use crate::rules::PICK_ORDER;
 use crate::*;
+use tp_base::FX;
 
 /// Marks an index into `Logi::job_orders`; without it, a slot.
 pub(crate) const JOB: u32 = 1 << 31;
@@ -228,47 +230,42 @@ impl Logi {
         self.near.len(l + DOCKS + kind) + self.near.len(l + FREE + kind)
     }
 
-    /// The robot that can be at `at` first: the longest docked robot of a port,
-    /// or one that is about to be free. Ties go to ports, then lower ids.
+    /// The robot that fetches from `at`. Of those in the air without work that
+    /// are nearer than the nearest port with a robot, the one that is out
+    /// longest; else the one that port has had longest. With nobody at home the
+    /// nearest, to the tile, where being at the pads counts as a way of its own.
     fn best_robot(&self, net: u32, kind: u32, at: Pos) -> u32 {
-        let Net { lists, force, .. } = self.nets[net as usize];
-        let fast = self.fast[force as usize][kind as usize];
-        let floor = |d: u64| (self.now + (d << 16) / fast, 0, 0);
-        // Too far away to beat `limit` even at top speed. Settles most cases
-        // without a square root or a look at the robot.
-        let hopeless = |i: &Item, limit: Option<(u64, u8, u32)>| {
-            limit.is_some_and(|l| {
-                l.0 < i.ready || {
-                    let reach = (((l.0 - i.ready) * fast) >> 16) + 1;
-                    reach < 1 << 31 && dist2(i.pos, at) >= (reach + 1) * (reach + 1)
-                }
-            })
-        };
-        let docked = self.near.best(lists + DOCKS + kind, at, None, floor, |i, limit| {
-            if hopeless(i, limit) {
-                return None;
-            }
-            let r = self.ports[i.owner as usize].first[kind as usize];
-            Some((self.now + self.flight(r).ticks(dist(i.pos, at)), 0, i.owner))
-        });
-        let busy = self.near.best(lists + FREE + kind, at, docked.map(|d| d.0), floor, |i, limit| {
-            let i = Item { ready: i.ready.max(self.now), ..*i };
-            if hopeless(&i, limit) {
-                return None;
-            }
-            let (rob, f) = (&self.robots[i.owner as usize], self.flight(i.owner));
-            let flown = if self.in_motion(i.owner) { i.ready - rob.depart } else { 0 };
-            let mut fly = f.ticks(dist(i.pos, at));
-            if f.energy_after(rob.energy, flown) < f.low {
-                fly = fly * self.tuning.low_energy_estimate as u64 / 100;
-            }
-            Some((i.ready + fly, 1, i.owner))
-        });
-        match (busy, docked) {
-            (Some(b), _) => b.1,
-            (_, Some(d)) => self.ports[d.1 as usize].first[kind as usize],
-            _ => unreachable!("there are candidates"),
+        let lists = self.nets[net as usize].lists;
+        let (docks, free) = (lists + DOCKS + kind, lists + FREE + kind);
+        let low = |r: u32| self.charge_at(r, self.now) < self.flight(r).low;
+        let pads = |r: u32| matches!(self.state(r), State::Waiting | State::ToPad | State::Charging);
+        let home = self.near.best(docks, at, None, |d| (d * d, 0), |i, _| Some((dist2(i.pos, at), i.owner)));
+        if let Some(((near, port), _)) = home {
+            const NOBODY: (u64, u32) = (u64::MAX - 1, 0);
+            let floor = |d: u64| if d * d >= near { (u64::MAX, 0) } else { (0, 0) };
+            let out = self.near.best(free, at, Some(NOBODY), floor, |i, _| {
+                // Too far even at the near end of its leg: `(a + b)^2 <= 2a^2 + 2b^2`.
+                let (r, reach) = (i.owner, i.reach as u64);
+                let hopeless = dist2(i.pos, at) > 2 * near.saturating_add(reach * reach).min(u64::MAX / 2);
+                let near = !hopeless && dist2(self.position(r), at) < near && (pads(r) || !low(r));
+                near.then(|| (self.robots[r as usize].out, r))
+            });
+            return out.map_or(self.ports[port as usize].first[kind as usize], |b| b.1);
         }
+        let t = &self.tuning;
+        let tiles = |d: u64| d / FX as u64;
+        let out = self.near.best(free, at, None, |d| (tiles(d), 0, 0), |i, _| {
+            let r = i.owner;
+            let f = self.flight(r);
+            let mut way = dist(self.position(r), at) as u64;
+            if pads(r) {
+                way += (t.charge_round_ticks as u64 * f.speed) >> 16;
+            } else if low(r) {
+                way = way * t.low_energy_estimate as u64 / 100;
+            }
+            Some((tiles(way), self.robots[r as usize].out, r))
+        });
+        out.expect("there are candidates").1
     }
 
     // ----- the stage -----
@@ -321,7 +318,7 @@ impl Logi {
     }
 
     fn avail(&self, s: u32) -> u32 {
-        self.slots[s as usize].have - self.slots[s as usize].out
+        self.slots[s as usize].have.saturating_sub(self.slots[s as usize].out)
     }
 
     fn assign_slot(&mut self, s: u32, net: u32, (row, wait): (u32, u32)) {
@@ -335,11 +332,30 @@ impl Logi {
             (self.best_source(row, wait, pt.pos), s, if pt.exact { need } else { u32::MAX })
         };
         let r = self.best_robot(net, 0, self.points[self.slots[src as usize].point as usize].pos);
-        let n = cap.min(self.flight(r).payload).min(self.avail(src)).min(self.room_of_slot(dst));
+        // A full load, even if less lies there: until the source holds more than
+        // is booked no second robot sets out, and this one takes what has come
+        // in by the time it arrives. `pick_up` gives back the rest.
+        let n = cap.min(self.flight(r).payload).min(self.room_of_slot(dst));
         debug_assert!(n > 0);
         self.edit(src, false, |v| v.out += n);
         self.edit(dst, false, |v| v.inc += n);
+        self.pass_the_turn(s);
         self.assign(r, Task { kind: 1, src, dst, job: NIL, n });
+    }
+
+    /// An order that still stands goes behind the others.
+    fn pass_the_turn(&mut self, s: u32) {
+        let Slot { seq, heap, point, .. } = self.slots[s as usize];
+        if seq == 0 {
+            return;
+        }
+        if heap != NIL {
+            self.unqueue(s);
+        }
+        self.slots[s as usize].seq = self.new_turn(self.mode(point));
+        if heap != NIL {
+            self.enqueue(s);
+        }
     }
 
     fn assign_job(&mut self, j: u32, net: u32, supply: Option<(u32, u32)>) {
