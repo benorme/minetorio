@@ -86,10 +86,10 @@ effects), **D** (the roboport, waits for a yes to drawings), **E** (trains, toge
 | 42 | Placing an inserter: **a line across, one tile away, where it takes from, and the arrow one tile away, where it puts down**, not an arrow at the inserter's own front | **in the main version since 2026-12-29**. Waits for the owner to try it |
 | 43 | **The small lamps on assemblers go red when nothing is made**, and so on every machine that can have it | built (`land/lamps`): green, red, dark without power (744), amber when goods cannot leave (745). **Needs the owner's yes** to 744, 745, 746 |
 | 44 | Placing an underground belt outlines the part under the ground in blue on the surface; the outline goes when the other end is too far | **in the main version since 2026-12-29**. Waits for the owner to try it |
-| 45 | **Steam from steam engines is far too small: massive and billowing.** Boiler smoke is better, but denser and a bit larger. Both last longer as they rise | built (`land/big-steam`), filmed over the owner's turbines; its cost is compared with today's steam, then it lands |
+| 45 | **Steam from steam engines is far too small: massive and billowing.** Boiler smoke is better, but denser and a bit larger. Both last longer as they rise | **in the main version since 2026-12-29**: as massive as in the film, for 0.1 to 0.2 ms a picture at the densest hall. Waits for the owner to see it |
 | 46 | **The roboport drawn anew**: antennas in the present manner, but a round tower that bulges in the middle and is thicker at the ground than at the top; one large round opening at the top through which robots fly in and out; the antennas near the top, where they look good; robots charge hovering over small spikes with wire wound round them, and electricity arcs across to them | **in the main version since 2026-12-29**: drawing 765, approved on 2026-12-29. Waits for the owner to see it in the game |
 | 47 | More movement of robots in and round roboports | **in the main version since 2026-12-29** with 46: queueing, charging with arcs, sinking in, rising out |
-| 48 | **Laying track as in the original**: place the first piece, then the unplaced track grows after the player in blue, with curves where one goes left or right | built (`land/lay-track`), all tests pass; in the next version |
+| 48 | **Laying track as in the original**: place the first piece, then the unplaced track grows after the player in blue, with curves where one goes left or right | **in the main version since 2026-12-29**, with branches from the middle of a line and whole bends. The tester plays it. Waits for the owner to try it |
 | 49 | Track can be placed inside other track | **in the main version since 2026-12-29**: 99.5 % of two million pairs of pieces as in the original |
 | 50 | **Wagons fill up visibly** with the very goods that are in them | built (`land/wagon-loads`). Drawn anew because a full wagon looked like an empty one from the ground: 800, with 801 (smoke as hard as the engine works) and 802 (the cab). **Needs the owner's yes** |
 | 51 | Pumps attach to the wagon itself when they fill or empty it, with a small animation | drawn and filmed: 771. **Needs the owner's yes** |
@@ -106,17 +106,22 @@ Gaps against the original that the tester and the agents met. They come after th
 
 | Gap | State |
 |---|---|
-| A better thing built over a lesser one (belt, chest, assembler, furnace), with all that was in it | built (`land/build-over-2`): 64,640 pairs asked, none told otherwise than in the original; in the next version |
+| A better thing built over a lesser one (belt, chest, assembler, furnace), with all that was in it | **in the main version since 2026-12-29**, robots do it as well: 64,640 pairs asked, none told otherwise than in the original |
 | Wires laid and cut by hand; copper, red and green wires hang on one line and cannot be told apart | **in the main version since 2026-12-29** (key J) |
-| The settings of one machine copied to another | built (`land/copy-settings`, key V): 111 kinds, 12,321 pairs as in the original but for what does not exist here yet; in the next version |
-| Copy, cut and paste of an area, blueprints, planners, undo | things planned but not built yet stand there and can be built or taken back (`land/ghosts`); copy and paste follow |
+| The settings of one machine copied to another | **in the main version since 2026-12-29** (key V): 12,321 pairs as in the original but for what does not exist here yet. Not for trains yet |
+| Copy, cut and paste of an area, blueprints, planners, undo | things planned but not built yet are in the main version since 2026-12-29; copy, cut, paste and undo of an area are built (`land/plans`), being tested |
 | No part in the electric network yet: agricultural tower, fusion reactor and generator, lightning rod and collector, railgun turret | next for the agent of the power poles |
 | Arms that lay onto a splitter fed one side only | **in the main version since 2026-12-29**. Drills and machines that lay onto one by themselves: to be measured |
-| An arm that takes at the entry of an underground belt got too little or nothing | mended with the fluids (`land/fluids`): processing units 576 for 577 in ten minutes of the owner's factory; in the next version |
+| An arm that takes at the entry of an underground belt got too little or nothing | **in the main version since 2026-12-29** with the fluids: processing units 576 for 577 in ten minutes of the owner's factory |
 | Worlds of an older version of the mod did not open in a newer one | **in the main version since 2026-12-29**. Worlds under the mod's first name open under the new one |
 | With a shader pack in Iris, goods on belts, arms, wires, creatures and shots are not drawn | open; the owner has Iris, so it matters |
-| Interrupts of trains and platforms, a new platform from a silo, dropping goods from a hub: no button | built (`land/menu-interrupts`, `land/menu-platform`, `land/menu-drop`); the first in the next version |
-| Robots make far more trips than the original's (922 for 358): there a robot books a full load where it fetches | being built |
+| Interrupts of trains and platforms, a new platform from a silo, dropping goods from a hub: no button | interrupts are in the main version since 2026-12-29; a new platform and dropping goods onto a landing pad are built (`land/menus-42`), next version |
+| Robots make far more trips than the original's (922 for 358): there a robot books a full load where it fetches | being built (`land/robots-loads`): 126 trips for 504 plates, as in the original; the factory still to be measured |
+| Goods dropped from a platform with no landing pad below: the original leaves a container on the ground | the button asks for a pad until then; not begun |
+| Pumps fill and empty trains at the original's pace | built (`land/pumps`), +0.6 % a tick |
+| When power is short, machines here are up to 3 % too slow; an assembler 3 with four legendary speed 3 is off by 23.8 kJ a craft | found, not begun |
+| Track can be laid on water in ordinary worlds; nothing says why no track can go where one points | found, not begun |
+| On the map: no trains on the small one, no players far away; landing pads and spidertrons do not reveal land | found, not begun |
 
 Standing: it must run fast, the simulation above all; nothing may make multiplayer harder; nothing of the original game's in here.
 
