@@ -98,4 +98,8 @@ pub trait Core: Send + Sync {
     fn fresh(&self, _open: bool) -> Option<Box<dyn Core>> {
         None
     }
+    /// The rules it goes by, for worlds of an older form that lack some of them.
+    fn rules(&self) -> Option<&tp_sim::Prototypes> {
+        None
+    }
 }

@@ -183,7 +183,7 @@ public final class Copying extends CopyJob {
 
 			Files.writeString(ours.resolve("names.json"), Names.of(bundle.resolve("locale.json")));
 			Files.writeString(ours.resolve("rules.json"), new Gson().toJson(about));
-			new WorldKind(WorldKind.Kind.SAVE, this.save, this.from.played(), System.currentTimeMillis()).write(this.world);
+			new WorldKind(WorldKind.Kind.SAVE, this.save, this.from.played(), System.currentTimeMillis(), 0).write(this.world);
 			going();
 			at(Step.WORLD, 0.9f);
 			RuleBook.keep(bundle, factory, about);

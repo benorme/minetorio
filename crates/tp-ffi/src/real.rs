@@ -197,6 +197,31 @@ fn rows<T>(t: &proto::Table<T>) -> impl ExactSizeIterator<Item = (&str, &T)> {
     (0..t.len()).map(|i| (t.name(i), &t[i]))
 }
 
+/// How far something goes on under the ground at most, and which way if it faces north.
+fn under(e: &EntityProto) -> (u8, Dir) {
+    match e.data {
+        EntityData::Belt { kind: BELT_UNDERGROUND, max_distance, .. } => (max_distance, Dir::N),
+        _ => e.fluid_boxes.iter().flat_map(|b| &b.ports).find(|p| p.underground > 0).map_or((0, Dir::N), |p| (p.underground, p.dir)),
+    }
+}
+
+/// What something does all round it: kind, reach from its middle, and what is too near for it.
+fn areas(p: &Prototypes, e: &EntityProto) -> Vec<(u8, u32, u32)> {
+    let all = match &e.data {
+        EntityData::Pole { supply, .. } => vec![(AREA_POWER, *supply, 0)],
+        EntityData::Roboport { r } => vec![(AREA_CARRY, r.logistic_radius, 0), (AREA_BUILD, r.construction_radius, 0)],
+        // It counts whole tiles from its edges.
+        EntityData::Beacon { supply, .. } => vec![(AREA_BEACON, supply / FX * FX + e.w as i32 * FX / 2, 0)],
+        EntityData::Drill { radius, .. } => vec![(AREA_DIG, *radius, 0)],
+        EntityData::Turret { spec, .. } => {
+            let a = p.combat.turrets.get(*spec as usize).map(|t| t.attack);
+            a.map(|a| (AREA_RANGE, a.range as i32, a.min_range)).into_iter().collect()
+        }
+        _ => vec![],
+    };
+    all.into_iter().filter(|a| a.1 > 0).map(|a| (a.0, a.1 as u32, a.2)).collect()
+}
+
 impl Core for Real {
     fn now(&self) -> u64 {
         self.world.now()
@@ -205,6 +230,10 @@ impl Core for Real {
     fn force(&self, id: u8) -> Option<Vec<u8>> {
         let mut out = Writer::default();
         parts::force(&self.world, ForceId(id), &mut out).then_some(out.buf)
+    }
+
+    fn rules(&self) -> Option<&tp_sim::Prototypes> {
+        Some(self.world.protos())
     }
 
     fn fresh(&self, open: bool) -> Option<Box<dyn Core>> {
@@ -335,14 +364,28 @@ impl Core for Real {
     fn table(&self, kind: u32) -> Option<Vec<u8>> {
         let p = self.world.protos();
         Some(match kind {
-            TABLE_TILES => table(rows(&p.tiles), |w, _, t| {
+            TABLE_TILES => table(rows(&p.tiles), |w, name, t| {
                 w.u8(ground(t.ground));
                 w.u64(t.mask);
+                let f = p.tile(name).and_then(|t| p.extra.floors.made.get(&t));
+                w.u16(f.map_or(NO_ITEM, |f| f.item.0));
+                w.u8(f.is_some_and(|f| f.ground) as u8);
+                w.u16(f.map_or(u16::MAX, |f| f.next.0));
             }),
-            TABLE_ITEMS => table(rows(&p.items), |w, _, i| {
+            TABLE_ITEMS => table(rows(&p.items), |w, name, i| {
                 w.u32(i.stack_size);
                 w.u16(i.places.0);
                 w.u8(if i.fuel_value > 0 { IF_FUEL } else { 0 } | if i.is_module { IF_MODULE } else { 0 });
+                let lays = p.item(name).and_then(|i| Some((i, p.extra.floors.lays.get(&i)?)));
+                w.u16(lays.map_or(u16::MAX, |l| l.1.tile.0));
+                let on = |&t: &TileId| lays.is_some_and(|l| p.extra.floors.bears(l.0, t));
+                let on: Vec<_> = (0..p.tiles.len() as u16).map(TileId).filter(on).collect();
+                let space = lays.is_some_and(|l| l.1.space);
+                w.u16(on.len() as u16 + space as u16);
+                on.iter().for_each(|t| w.u16(t.0));
+                if space {
+                    w.u16(u16::MAX);
+                }
             }),
             TABLE_ENTITIES => table(rows(&p.entities), |w, name, e| {
                 let (modules, categories) = match &e.data {
@@ -355,7 +398,8 @@ impl Core for Real {
                 w.u8(e.w);
                 w.u8(e.h);
                 w.u8(height(&e.data, e.w, e.h));
-                w.u8(flags(&e.data) | if faces(e) { PF_FACES } else { 0 } | if e.stands(Dir::E) == Dir::E { PF_TURNS } else { 0 });
+                w.u8(flags(&e.data) | if faces(e) { PF_FACES } else { 0 } | if e.stands(Dir::E) == Dir::E { PF_TURNS } else { 0 }
+                    | if World::is_wired(&e.data) { PF_WIRED } else { 0 });
                 w.u8(p.entity(name).map_or(Class::of(&e.data), |i| p.class_of(i)) as u8);
                 w.u16(modules);
                 w.u64(categories);
@@ -374,6 +418,20 @@ impl Core for Real {
                 w.u64(e.mask);
                 w.u16(if let EntityData::Belt { speed, .. } = e.data { speed.min(u16::MAX.into()) as u16 } else { 0 });
                 w.u8(e.points().map_or(0xFF, |d| d.0));
+                let (from, to) = if let EntityData::Inserter { pickup, drop, .. } = e.data { (pickup, drop) } else { Default::default() };
+                for v in [from.x, from.y, to.x, to.y] {
+                    w.u16(v.clamp(i16::MIN.into(), i16::MAX.into()) as i16 as u16);
+                }
+                let (under, way) = under(e);
+                w.u8(under);
+                w.u8(way.0);
+                let areas = areas(p, e);
+                w.u8(areas.len() as u8);
+                for (kind, reach, least) in areas {
+                    w.u8(kind);
+                    w.u32(reach);
+                    w.u32(least);
+                }
             }),
             TABLE_SURFACES => {
                 let row = |i| {

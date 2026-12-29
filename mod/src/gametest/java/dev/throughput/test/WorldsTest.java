@@ -1,11 +1,10 @@
 package dev.throughput.test;
 
-import com.mojang.serialization.Lifecycle;
 import dev.throughput.Throughput;
-import dev.throughput.client.screen.KindScreen;
-import dev.throughput.client.screen.RulesScreen;
+import dev.throughput.nat.Layout;
 import dev.throughput.world.FactoryLand;
 import dev.throughput.world.FieldBlock;
+import dev.throughput.world.SimChunkGenerator;
 import dev.throughput.world.Sites;
 import dev.throughput.world.WorldKind;
 import java.nio.file.Files;
@@ -18,17 +17,13 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
-import net.fabricmc.fabric.impl.client.gametest.context.TestSingleplayerContextImpl;
-import net.fabricmc.fabric.impl.client.gametest.world.TestWorldSaveImpl;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
-import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.client.gui.screens.worldselection.WorldSelectionList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.storage.LevelResource;
 
 /** {@code -Ponly=WorldsTest}: new worlds of three kinds as a player makes them, by the buttons, and what is there when they are opened again. */
 public final class WorldsTest implements FabricClientGameTest {
@@ -96,44 +91,8 @@ public final class WorldsTest implements FabricClientGameTest {
 		Throughput.LOG.info("WORLDS all well");
 	}
 
-	/** By the same buttons as anybody. */
 	private TestSingleplayerContext made(WorldKind.Kind kind, String name) {
-		boolean none = this.context.computeOnClient(mc -> {
-			try (var all = Files.list(mc.getLevelSource().getBaseDir())) {
-				return all.noneMatch(Files::isDirectory);
-			} catch (java.io.IOException e) {
-				return true;
-			}
-		});
-		this.context.setScreen(() -> new SelectWorldScreen(new TitleScreen()));
-		this.context.waitTicks(20);
-
-		// Where there is no world yet Minecraft goes on by itself.
-		if (!none) {
-			this.context.clickScreenButton("selectWorld.create");
-		}
-
-		this.context.waitForScreen(KindScreen.class);
-		this.context.clickScreenButton("throughput.kind." + kind.name().toLowerCase(Locale.ROOT));
-
-		// There is no Factorio where this test runs, or it is left in peace.
-		if (kind != WorldKind.Kind.PLAIN && RulesScreen.needed()) {
-			this.context.waitForScreen(RulesScreen.class);
-			this.context.clickScreenButton("throughput.rules.without");
-		}
-
-		this.context.waitForScreen(CreateWorldScreen.class);
-		this.context.runOnClient(mc -> {
-			WorldCreationUiState w = ((CreateWorldScreen) mc.gui.screen()).getUiState();
-			check(w.getSettings().selectedDimensions().bake(w.getSettings().datapackDimensions()).lifecycle() == Lifecycle.stable(), "Minecraft would warn of such a world");
-			w.setName(name);
-			w.setSeed(SEED);
-		});
-		this.context.clickScreenButton("selectWorld.create");
-		this.context.waitFor(mc -> mc.level != null && mc.player != null && mc.gui.screen() == null, 2400);
-		MinecraftServer server = this.context.computeOnClient(mc -> mc.getSingleplayerServer());
-		Path folder = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
-		this.game = new TestSingleplayerContextImpl(this.context, new TestWorldSaveImpl(this.context, folder), server);
+		this.game = Buttons.world(this.context, kind, name, SEED);
 		return this.game;
 	}
 
@@ -143,12 +102,15 @@ public final class WorldsTest implements FabricClientGameTest {
 		check(host(FactoryLand::is) == (kind == WorldKind.Kind.FLAT), "the land is Factorio's in the flat kind only");
 
 		if (kind == WorldKind.Kind.FLAT) {
+			check(host(s -> s.overworld().getChunkSource().getGenerator() instanceof SimChunkGenerator g && g.land() != null ? g.land().generation() : -1) == Layout.LAND_NEWEST,
+					"new flat land is made with the newest numbers");
 			return;
 		}
 
 		check(host(s -> Sites.grows(s.overworld())) == (kind == WorldKind.Kind.FIELDS), "ore grows only where it was asked for");
 
 		if (kind == WorldKind.Kind.FIELDS) {
+			check(WorldKind.now().land() == Layout.LAND_NEWEST, "new fields of ore are laid with the newest numbers");
 			// The land round the beginning is made before anything else, so what is missing there would be missing for ever.
 			int[] n = host(WorldsTest::ore);
 			Throughput.LOG.info("WORLDS {} fields near the beginning, {} blocks of ore in them", n[0], n[1]);

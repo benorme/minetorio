@@ -12,6 +12,7 @@ use crate::inventory::*;
 use crate::job::{ClockId, Clocks, Job};
 use crate::lab::Labs;
 use crate::power::{Grid, PoleRow, SourceRow};
+use crate::older::Older;
 use crate::proto::*;
 use crate::robots::{Robots, ROBOT}; // robots
 use crate::snap::{Snap, side_by_side};
@@ -24,9 +25,12 @@ use std::io::{self, Write};
 use std::sync::Arc;
 use tp_base::*;
 
-/// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 51;
+/// Follows from the list in `tp-base/src/form.rs`: on any change to saved fields or to the tick
+/// order, add a name to its end. `docs/DESIGN.md`, "Snapshots", says what else.
+pub const SNAPSHOT_VERSION: u32 = form::NEWEST;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
+/// Bytes of a stored world up to and with its form.
+pub const HEAD: usize = 8;
 /// Largest coordinate that can be built on, in position units.
 pub(crate) const EDGE: u32 = 1 << 30;
 
@@ -134,8 +138,8 @@ pub struct World {
 
 /// The hashed part of the world, in snapshot order. Add new classes here.
 macro_rules! world_state {
-    ($m:ident) => {
-        $m!(now, seed, draws, clocks, ents, inv, wheel, surfaces, stats, grid, fluids, inert, cliffs, chests, crafters,
+    ($m:ident!($($to:tt)*)) => {
+        $m!(($($to)*) now, seed, draws, clocks, ents, inv, wheel, surfaces, stats, grid, fluids, inert, cliffs, chests, crafters,
             belts, belt_rows, loaders, inserters, drills, labs, poles, sources, forces,
             circ, pipes, ground,
             // --- robots ---
@@ -774,15 +778,11 @@ impl World {
                 let s = &self.surfaces[surface.idx()];
                 let old = s.chunk(cx, cy).map_or_else(|| vec![TileId::NONE; tiles.len()], |c| c.tiles.clone());
                 self.tiles_fit(surface, cx, cy, &tiles)?;
-                self.surfaces[surface.idx()].set_tiles(cx, cy, &tiles);
-                self.ground_changed(surface, cx, cy, &old, &tiles);
-                if let Some(p) = self.space.platform_on(surface) {
-                    self.platform_tiles(p, cx, cy, &old, &tiles);
-                    self.weigh_platform(p);
-                }
-                self.survey(surface, cx, cy); // combat
-                self.events.push(Event::TilesChanged { surface, cx, cy });
+                self.surfaces[surface.idx()].forget_under(cx, cy, &tiles);
+                self.set_ground(surface, cx, cy, &old, &tiles);
             }
+            ActionKind::LayFloor { surface, item, quality, turns, tiles } => self.lay_floor(surface, item, quality, turns, &tiles, player)?,
+            ActionKind::TakeFloor { surface, tiles } => self.take_floor(surface, &tiles, player)?,
             ActionKind::Build { surface, proto, pos, dir, quality, force } => {
                 let force = self.acting_force(player, force)?; // world-fix
                 let info = EntityInfo { pos, proto, surface, dir, quality, force };
@@ -912,6 +912,7 @@ impl World {
                 let force = self.acting_force(player, force)?;
                 self.drop_research(force, tech)?
             }
+            ActionKind::Gather { surface, pos, reach } => self.gather(player, surface, pos, reach)?,
             ActionKind::Handmade { surface, recipe, quality, times } => self.handmade(player, surface, recipe, quality, times)?,
             ActionKind::SetDay { surface, day } => {
                 self.surfaces.get_mut(surface.idx()).ok_or(Reject::NoSuchSurface)?.day = day;
@@ -1207,8 +1208,8 @@ impl World {
             s.drop_overlay(rect, id);
         }
         let dying = self.combat.dying; // combat
-        for &(item, count) in p.mined.iter().filter(|_| !dying) {
-            self.give(player, ItemStack { item, quality: info.quality, count });
+        if !dying {
+            self.give_mined(player, &p.mined, info.quality);
         }
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
         if !dying {
@@ -1220,6 +1221,18 @@ impl World {
         self.site_cleared(id, &info); // robots
         self.combat_left(class, &info); // combat
         Ok(())
+    }
+
+    /// What somebody gets for taking an entity away. Only a rock and its like draw a number.
+    fn give_mined(&mut self, player: PlayerId, mined: &[Product], quality: QualityId) {
+        let mut rng = (!mined.iter().all(Product::is_fixed)).then(|| next_rng(self.seed, &mut self.draws));
+        let shared = rng.as_mut().map_or(0, |r| r.next_u32() as u64);
+        for p in mined {
+            let count = if p.is_fixed() { p.min } else { p.draw(shared, rng.as_mut().expect("not all are fixed")).unwrap_or(0) };
+            if count > 0 {
+                self.give(player, ItemStack { item: p.item, quality, count });
+            }
+        }
     }
 
     fn rotate(&mut self, id: EntityId, dir: Dir) -> Result<(), Reject> {
@@ -1481,10 +1494,28 @@ impl World {
     /// Hash of every sim-visible field. Equal on all peers after equal ticks.
     pub fn checksum(&self) -> u64 {
         let mut h = Hasher64::default();
-        macro_rules! feed { ($($f:ident),*) => { $(self.$f.feed(&mut h);)* } }
-        world_state!(feed);
+        world_state!(feed_columns!(self, &mut h, Snap));
         self.lands.feed(&mut h);
         h.finish()
+    }
+
+    /// A hash of what each part of a save holds, the rules and what is not in the checksum
+    /// included: to name the part in which two worlds differ.
+    pub fn sums(&self) -> Vec<(&'static str, u64)> {
+        let sum = |put: &dyn Fn(&mut Writer)| {
+            let mut w = Writer::default();
+            put(&mut w);
+            let mut h = Hasher64::default();
+            h.bytes(&w.buf);
+            h.finish()
+        };
+        macro_rules! each { (() $($f:ident $([$($note:tt)*])*),*) => { vec![$((stringify!($f), sum(&|w| self.$f.put(w)))),*] } }
+        let mut all = world_state!(each!());
+        all.insert(0, ("rules", sum(&|w| self.protos.put(w))));
+        all.push(("actions", sum(&|w| self.actions.put(w))));
+        all.push(("events", sum(&|w| self.events.put(w))));
+        all.push(("lands", sum(&|w| self.lands.put(w))));
+        all
     }
 
     /// Exact state, prototypes included, so a save stands on its own.
@@ -1508,8 +1539,8 @@ impl World {
             drained.iter().chain(&self.events).for_each(|e| e.put(w));
             self.lands.put(w);
         };
-        macro_rules! parts { ($($f:ident),*) => { [&head as Part, $(&|w: &mut Writer| self.$f.put(w)),*, &tail] } }
-        let parts = world_state!(parts);
+        macro_rules! parts { (() $($f:ident $([$($note:tt)*])*),*) => { [&head as Part, $(&|w: &mut Writer| self.$f.put(w)),*, &tail] } }
+        let parts = world_state!(parts!());
         WorldCopy(side_by_side(parts.len(), |i, w| parts[i](w)))
     }
 
@@ -1532,26 +1563,44 @@ impl World {
         w
     }
 
-    pub fn load(buf: &[u8]) -> Result<World, SnapError> {
-        let body = buf.len().checked_sub(8).ok_or(SnapError::Truncated)?;
-        let mut r = Reader::new(&buf[..body]);
+    /// The form of a stored world, from its first [`HEAD`] bytes. An error says why it
+    /// cannot be opened, whatever comes after them.
+    pub fn form_of(head: &[u8]) -> Result<u32, SnapError> {
+        let mut r = Reader::new(head);
         if r.u32()? != MAGIC {
             return Err(SnapError::Invalid("not a world snapshot"));
         }
-        if r.u32()? != SNAPSHOT_VERSION {
-            return Err(SnapError::Invalid("snapshot version"));
+        match r.u32()? {
+            ..form::FIRST => Err(SnapError::Invalid("older snapshot version than any that opens")),
+            f if f > form::NEWEST => Err(SnapError::Invalid("newer snapshot version")),
+            f => Ok(f),
         }
+    }
+
+    pub fn load(buf: &[u8]) -> Result<World, SnapError> {
+        World::open(buf, None).map(|o| o.0)
+    }
+
+    /// Opens a stored world of any form from [`form::FIRST`] on, and says what was done to
+    /// one that is older than today's. `rules` are those kept on this computer, for what
+    /// its own lack: see `older.rs`.
+    pub fn open(buf: &[u8], rules: Option<&Prototypes>) -> Result<(World, Option<Older>), SnapError> {
+        let form = World::form_of(buf)?;
+        let body = buf.len().checked_sub(8).ok_or(SnapError::Truncated)?;
+        let r = &mut Reader::of_form(&buf[..body], form);
+        r.take(HEAD)?;
         let mut h = Hasher64::default();
         h.bytes(&buf[..body]);
         if Reader::new(&buf[body..]).u64()? != h.finish() {
             return Err(SnapError::Invalid("snapshot is damaged"));
         }
-        let mut world = World::new(Arc::new(Prototypes::get(&mut r)?), 0);
-        macro_rules! get { ($($f:ident),*) => { $(world.$f = Snap::get(&mut r)?;)* } }
-        world_state!(get);
-        world.actions = Snap::get(&mut r)?;
-        world.events = Snap::get(&mut r)?;
-        world.lands = Snap::get(&mut r)?;
+        let mut protos = Prototypes::get(r)?;
+        let mut older = (form < form::NEWEST).then(|| Older { form, told: crate::older::fill(&mut protos, form, rules) });
+        let mut world = World::new(Arc::new(protos), 0);
+        world_state!(get_columns!(world, r, Snap));
+        world.actions = Snap::get(r)?;
+        world.events = Snap::get(r)?;
+        world.lands = Snap::get(r)?;
         // `inv` was replaced whole, so its derived table is set again.
         world.inv.set_stack_sizes(world.protos.items.iter().map(|(_, p)| p.stack_size).collect());
         if !r.is_done() {
@@ -1561,7 +1610,11 @@ impl World {
         world.ents.loaded();
         world.crafters_loaded();
         world.combat_loaded(); // combat
+        if let Some(older) = &mut older {
+            crate::older::respec(&mut world, &mut older.told);
+            crate::older::mend(&mut world, form);
+        }
         world.restock();
-        Ok(world)
+        Ok((world, older))
     }
 }

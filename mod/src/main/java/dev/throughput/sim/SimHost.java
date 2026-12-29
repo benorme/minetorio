@@ -1,6 +1,8 @@
 package dev.throughput.sim;
 
 import com.google.gson.Gson;
+import dev.throughput.CreativeTab;
+import dev.throughput.Goods;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.nat.ChunkData;
@@ -19,7 +21,9 @@ import dev.throughput.world.Cliff;
 import dev.throughput.world.FactoryLand;
 import dev.throughput.world.Gallery;
 import dev.throughput.world.Obstacles;
+import dev.throughput.world.PartBlock;
 import dev.throughput.world.Planet;
+import dev.throughput.world.Reach;
 import dev.throughput.world.Relief;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Shore;
@@ -59,6 +63,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -71,7 +76,7 @@ import org.jspecify.annotations.Nullable;
  * Server side of the sim: owns the native world, its clock and the action
  * queue. Nothing else ticks the core or pushes actions.
  */
-public final class SimHost implements AutoCloseable {
+public final class SimHost implements AutoCloseable, PartBlock.Finder {
 	private static final long SECOND = 1_000_000_000L;
 	private static final int RATE = 60;
 	/** Fall further behind than this and the lost time is dropped. */
@@ -79,13 +84,14 @@ public final class SimHost implements AutoCloseable {
 
 	private static volatile @Nullable SimHost active;
 	private static volatile @Nullable String unopened;
-	private static volatile @Nullable String unread;
+	private static volatile @Nullable Component unread;
 	private static volatile Consumer<String> unsavedListener = why -> {
 	};
 
 	private final MinecraftServer server;
 	private final NativeWorld world;
 	private volatile Protos protos;
+	private final Goods goods;
 	private final PlayerIds players;
 	private final WorldSync sync;
 	private final Clocks clocks;
@@ -142,12 +148,16 @@ public final class SimHost implements AutoCloseable {
 	private final Saver saver = new Saver(this::saved);
 	/** The last save did not reach the disk. */
 	private volatile boolean unsaved;
+	/** The form of the factory on the disk while that is an older one, which the next save has to keep; else 0. */
+	private volatile int older;
+	private List<String> news = List.of();
 
 	private SimHost(MinecraftServer server, NativeWorld world, PlayerIds players) {
 		this.server = server;
 		this.world = world;
 		this.players = players;
 		this.protos = new Protos(world);
+		this.goods = Goods.of(this.protos, CreativeTab.MOST);
 		this.rules = new Terrain.Rules(this.protos);
 		this.purse = new PlayerPurse(players, () -> this.protos);
 		this.ledger = new Ledger(this.purse);
@@ -188,7 +198,7 @@ public final class SimHost implements AutoCloseable {
 	}
 
 	/** Why a new world here has no rules though there are some on this computer; null if it has, or there are none. */
-	public static @Nullable String unread() {
+	public static @Nullable Component unread() {
 		return unread;
 	}
 
@@ -208,9 +218,27 @@ public final class SimHost implements AutoCloseable {
 	private static NativeWorld read(Path file) throws IOException {
 		writable();
 		Names.load(file.resolve("locale.json"));
-		NativeWorld world = file.toString().endsWith(".tps") ? NativeWorld.load(file) : NativeWorld.fromBundle(file.toString());
+		NativeWorld world = file.toString().endsWith(".tps") ? stored(file) : NativeWorld.fromBundle(file.toString());
 		RuleBook.keep(file, world);
 		return world;
+	}
+
+	/**
+	 * A stored world. What the rules of one of an older form lack comes from those on this computer, if it has any. That
+	 * is decided here, by whoever has the world, and kept with it from its next save on.
+	 */
+	private static NativeWorld stored(Path file) throws IOException {
+		int form = NativeWorld.form(file);
+
+		if (form == 0) {
+			return NativeWorld.load(file);
+		}
+
+		try (NativeWorld rules = RuleBook.rules()) {
+			NativeWorld world = NativeWorld.load(file, rules);
+			Throughput.LOG.info("The factory is of form {}, which is older than this version's. What its rules did not have yet:\n{}", form, world.told());
+			return world;
+		}
 	}
 
 	/** Replaces the running world. Call on the server thread. */
@@ -283,7 +311,7 @@ public final class SimHost implements AutoCloseable {
 			}
 		} catch (IOException e) {
 			Throughput.LOG.error("The rules kept on this computer cannot be read", e);
-			unread = "The rules on this computer were kept by another version of the mod, so nothing can be built yet. Take them once more from your factory file: /throughput start <file>";
+			unread = Component.translatable("throughput.unread", Component.translatable("throughput.saves.button")).withStyle(ChatFormatting.GOLD);
 		}
 	}
 
@@ -292,21 +320,62 @@ public final class SimHost implements AutoCloseable {
 		Path file = saveFile(server);
 		unopened = null;
 
-		if (!Files.exists(file)) {
+		// One that cannot be looked at is there all the same.
+		if (Files.notExists(file)) {
 			begin(server);
-		} else {
-			Names.load(namesFile(server));
-
-			try {
-				start(server, NativeWorld.load(file), PlayerIds.load(server, playersFile(server)), RuleBook.about(rulesFile(server)));
-			} catch (IOException e) {
-				Throughput.LOG.error("Could not resume the factory; its save is left untouched", e);
-				String why = String.valueOf(e.getMessage());
-				unopened = (why.contains("snapshot version") ? "The factory in this world was saved by another version of Throughput, and this one cannot open it."
-						: "The factory in this world cannot be opened (" + why + ").")
-						+ " Its save is left as it is. To play, make a new world and open your factory there.";
-			}
+			return;
 		}
+
+		try {
+			int form = NativeWorld.form(file);
+			List<String> news = new ArrayList<>();
+
+			if (form != 0) {
+				news.add("This world is from an earlier version of Throughput and goes on in this one. As soon as it is saved, the factory as it was is kept in the world's folder, in throughput/"
+						+ Keeping.folder(file, form).getFileName() + ". Once all is well you may delete that.");
+			}
+
+			PlayerIds players = PlayerIds.load(server, playersFile(server));
+
+			if (players == null) {
+				news.add("What players were still owed in this world, and where they stood, cannot be read. The file is kept as throughput/" + Keeping.damaged(playersFile(server)) + ".");
+				players = new PlayerIds(server);
+			}
+
+			if (!Names.load(namesFile(server), RuleBook.names())) {
+				news.add("The names of things in this world cannot be read, so some may be called something else. The file is kept as throughput/" + Keeping.damaged(namesFile(server)) + ".");
+			}
+
+			SimHost host = start(server, stored(file), players, RuleBook.about(rulesFile(server)));
+			host.older = form;
+			host.news = List.copyOf(news);
+		} catch (IOException e) {
+			Throughput.LOG.error("Could not resume the factory; its save is left untouched", e);
+			unopened = unopened(String.valueOf(e.getMessage()).replace(file.toString(), "core.tps"));
+		}
+	}
+
+	/** What a player is told, and what they can do. */
+	private static String unopened(String why) {
+		if (why.contains("newer snapshot version")) {
+			return "The factory in this world was saved by a newer version of Throughput than this one, which cannot open it. Its save is left as it is. To go on with it, put the newer mod file back.";
+		}
+
+		if (why.contains("older snapshot version")) {
+			return "The factory in this world was saved by a version of Throughput that is too old for this one to open. Its save is left as it is. To play, make a new world and open your factory there.";
+		}
+
+		// What the core says of a file that is cut off or not whole; the log has its words.
+		if (why.contains("core.tps: Truncated") || why.contains("core.tps: Invalid(")) {
+			return "The factory in this world cannot be opened, because the file it was saved in is damaged. Its save is left as it is. If you have a copy of this world, play that one; otherwise make a new world.";
+		}
+
+		return "The factory in this world cannot be opened (" + why + "). Its save is left as it is.";
+	}
+
+	/** What whoever plays here has to know about how this world was opened. */
+	public List<String> news() {
+		return this.news;
 	}
 
 	private static SimHost start(MinecraftServer server, NativeWorld world, PlayerIds players, RuleBook.@Nullable About about) {
@@ -319,11 +388,13 @@ public final class SimHost implements AutoCloseable {
 		shutdown();
 		SimHost host = new SimHost(server, world, players);
 		host.about = about;
+		host.older = old == null ? 0 : old.older;
 		Surfaces.bind(host.protos.surfaces);
 		active = host;
 		host.clocks.set(host.protos, host.ticks, true);
 		host.sync.markAllLoaded();
 		host.thread.start();
+		server.getPlayerList().getPlayers().forEach(host::tellGoods);
 		return host;
 	}
 
@@ -359,7 +430,15 @@ public final class SimHost implements AutoCloseable {
 			NativeWorld.Copy copy = this.world.copy();
 			Supplier<String> names = Names.saved();
 			String players = this.players.saved(owed());
-			this.saver.write(List.of(new Saver.Entry(saveFile(this.server), copy::write), new Saver.Entry(namesFile(this.server), f -> Files.writeString(f, names.get())),
+			Path core = saveFile(this.server);
+			int form = this.older;
+			this.saver.write(List.of(new Saver.Entry(core, f -> {
+				if (form != 0) {
+					Keeping.older(core, form, Files.getFileStore(core).getUsableSpace());
+				}
+
+				copy.write(f);
+			}), new Saver.Entry(namesFile(this.server), f -> Files.writeString(f, names.get())),
 					new Saver.Entry(playersFile(this.server), f -> Files.writeString(f, players)),
 					new Saver.Entry(rulesFile(this.server), f -> Files.writeString(f, new Gson().toJson(this.about)))), copy::close);
 		} catch (IOException e) {
@@ -389,7 +468,12 @@ public final class SimHost implements AutoCloseable {
 			tellAll(Component.literal("The factory could not be saved: " + why + ". Its last good save is kept. The next save, at a pause or in a few minutes, tries again.")
 					.withStyle(ChatFormatting.RED));
 			unsavedListener.accept(why);
-		} else if (failedBefore) {
+			return;
+		}
+
+		this.older = 0;
+
+		if (failedBefore) {
 			tellAll(Component.literal("The factory is saved again.").withStyle(ChatFormatting.GREEN));
 		}
 	}
@@ -732,9 +816,17 @@ public final class SimHost implements AutoCloseable {
 	/** Pays what the core owes a player who was away, or dead. */
 	public void joined(ServerPlayer player) {
 		this.ledger.joined(this.players.id(player));
+		tellGoods(player);
 
 		if (FactoryLand.wild(FactoryLand.SURFACE)) {
 			outfit(player);
+		}
+	}
+
+	/** Whoever plays at this computer has it all at hand. */
+	private void tellGoods(ServerPlayer player) {
+		if (!this.server.isSingleplayerOwner(player.nameAndId()) && ServerPlayNetworking.canSend(player, GoodsPayload.TYPE)) {
+			ServerPlayNetworking.send(player, GoodsPayload.of(this.goods));
 		}
 	}
 
@@ -775,8 +867,7 @@ public final class SimHost implements AutoCloseable {
 
 			opened(s.surface());
 		}
-		case SimEvent.TilesChanged t ->
-				this.sync.markTiles(t.surface(), t.cx() * Layout.CHUNK, t.cz() * Layout.CHUNK, Layout.CHUNK, Layout.CHUNK);
+		case SimEvent.TilesChanged t -> this.sync.onTiles(t.surface(), t.cx(), t.cz());
 		case SimEvent.GiveItems g -> this.ledger.onGive(g.player(), new Ledger.Stack(g.item(), g.quality(), g.count()));
 		case SimEvent.Rejected r -> {
 			this.ledger.onRejected(r.player(), r.seq());
@@ -894,7 +985,7 @@ public final class SimHost implements AutoCloseable {
 		case Layout.REJECT_NO_SURFACE -> "There is no such surface";
 		case Layout.REJECT_BAD_PROTO -> "The factory does not know that";
 		case Layout.REJECT_BLOCKED -> "Something is in the way";
-		case Layout.REJECT_UNSUPPORTED -> "That cannot be done to this machine";
+		case Layout.REJECT_UNSUPPORTED -> "That cannot be done here";
 		case Layout.REJECT_BAD_RECIPE -> "This machine cannot make that";
 		case Layout.REJECT_FLUID_MIX -> "That would mix two fluids";
 		case Layout.REJECT_WRONG_FORCE -> "That belongs to another force";
@@ -992,20 +1083,30 @@ public final class SimHost implements AutoCloseable {
 
 	// ---- actions, server thread ----
 
-	/** How far from a machine's edge a player may be to work it, in tiles. */
+	/** How far from a machine's edge a player may be to work it, in tiles: further than one reaches, as both sides see the player elsewhere for a moment. */
 	private static final double REACH = 10;
+
+	/** The same for somebody whose arm another mod or a command has made longer. */
+	private static double reach(Player player) {
+		return Math.max(REACH, Scale.tiles(Reach.far(player)) + 1);
+	}
 
 	/** The place and radius are in tiles. */
 	private static boolean near(Player player, int surface, double x, double z, double radius) {
 		double dx = Math.max(0, Math.abs(Scale.tiles(player.getX()) - x) - radius);
 		double dz = Math.max(0, Math.abs(Scale.tiles(player.getZ()) - z) - radius);
 		double dy = Scale.tiles(player.getEyeY() - Surfaces.partY(surface));
-		return Surfaces.dimension(surface) == player.level().dimension() && dx * dx + dy * dy + dz * dz <= REACH * REACH;
+		return Surfaces.dimension(surface) == player.level().dimension() && dx * dx + dy * dy + dz * dz <= reach(player) * reach(player);
 	}
 
 	/** The same on both sides, so that a screen can tell what would be refused. */
 	public static boolean inReach(Player player, int surface, ChunkData.Entity e, Protos.EntityProto p) {
 		return near(player, surface, e.x() / 256.0, e.z() / 256.0, Math.max(p.w(), p.h()) / 2.0);
+	}
+
+	/** Of a tile. */
+	public static boolean inReach(Player player, int surface, int x, int z) {
+		return near(player, surface, x + 0.5, z + 0.5, 0.5);
 	}
 
 	/** Whether the player is by the entity, which must still exist. */
@@ -1032,6 +1133,15 @@ public final class SimHost implements AutoCloseable {
 		try {
 			switch (action.kind()) {
 			case Layout.AC_BUILD -> build(player, b);
+			case Layout.AC_LAY_FLOOR -> layFloor(player, b);
+			case Layout.AC_TAKE_FLOOR -> {
+				int surface = Short.toUnsignedInt(b.getShort());
+				List<Action.Spot> on = spots(player, surface, b);
+
+				if (!on.isEmpty()) {
+					send(player, Action.takeFloor(surface, on));
+				}
+			}
 			case Layout.AC_PUT_STACK -> {
 				int entity = b.getInt();
 				int role = Byte.toUnsignedInt(b.get());
@@ -1101,6 +1211,45 @@ public final class SimHost implements AutoCloseable {
 		}
 	}
 
+	/** How far round them a player gathers, in tiles, as in the original; and how high above belts they may be, in blocks: they may walk on them, and jump. */
+	private static final double ARM = 1;
+	private static final double ABOVE = 2;
+	/** When each player gathered last: once a tick is enough, whatever their game sends. */
+	private final Map<UUID, Integer> gathered = new HashMap<>();
+
+	/** Into the bag with what lies round a player: off the ground as the game has it for who walks over it, and off belts, which the core hands over. */
+	public void gather(ServerPlayer player) {
+		int now = this.server.getTickCount();
+		Integer last = this.gathered.put(player.getUUID(), now);
+
+		if (this.closing || failure() != null || player.isSpectator() || !player.isAlive() || last != null && last == now) {
+			return;
+		}
+
+		// What finds no room would lie on the ground again.
+		if (player.getInventory().getFreeSlot() < 0) {
+			player.sendOverlayMessage(Component.literal("There is no room in your bag").withStyle(ChatFormatting.GOLD));
+			return;
+		}
+
+		ServerLevel level = player.level();
+
+		for (ItemEntity e : level.getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(Scale.blocks(ARM), 1, Scale.blocks(ARM)))) {
+			e.playerTouch(player);
+		}
+
+		int own = Surfaces.of(level);
+
+		for (int surface : own >= 0 ? new int[] {own} : Surfaces.in(level).stream().mapToInt(Surfaces.Sheet::surface).toArray()) {
+			double up = player.getY() - Surfaces.partY(surface);
+
+			if (up > -1 && up < ABOVE) {
+				send(player, Action.gather(surface, (int) Math.floor(Scale.tiles(player.getX()) * Layout.FX), (int) Math.floor(Scale.tiles(player.getZ()) * Layout.FX),
+						(int) (ARM * Layout.FX)));
+			}
+		}
+	}
+
 	/** A build in an ordinary world. The level it is on becomes a surface of the core with the first machine that fits there. */
 	public void place(ServerPlayer player, PlacePayload what) {
 		ServerLevel level = player.level();
@@ -1121,8 +1270,8 @@ public final class SimHost implements AutoCloseable {
 		double dy = Scale.tiles(player.getEyeY() - what.y());
 
 		// A robot does not open a new level where nothing stands.
-		if (p == null || p.letGo() || what.y() <= level.getMinY() || what.y() > level.getMaxY() || Math.abs(dy) > REACH || this.protos.surfaces.size() >= Surfaces.MOST
-				|| Math.hypot(Scale.tiles(player.getX()) - what.x() / 256.0, Scale.tiles(player.getZ()) - what.z() / 256.0) > REACH + Math.max(p.w(), p.h())) {
+		if (p == null || p.letGo() || what.y() <= level.getMinY() || what.y() > level.getMaxY() || Math.abs(dy) > reach(player) || this.protos.surfaces.size() >= Surfaces.MOST
+				|| Math.hypot(Scale.tiles(player.getX()) - what.x() / 256.0, Scale.tiles(player.getZ()) - what.z() / 256.0) > reach(player) + Math.max(p.w(), p.h())) {
 			return;
 		}
 
@@ -1250,6 +1399,43 @@ public final class SimHost implements AutoCloseable {
 		carry(player, Action.build(surface, proto, x, z, dir, quality, forceOf(player)), cost, false);
 	}
 
+	/** One item to a tile. What the core does not lay it gives back. */
+	private void layFloor(ServerPlayer player, ByteBuffer b) {
+		int surface = Short.toUnsignedInt(b.getShort());
+		int item = Short.toUnsignedInt(b.getShort());
+		int quality = Byte.toUnsignedInt(b.get());
+		int turns = Byte.toUnsignedInt(b.get());
+		List<Action.Spot> on = spots(player, surface, b);
+		on.removeIf(s -> Bodies.buried(player.level(), s.x(), s.z()));
+		Ledger.Stack cost = null;
+
+		if (!player.hasInfiniteMaterials()) {
+			int n = this.purse.take(player, item, quality, on.size(), false);
+			on = on.subList(0, n);
+			cost = new Ledger.Stack(item, quality, n);
+		}
+
+		if (!on.isEmpty()) {
+			carry(player, Action.layFloor(surface, item, quality, turns, on), cost, false);
+		}
+	}
+
+	/** The tiles an action names, of those that the player reaches. */
+	private static List<Action.Spot> spots(ServerPlayer player, int surface, ByteBuffer b) {
+		int n = b.getInt();
+		List<Action.Spot> out = new ArrayList<>();
+
+		for (int i = 0; i < n && i < Layout.FLOORS_AT_ONCE; i++) {
+			Action.Spot s = new Action.Spot(b.getInt(), b.getInt());
+
+			if (inReach(player, surface, s.x(), s.z())) {
+				out.add(s);
+			}
+		}
+
+		return out;
+	}
+
 	/** What a player's side has seen of a surface: all that a map may show them. */
 	public Seen seen(ServerPlayer player, int surface) {
 		return this.world.querySeen(forceOf(player), surface);
@@ -1346,6 +1532,7 @@ public final class SimHost implements AutoCloseable {
 	}
 
 	/** The entity a block belongs to, or null. */
+	@Override
 	public ChunkData.@Nullable Entity at(int surface, BlockPos block) {
 		return at(surface, Scale.tile(block.getX()), Scale.tile(block.getZ()));
 	}
@@ -1358,8 +1545,13 @@ public final class SimHost implements AutoCloseable {
 
 	// ---- reads, any thread ----
 
+	@Override
 	public Protos protos() {
 		return this.protos;
+	}
+
+	public Goods goods() {
+		return this.goods;
 	}
 
 	public WorldSync sync() {
@@ -1381,6 +1573,11 @@ public final class SimHost implements AutoCloseable {
 	/** The same as the core has it this moment. No event tells of ore as it dwindles, only of what is used up. */
 	public Tiles read(int surface, int cx, int cz) {
 		return tiles(this.world.queryChunk(surface, cx, cz), surface);
+	}
+
+	/** The same, without what reaches in from the chunks round it, and nothing of it is kept: for a map, which goes through them all. */
+	public Tiles bare(int surface, int cx, int cz) {
+		return new Tiles(this.world.queryChunk(surface, cx, cz), this.protos);
 	}
 
 	/** As the core told it when it was first asked for. */

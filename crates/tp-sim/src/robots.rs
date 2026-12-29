@@ -125,24 +125,21 @@ pub struct Robots {
 }
 
 macro_rules! saved {
-    ($m:ident) => {
-        $m!(logi, ports, chests, sites, kinds, port_specs)
+    ($m:ident!($($to:tt)*)) => {
+        $m!(($($to)*) logi, ports, chests, sites, kinds, port_specs)
     };
 }
 impl Snap for Robots {
     fn put(&self, w: &mut Writer) {
-        macro_rules! put { ($($f:ident),*) => { $(self.$f.put(w);)* } }
-        saved!(put);
+        saved!(put_columns!(self, w, Snap));
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let mut s = Robots::default();
-        macro_rules! get { ($($f:ident),*) => { $(s.$f = Snap::get(r)?;)* } }
-        saved!(get);
+        saved!(get_columns!(s, r, Snap));
         Ok(s)
     }
     fn feed(&self, h: &mut Hasher64) {
-        macro_rules! feed { ($($f:ident),*) => { $(self.$f.feed(h);)* } }
-        saved!(feed);
+        saved!(feed_columns!(self, h, Snap));
     }
 }
 

@@ -20,12 +20,15 @@ import org.jspecify.annotations.Nullable;
  * as the game has them. The same on both sides, so that nothing is offered that would be refused.
  */
 public final class Reach {
+	/** One reaches so many times as far to machines as an arm is long: a factory is wide. The owner's wish 36. */
+	private static final double LONGER = 1.5;
+
 	private Reach() {
 	}
 
 	/** To machines, and to where one is built, in blocks. */
 	public static double far(Player player) {
-		return player.blockInteractionRange() * Scale.BLOCKS_PER_TILE;
+		return player.blockInteractionRange() * Scale.BLOCKS_PER_TILE * LONGER;
 	}
 
 	/** Whether a block is a machine's and within reach as such; {@code more} as in the game's own question. */

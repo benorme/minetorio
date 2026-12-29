@@ -6,7 +6,9 @@
 				"type": "throughput:sim",
 				"surface": 0,
 				"biome": "throughput:grassland",
-				"land": {}
+				"land": {
+					"generation": 1
+				}
 			}
 		},
 		"minecraft:the_end": {

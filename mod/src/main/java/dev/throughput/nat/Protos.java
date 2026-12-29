@@ -5,6 +5,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -16,26 +17,78 @@ import org.jspecify.annotations.Nullable;
 /** The core's prototype tables, read once per world. Row index is the id. */
 public final class Protos {
 	/** {@code art} is what it is drawn as if somebody put it down, or null if it is natural: see {@link Laid}. */
-	public record TileProto(String name, int ground, @Nullable String art, long mask) {
+	/** {@code item} is what one gets for taking it up, -1 if nobody has laid it; on a {@code base} there can be a floor as well; {@code next} is it turned. */
+	public record TileProto(String name, int ground, @Nullable String art, long mask, int item, boolean base, int next) {
 		public TileProto(String name, int ground, @Nullable String art) {
-			this(name, ground, art, 0);
-		}
-
-		TileProto(String name, int ground, long mask) {
-			this(name, ground, Laid.art(name), mask);
+			this(name, ground, art, 0, -1, false, -1);
 		}
 	}
 
-	/** {@code places} is the entity it builds, or -1. */
-	public record ItemProto(String name, int stackSize, int places, int flags) {
+	/** {@code places} is the entity it builds, or -1; {@code lays} the tile it lays, or -1, and {@code on} the tiles that bear it, {@link Layout#TILE_NONE} for open space. */
+	public record ItemProto(String name, int stackSize, int places, int flags, int lays, BitSet on) {
+		public ItemProto(String name, int stackSize, int places, int flags) {
+			this(name, stackSize, places, flags, -1, new BitSet());
+		}
+
 		public boolean is(int flag) {
 			return (this.flags & flag) != 0;
 		}
 	}
 
+	/** {@code kind} is a {@code Layout.AREA_*}. {@code reach} is half a side of the square, or the radius of a range, in 1/256 tile; {@code least} what is too near. */
+	public record Area(int kind, int reach, int least) {
+		/** Of one of a quality: each level lets a pole supply a tile more on every side. The core's rule, `Prototypes::pole_reach`. */
+		public int reach(QualityProto quality) {
+			return this.reach + (this.kind == Layout.AREA_POWER ? quality.level() * Layout.FX : 0);
+		}
+	}
+
+	/**
+	 * What reaches beyond a machine's own ground, of one that faces north: where an arm takes from and puts down, from its
+	 * middle in 1/256 tile; how many tiles it goes on under the ground at most and which way; and what it does all round it.
+	 */
+	public record Around(int fromX, int fromZ, int toX, int toZ, int under, int way, List<Area> areas) {
+		public static final Around NONE = new Around(0, 0, 0, 0, 0, 0, List.of());
+
+		public boolean arm() {
+			return (this.fromX | this.fromZ | this.toX | this.toZ) != 0;
+		}
+
+		public @Nullable Area area(int kind) {
+			for (Area a : this.areas) {
+				if (a.kind() == kind) {
+					return a;
+				}
+			}
+
+			return null;
+		}
+
+		static Around read(MemorySegment s, long o) {
+			if (s.byteSize() < o + 11) {
+				return NONE;
+			}
+
+			Area[] areas = new Area[u8(s, o + 10)];
+
+			for (int i = 0; i < areas.length; i++) {
+				long a = o + 11 + i * 9L;
+				areas[i] = new Area(u8(s, a), s.get(Layout.I32, a + 1), s.get(Layout.I32, a + 5));
+			}
+
+			return new Around(s.get(Layout.U16, o), s.get(Layout.U16, o + 2), s.get(Layout.U16, o + 4), s.get(Layout.U16, o + 6), u8(s, o + 8),
+					u8(s, o + 9), List.of(areas));
+		}
+	}
+
 	/** {@code entityClass} is a {@code Layout.CLASS_*}; {@code variant} a {@code Layout.BELT_*} for belts, {@code speed} theirs in 1/256 tile a tick. */
 	public record EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories,
-			int variant, int filterSlots, long mask, int speed, int points) {
+			int variant, int filterSlots, long mask, int speed, int points, Around around) {
+		public EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories,
+				int variant, int filterSlots, long mask, int speed, int points) {
+			this(name, w, h, height, flags, entityClass, moduleSlots, categories, variant, filterSlots, mask, speed, points, Around.NONE);
+		}
+
 		public EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories) {
 			this(name, w, h, height, flags, entityClass, moduleSlots, categories, 0, 0, 0, 0, -1);
 		}
@@ -154,12 +207,13 @@ public final class Protos {
 	public final int baseQuality;
 
 	public Protos(NativeWorld w) {
-		this.tiles = rows(w.protoTable(Layout.TABLE_TILES), (n, s) -> new TileProto(n, u8(s, 0), mask(s, 1)));
-		this.items = rows(w.protoTable(Layout.TABLE_ITEMS), (n, s) -> new ItemProto(n, s.get(Layout.I32, 0), id16(s, 4), u8(s, 6)));
+		this.tiles = rows(w.protoTable(Layout.TABLE_TILES), (n, s) -> s.byteSize() < 14 ? new TileProto(n, u8(s, 0), Laid.art(n), mask(s, 1), -1, false, -1)
+				: new TileProto(n, u8(s, 0), Laid.art(n), mask(s, 1), id16(s, 9), u8(s, 11) != 0, id16(s, 12)));
+		this.items = rows(w.protoTable(Layout.TABLE_ITEMS), (n, s) -> new ItemProto(n, s.get(Layout.I32, 0), id16(s, 4), u8(s, 6), s.byteSize() < 11 ? -1 : id16(s, 7), on(s)));
 		this.entities = rows(w.protoTable(Layout.TABLE_ENTITIES), (n, s) -> new EntityProto(n, u8(s, 0), u8(s, 1), u8(s, 2), u8(s, 3), u8(s, 4),
 				Short.toUnsignedInt(s.get(Layout.U16, 5)), s.get(Layout.I64, 7), u8(s, 15), Short.toUnsignedInt(s.get(Layout.U16, 16)), mask(s, 18),
 				s.byteSize() < 28 ? 0 : Short.toUnsignedInt(s.get(Layout.U16, 26)),
-				s.byteSize() < 29 || u8(s, 28) == 0xFF ? -1 : u8(s, 28)));
+				s.byteSize() < 29 || u8(s, 28) == 0xFF ? -1 : u8(s, 28), Around.read(s, 29)));
 		this.surfaces = rows(w.protoTable(Layout.TABLE_SURFACES), (n, s) -> new SurfaceProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4),
 				s.get(Layout.I32, 8), s.get(Layout.I32, 12)));
 		this.fluids = rows(w.protoTable(Layout.TABLE_FLUIDS), (n, s) -> new FluidProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4)));
@@ -205,6 +259,16 @@ public final class Protos {
 	private static int id16(MemorySegment s, long o) {
 		int id = Short.toUnsignedInt(s.get(Layout.U16, o));
 		return id == 0xFFFF ? -1 : id;
+	}
+
+	private static BitSet on(MemorySegment s) {
+		BitSet out = new BitSet();
+
+		for (int i = s.byteSize() < 11 ? 0 : Short.toUnsignedInt(s.get(Layout.U16, 9)); i > 0; i--) {
+			out.set(Short.toUnsignedInt(s.get(Layout.U16, 9 + i * 2L)));
+		}
+
+		return out;
 	}
 
 	private static RecipeProto recipe(String name, MemorySegment s) {
@@ -336,6 +400,23 @@ public final class Protos {
 
 	public @Nullable ItemProto item(int id) {
 		return id >= 0 && id < this.items.size() ? this.items.get(id) : null;
+	}
+
+	/** The tile an item lays, turned so many times, or -1. */
+	public int laid(int item, int turns) {
+		int t = item(item) == null ? -1 : item(item).lays();
+
+		for (int i = 0; t >= 0 && i < (turns & 15); i++) {
+			t = this.tiles.get(t).next();
+		}
+
+		return t;
+	}
+
+	/** Whether an item's floor can be laid on a tile and makes a difference. Open space round a platform has no tile. */
+	public boolean goesOn(int item, int turns, int tile, boolean space) {
+		int t = laid(item, turns);
+		return t >= 0 && t != tile && (space || tile != Layout.TILE_NONE) && item(item).on().get(tile);
 	}
 
 	/** Tiles along the longest side of the largest entity. */

@@ -316,6 +316,20 @@ public final class Relief {
 		return this.taken != null && (this.taken[at(Scale.tile(blockX), Scale.tile(blockZ))] >> Math.floorMod(blockZ, n) * n + Math.floorMod(blockX, n) & 1) != 0;
 	}
 
+	/** A number for how the lakes lie in a square of tiles: another one if any of their columns would come out deeper or less deep. */
+	int shape(int tileX, int tileZ, int size) {
+		int h = 1;
+
+		for (int z = tileZ - 1; this.level != null && z <= tileZ + size; z++) {
+			for (int x = tileX - 1; x <= tileX + size; x++) {
+				int i = at(x, z);
+				h = (h * 31 + this.level[i]) * 31 + this.taken[i];
+			}
+		}
+
+		return h;
+	}
+
 	boolean flat() {
 		return this.level == null;
 	}

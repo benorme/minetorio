@@ -2,7 +2,7 @@
 //! totals are derived and are rebuilt by [`Logi::rebuild`].
 
 use crate::*;
-use tp_base::{Hasher64, Reader, SnapError, Snapshot, StateHash, Writer};
+use tp_base::{feed_columns, get_columns, put_columns, take_specs, Hasher64, Reader, SnapError, Snapshot, StateHash, Writer};
 
 pub(crate) trait Field: Sized {
     fn put(&self, w: &mut Writer);
@@ -88,8 +88,9 @@ const VERSION: u8 = 1;
 
 /// Every saved column of [`Logi`], in order.
 macro_rules! columns {
-    ($m:ident) => {
+    ($m:ident!($($to:tt)*)) => {
         $m!(
+            ($($to)*)
             now, next_seq, tuning, robot_specs, port_specs, forces, stacks, ports, free_ports, nets, points,
             free_points, slots, free_slots, jobs, free_jobs, robots, tasks, free_robots
         )
@@ -102,27 +103,26 @@ impl Snapshot for Logi {
     fn save(&self, w: &mut Writer) {
         assert!(self.out.effects.is_empty() && self.out.wakes.is_empty() && self.due.is_empty());
         w.u8(VERSION);
-        macro_rules! put { ($($f:ident),*) => { $(self.$f.put(w);)* } }
-        columns!(put);
+        columns!(put_columns!(self, w, Field));
     }
 
     fn load(r: &mut Reader<'_>) -> Result<Self, SnapError> {
-        if r.u8()? != VERSION {
+        if r.u8()? > VERSION {
             return Err(SnapError::Invalid("logi version"));
         }
         let mut s = Logi::default();
-        macro_rules! get { ($($f:ident),*) => { $(s.$f = Field::get(r)?;)* } }
-        columns!(get);
+        columns!(get_columns!(s, r, Field));
         s.validate()?;
         s.rebuild();
         Ok(s)
     }
 }
 
+take_specs!(Logi, Field: tuning, robot_specs, port_specs);
+
 impl StateHash for Logi {
     fn state_hash(&self, h: &mut Hasher64) {
-        macro_rules! feed { ($($f:ident),*) => { $(self.$f.feed(h);)* } }
-        columns!(feed);
+        columns!(feed_columns!(self, h, Field));
     }
 }
 

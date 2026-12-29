@@ -86,6 +86,11 @@ state_enum! {
         /// A force sees the chunks up to `reach` around this one, as one of its
         /// players is there. Only the host says so.
         23 => See { surface: SurfaceId, force: ForceId, cx: i32, cy: i32, reach: u8 },
+        /// Lay an item's floor on tiles, `(x, y)`, turned so many times: one item
+        /// for each. Where it does not go, the item comes back.
+        21 => LayFloor { surface: SurfaceId, item: ItemId, quality: QualityId, turns: u8, tiles: Vec<Pos> },
+        /// Take up what was laid on tiles, down to what is under it.
+        22 => TakeFloor { surface: SurfaceId, tiles: Vec<Pos> },
         // --- circuits ---
         /// Add or cut a red or green wire.
         40 => WireSignal { a: WireEnd, b: WireEnd, green: bool, on: bool },
@@ -139,6 +144,9 @@ state_enum! {
         /// they carry. Nothing moves in here: it is counted, and may be what a
         /// technology waits for. `surface` is where they stand, or `NONE`.
         81 => Handmade { surface: SurfaceId, recipe: RecipeId, quality: QualityId, times: u32 },
+        /// Hand the player all that lies on belts within `reach`, in 1/256 tile, of
+        /// a place, which is where they stand. Only the host says so.
+        82 => Gather { surface: SurfaceId, pos: Pos, reach: u32 },
         // --- combat ---
         /// Targets a turret shoots at first, best first, by prototype; with
         /// `only` it spares all others.

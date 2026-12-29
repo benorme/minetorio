@@ -441,7 +441,7 @@ impl Snapshot for Circuits {
     }
 
     fn load(r: &mut Reader<'_>) -> Res<Self> {
-        if r.u8()? != VERSION {
+        if r.u8()? > VERSION {
             return bad("circuit version");
         }
         let mut c = Circuits::new(0, SignalTable::default());

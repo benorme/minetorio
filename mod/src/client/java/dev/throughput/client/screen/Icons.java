@@ -34,13 +34,20 @@ final class Icons {
 
 		@Override
 		public void over(GuiGraphicsExtractor g, int x, int y) {
-			for (int i = 0; i < this.marks; i++) {
-				diamond(g, x + i % 3 * 3, y + 12 - i / 3 * 3, 2, 0xFF2A2433);
-			}
+			Icons.marks(g, this.marks, x, y);
+		}
+	}
 
-			for (int i = 0; i < this.marks; i++) {
-				diamond(g, x + 1 + i % 3 * 3, y + 13 - i / 3 * 3, 1, BETTER);
-			}
+	/** How far above the ordinary a thing is, over the lower left of its picture. */
+	static void marks(GuiGraphicsExtractor g, int level, int x, int y) {
+		int n = Math.clamp(level, 0, 5);
+
+		for (int i = 0; i < n; i++) {
+			diamond(g, x + i % 3 * 3, y + 12 - i / 3 * 3, 2, 0xFF2A2433);
+		}
+
+		for (int i = 0; i < n; i++) {
+			diamond(g, x + 1 + i % 3 * 3, y + 13 - i / 3 * 3, 1, BETTER);
 		}
 	}
 
@@ -116,11 +123,15 @@ final class Icons {
 	/** As many diamonds as things of that quality have, in the middle; a grey one for the ordinary. */
 	static Icon grade(Protos p, int quality) {
 		int n = quality == p.baseQuality ? 0 : Math.clamp(p.qualities.get(quality).level(), 1, 5);
-		return (g, f, x, y) -> {
-			for (int i = 0; i < Math.max(1, n); i++) {
-				diamond(g, x + 8 - 2 * Math.clamp(n, 1, 3) + i % 3 * 4, y + (n > 3 ? 8 : 6) - i / 3 * 4, 1, n == 0 ? 0xFF606060 : BETTER);
-			}
-		};
+		return (g, f, x, y) -> grade(g, n, x, y);
+	}
+
+	static void grade(GuiGraphicsExtractor g, int level, int x, int y) {
+		int n = Math.clamp(level, 0, 5);
+
+		for (int i = 0; i < Math.max(1, n); i++) {
+			diamond(g, x + 8 - 2 * Math.clamp(n, 1, 3) + i % 3 * 4, y + (n > 3 ? 8 : 6) - i / 3 * 4, 1, n == 0 ? 0xFF606060 : BETTER);
+		}
 	}
 
 	/** One of Minecraft's own. */

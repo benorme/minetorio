@@ -34,10 +34,11 @@ mod, and at whatever Factorio has changed in what mods can ask, before it is let
 | None: only the machines, for a new world, base game only | fetched | tried |
 | With Space Age, on a computer without it | refused: "played with Space Age, which the Factorio on this computer does not have" | by test, and tried with that same Factorio |
 | Written by a newer Factorio than the one here | refused: "Update Factorio, then copy again" | by test |
-| Written by 1.0 to 2.0 | let through; Factorio brings the copy up to date by itself, as when a player opens it | not tried: there was no such save |
+| Written by 1.1.0, 1.1.2, 1.2.0, 1.2.19, 2.0.0, 2.0.7, 2.0.22, 2.0.69 | opens; Factorio brings the copy up to date by itself, as when a player opens it | tried up to the finished copy, one small save of each; not opened in Minecraft |
+| Written by 1.0 | let through | not tried: there was no such save |
 | Older than 1.0 | refused: "too old"; it has to be opened and saved with a version in between | Factorio's own refusal: tried with a save that only claims to be so old |
-| With mods from the portal | refused, and the mods are named | by test |
-| Damaged, or just being written | refused in plain words | by test |
+| With mods from the portal | refused, and the mods are named | tried, with a save made with a small mod of our own. Not tried with one from the portal |
+| Damaged, or just being written | refused in plain words | tried, with a save cut in half |
 
 Mods are refused because the mod would have to have a model and a rule for each of their machines. Copying such a save
 without its mods would silently leave part of the factory out.
@@ -51,7 +52,7 @@ one the player has open. What is left over is cleared away then too. Tried with 
 | What | State |
 |---|---|
 | Mac with an Apple chip | works |
-| Mac with an Intel chip | the core builds, and the tests of the core and of the mod pass, on a machine of GitHub's. **Not tried: the game with a window, and the real Factorio** |
+| Mac with an Intel chip | the core builds, and the tests of the core and of the mod pass, on a machine of GitHub's. The half of Factorio that is for Intel copied a small save on a Mac with an Apple chip, through Apple's translator. **Not tried: the game with a window, and the real Factorio on such a Mac** |
 | Windows | the same, copying a save with a made-up Factorio included. **Not tried: the game with a window, and copying with the real Factorio.** Factorio is looked for where Steam and its own installer put it |
 | Linux | our tests run there, those that play the game too, with a made-up Factorio. Never tried with the real one |
 

@@ -229,7 +229,7 @@ pub fn protos() -> Prototypes {
     ])
     .unwrap();
     let ent = |n: &str, w: u8, h: u8, data: EntityData| {
-        let mined = vec![(id("ash"), 1)];
+        let mined = vec![Product::plain(id("ash"), 1)];
         (n.to_string(), EntityProto { w, h, kind: KindId::NONE, turns: true, solid: true, mask: 1, mined, fluid_boxes: vec![], data })
     };
     let bench = |speed: f64, slots: u16| {

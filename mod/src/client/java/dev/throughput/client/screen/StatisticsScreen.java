@@ -482,9 +482,7 @@ public final class StatisticsScreen extends Screen {
 			return "All planets";
 		}
 
-		String name = Names.surface(s).getString();
-		// One of the game's worlds may have machines at several heights, each with a surface of its own.
-		return !height(s).isEmpty() && this.surfaces.stream().anyMatch(o -> !o.equals(s) && world(o).equals(world(s))) ? name + ", y " + height(s) : name;
+		return Names.surface(s, this.surfaces);
 	}
 
 	/** Of a surface in one of the game's own worlds that world, else nothing. */

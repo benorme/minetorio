@@ -63,6 +63,11 @@ public interface SimClient {
 	 */
 	Statics fresh(int surface, int cx, int cz);
 
+	/** The same for a map, which goes through all chunks there are: without what reaches in from those round it, and kept nowhere. */
+	default Statics bare(int surface, int cx, int cz) {
+		return fresh(surface, cx, cz);
+	}
+
 	/** What the player's own side has seen of a surface. May wait for the core: not for the client's own thread. */
 	default @Nullable Seen seen(int surface) {
 		return null;

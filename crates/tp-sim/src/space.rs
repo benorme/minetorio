@@ -126,24 +126,21 @@ pub struct Sky {
 }
 
 macro_rules! saved {
-    ($m:ident) => {
-        $m!(core, platforms, places, docks, silos, bays, thrusters, collectors, moved, marks, free_marks)
+    ($m:ident!($($to:tt)*)) => {
+        $m!(($($to)*) core, platforms, places, docks, silos, bays, thrusters, collectors, moved, marks, free_marks)
     };
 }
 impl Snap for Sky {
     fn put(&self, w: &mut Writer) {
-        macro_rules! put { ($($f:ident),*) => { $(self.$f.put(w);)* } }
-        saved!(put);
+        saved!(put_columns!(self, w, Snap));
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let mut s = Sky::default();
-        macro_rules! get { ($($f:ident),*) => { $(s.$f = Snap::get(r)?;)* } }
-        saved!(get);
+        saved!(get_columns!(s, r, Snap));
         Ok(s)
     }
     fn feed(&self, h: &mut Hasher64) {
-        macro_rules! feed { ($($f:ident),*) => { $(self.$f.feed(h);)* } }
-        saved!(feed);
+        saved!(feed_columns!(self, h, Snap));
     }
 }
 

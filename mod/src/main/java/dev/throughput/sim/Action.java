@@ -32,7 +32,7 @@ public record Action(byte kind, byte[] payload) {
 	public boolean allowedForPlayers() {
 		return switch (this.kind) {
 		case Layout.AC_CREATE_SURFACE, Layout.AC_SET_TILES, Layout.AC_SET_DAY, Layout.AC_SET_ORE, Layout.AC_SET_OBSTACLES,
-				Layout.AC_OPEN_SURFACE, Layout.AC_OPEN_LAND, Layout.AC_OPEN_CHUNKS, Layout.AC_SEE -> false;
+				Layout.AC_OPEN_SURFACE, Layout.AC_OPEN_LAND, Layout.AC_OPEN_CHUNKS, Layout.AC_SEE, Layout.AC_GATHER -> false;
 		default -> true;
 		};
 	}
@@ -41,7 +41,7 @@ public record Action(byte kind, byte[] payload) {
 	public int limit() {
 		return switch (this.kind) {
 		case Layout.AC_SET_CONTROL, Layout.AC_SET_COMBINATOR, Layout.AC_SET_DEVICE, Layout.AC_SET_REQUESTS, Layout.AC_SET_STOP,
-				Layout.AC_SET_SCHEDULE -> MAX_SETTINGS;
+				Layout.AC_SET_SCHEDULE, Layout.AC_LAY_FLOOR, Layout.AC_TAKE_FLOOR -> MAX_SETTINGS;
 		default -> MAX_PAYLOAD;
 		};
 	}
@@ -138,6 +138,11 @@ public record Action(byte kind, byte[] payload) {
 		return new Action(Layout.AC_HANDMADE, buf(9).putShort((short) surface).putShort((short) recipe).put((byte) quality).putInt(times).array());
 	}
 
+	/** The player this is sent for gets all that lies on belts within {@code reach} of a place, all in 1/256 tile. */
+	public static Action gather(int surface, int x, int z, int reach) {
+		return new Action(Layout.AC_GATHER, buf(14).putShort((short) surface).putInt(x).putInt(z).putInt(reach).array());
+	}
+
 	/** {@code length} in ticks, {@code strength} in 1/65536, the rest in 1/2^24 day. */
 	public record Day(int phase, int length, int dusk, int evening, int morning, int dawn, int strength) {
 	}
@@ -184,6 +189,27 @@ public record Action(byte kind, byte[] payload) {
 	public static Action openSurface(String name) {
 		byte[] utf = name.getBytes(StandardCharsets.UTF_8);
 		return new Action(Layout.AC_OPEN_SURFACE, buf(4 + utf.length).putInt(utf.length).put(utf).array());
+	}
+
+	/** A tile of the ground. */
+	public record Spot(int x, int z) {
+	}
+
+	/** Lays an item's floor, turned so many times: one item to a tile. */
+	public static Action layFloor(int surface, int item, int quality, int turns, List<Spot> tiles) {
+		ByteBuffer b = buf(10 + tiles.size() * 8).putShort((short) surface).putShort((short) item).put((byte) quality).put((byte) turns);
+		return new Action(Layout.AC_LAY_FLOOR, spots(b, tiles));
+	}
+
+	/** Takes up what has been laid, down to what is under it. */
+	public static Action takeFloor(int surface, List<Spot> tiles) {
+		return new Action(Layout.AC_TAKE_FLOOR, spots(buf(6 + tiles.size() * 8).putShort((short) surface), tiles));
+	}
+
+	private static byte[] spots(ByteBuffer b, List<Spot> tiles) {
+		b.putInt(tiles.size());
+		tiles.forEach(t -> b.putInt(t.x).putInt(t.z));
+		return b.array();
 	}
 
 	/** A new surface whose land is made up, chunk by chunk as they are opened. */

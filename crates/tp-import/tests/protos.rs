@@ -26,6 +26,8 @@ const SMALL: &str = r#"{
   },
   "character": {"somebody": {"crafting_categories": ["crafting"]}},
   "container": {"hopper": {"collision_box": [[-0.7, -0.35], [0.7, 0.35]], "inventory_size": 12, "minable": {"result": "zinc-peg"}}},
+  "simple-entity": {"boulder": {"collision_box": [[-1.5, -1], [1.5, 1]], "minable": {"results": [
+              {"type": "item", "name": "wax-log", "amount_min": 19, "amount_max": 25}, {"type": "item", "name": "zinc-peg", "amount": 2, "probability": 0.5}]}}},
   "furnace": {"oven": {"collision_box": [[-1.2, -1.2], [1.2, 1.2]], "crafting_speed": 2, "crafting_categories": ["smelting"], "energy_usage": "90kW",
               "energy_source": {"type": "burner", "fuel_inventory_size": 1}, "source_inventory_size": 1, "result_inventory_size": 1}},
   "inserter": {"grabber": {"collision_box": [[-0.15, -0.15], [0.15, 0.15]], "rotation_speed": 0.014, "pickup_position": [0, -1], "insert_position": [0, 1.2],
@@ -62,6 +64,9 @@ fn small_set_parses_to_exact_integers() {
     assert_eq!(p.recipe_for_input(c.categories, p.item("zinc-peg").unwrap()), p.recipe("melt"));
     let EntityData::Inserter { pickup, drop, source, .. } = &ent("grabber").data else { panic!() };
     assert_eq!((*pickup, *drop, source.drain), (Pos::new(0, -256), Pos::new(0, 307), 6_666_667));
+    let gives = |name| ent(name).mined.iter().map(|m| (m.item, m.min, m.max, m.is_fixed())).collect::<Vec<_>>();
+    let (wax, peg) = (p.item("wax-log").unwrap(), p.item("zinc-peg").unwrap());
+    assert_eq!((gives("boulder"), gives("hopper")), (vec![(wax, 19, 25, false), (peg, 2, 2, false)], vec![(peg, 1, 1, true)]));
     assert!(matches!(ent("slats").data, EntityData::Belt { kind: 0, speed: 8, .. }));
     let (pond, loam) = (p.tile("pond").unwrap(), p.tile("loam").unwrap());
     assert_ne!(p.tiles[pond.idx()].mask & ent("oven").mask, 0);
@@ -72,6 +77,37 @@ fn small_set_parses_to_exact_integers() {
 }
 
 /// Molten ground and nothing at all both collide like water as well.
+/// The lists a player picks from: groups, rows and what stands in them by the orders given, not by name; without what
+/// the game hides and what only a cursor can hold.
+#[test]
+fn what_can_be_picked_stands_in_its_group_and_row() {
+    use tp_sim::signals::SignalKind;
+    let p = parse(
+        r#"{
+      "item-group": {"wares": {"name": "wares", "order": "b"}, "tools": {"name": "tools", "order": "a"}},
+      "item-subgroup": {"raw": {"name": "raw", "group": "wares", "order": "a"}, "made": {"name": "made", "group": "wares", "order": "b"},
+                        "blunt": {"name": "blunt", "group": "tools", "order": "z"}},
+      "quality": {"base": {"level": 0}},
+      "item": {
+        "awl": {"name": "awl", "type": "item", "stack_size": 1, "subgroup": "blunt", "order": "b"},
+        "maul": {"name": "maul", "type": "item", "stack_size": 1, "subgroup": "blunt", "order": "a"},
+        "bung": {"name": "bung", "type": "item", "stack_size": 1, "subgroup": "made"},
+        "clay": {"name": "clay", "type": "item", "stack_size": 1, "subgroup": "raw", "flags": ["always-show"]},
+        "ghoul": {"name": "ghoul", "type": "item", "stack_size": 1, "subgroup": "raw", "hidden": true},
+        "lasso": {"name": "lasso", "type": "item", "stack_size": 1, "subgroup": "raw", "flags": ["only-in-cursor", "not-stackable"]}
+      },
+      "fluid": {"brine": {"name": "brine", "subgroup": "raw", "order": "z"}}
+    }"#,
+    )
+    .unwrap();
+    let name = |kind: u8, i: u16| if kind == SignalKind::Item as u8 { p.items.name(i as usize) } else { p.fluids.name(i as usize) };
+    let shown: Vec<_> = p.signals.places.iter().map(|at| (p.signals.groups[at.group as usize].as_str(), at.row, name(at.kind, at.index))).collect();
+    assert_eq!(shown, [("tools", 0, "maul"), ("tools", 0, "awl"), ("wares", 1, "clay"), ("wares", 1, "brine"), ("wares", 2, "bung")]);
+    // A circuit can still carry what is hidden, and shows it in its place.
+    let order: Vec<_> = p.signals.order.iter().filter(|o| o.0 == SignalKind::Item as u8).map(|o| name(o.0, o.1)).collect();
+    assert_eq!(order, ["maul", "awl", "clay", "ghoul", "lasso", "bung"]);
+}
+
 #[test]
 fn lava_and_the_void_are_told_from_water_and_earth() {
     let tile = |layers: &str| {

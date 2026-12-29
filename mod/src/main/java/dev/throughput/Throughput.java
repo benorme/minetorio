@@ -6,6 +6,8 @@ import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Land;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
+import dev.throughput.sim.GatherPayload;
+import dev.throughput.sim.GoodsPayload;
 import dev.throughput.sim.HandPayload;
 import dev.throughput.sim.HandsPayload;
 import dev.throughput.sim.Action;
@@ -83,6 +85,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -105,7 +108,7 @@ public final class Throughput implements ModInitializer {
 	public static BiPredicate<Player, InteractionHand> placer = (player, hand) -> false;
 
 	public static final Block PART = block("part", PartBlock::new, 0.4f,
-			BlockBehaviour.Properties.of().noOcclusion().pushReaction(PushReaction.IMMOVEABLE).mapColor(s -> s.getValue(PartBlock.LOOK).map));
+			BlockBehaviour.Properties.of().noOcclusion().isSuffocating((s, l, p) -> false).isViewBlocking((s, l, p, e) -> false).pushReaction(PushReaction.IMMOVEABLE).mapColor(s -> s.getValue(PartBlock.LOOK).map));
 	public static final Block ORE = block("ore", OreBlock::new, -1,
 			BlockBehaviour.Properties.of().noOcclusion().noCollision().replaceable().pushReaction(PushReaction.POPPED).mapColor(s -> s.getValue(PartBlock.LOOK).map));
 	/** The ground of the fields of ore in ordinary worlds. */
@@ -191,7 +194,7 @@ public final class Throughput implements ModInitializer {
 			@Override
 			public InteractionResult use(Level level, Player player, InteractionHand hand) {
 				if (SimHost.active() == null && player instanceof ServerPlayer p && holds(p, hand)) {
-					p.sendOverlayMessage(Component.literal("There is no factory in this world: /throughput says how to begin"));
+					p.sendOverlayMessage(Component.literal("There are no machines in this world yet: /throughput says how to get them"));
 				}
 
 				return SimHost.active() != null && (!level.isClientSide() || placer.test(player, hand)) ? InteractionResult.SUCCESS : InteractionResult.PASS;
@@ -201,16 +204,21 @@ public final class Throughput implements ModInitializer {
 
 	/** The Minecraft form of a sim item. Equal items always stack. */
 	public static ItemStack stack(Protos protos, int item, int quality, int count) {
-		Protos.ItemProto p = protos.item(item);
-		ItemStack stack = new ItemStack(ITEM, count);
-		stack.set(SIM_ITEM, p.name());
+		return stack(protos.item(item).name(), quality != protos.baseQuality && quality < protos.qualities.size() ? protos.qualities.get(quality).name() : null, count);
+	}
 
-		if (quality != protos.baseQuality && quality < protos.qualities.size()) {
-			stack.set(SIM_QUALITY, protos.qualities.get(quality).name());
+	/** {@code quality} is null for the ordinary one. */
+	public static ItemStack stack(String item, @Nullable String quality, int count) {
+		ItemStack stack = new ItemStack(ITEM, count);
+		stack.set(SIM_ITEM, item);
+
+		if (quality != null) {
+			stack.set(SIM_QUALITY, quality);
 		}
 
 		return stack;
 	}
+
 
 	/** Hands out copies of {@code one} in stacks Minecraft accepts; overflow is dropped at the feet. */
 	public static void give(ServerPlayer player, ItemStack one, int count) {
@@ -286,6 +294,17 @@ public final class Throughput implements ModInitializer {
 		PayloadTypeRegistry.serverboundPlay().register(PickPayload.TYPE, PickPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(PickPayload.TYPE, (payload, context) -> PickPayload.handle(payload, context.player()));
 
+		PayloadTypeRegistry.clientboundPlay().register(GoodsPayload.TYPE, GoodsPayload.CODEC);
+
+		PayloadTypeRegistry.serverboundPlay().register(GatherPayload.TYPE, GatherPayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(GatherPayload.TYPE, (payload, context) -> {
+			SimHost host = SimHost.active();
+
+			if (host != null) {
+				host.gather(context.player());
+			}
+		});
+
 		PayloadTypeRegistry.clientboundPlay().register(HandsPayload.TYPE, HandsPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(HandPayload.TYPE, HandPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(HandPayload.TYPE, (payload, context) -> {
@@ -317,18 +336,20 @@ public final class Throughput implements ModInitializer {
 
 			if (host != null) {
 				host.joined(player);
+				host.news().forEach(line -> player.sendSystemMessage(Component.literal(line).withStyle(ChatFormatting.GOLD)));
 
 				// Who has never left has never been here before.
-				if (player.gameMode().isSurvival() && player.getStats().getValue(Stats.CUSTOM.get(Stats.LEAVE_GAME)) == 0 && Sites.grows(player.level())) {
+				if (player.gameMode().isSurvival() && player.getStats().getValue(Stats.CUSTOM.get(Stats.LEAVE_GAME)) == 0
+						&& (WorldKind.now().kind() == WorldKind.Kind.FLAT || Sites.grows(player.level()))) {
 					// Of ore nobody says anything: it is found with one's eyes and the map, as in the original. The owner's word.
 					player.sendSystemMessage(Component.literal("Press ").append(Component.keybind("key.throughput.hands")).append(" to make machines by hand").withStyle(ChatFormatting.GRAY));
 				}
 			} else if (SimHost.unopened() != null) {
 				player.sendSystemMessage(Component.literal(SimHost.unopened()).withStyle(ChatFormatting.RED));
 			} else if (SimHost.unread() != null) {
-				player.sendSystemMessage(Component.literal(SimHost.unread()).withStyle(ChatFormatting.GOLD));
+				player.sendSystemMessage(SimHost.unread());
 			} else if (SimHost.unheard()) {
-				TpCommands.about().forEach(player::sendSystemMessage);
+				TpCommands.about(player.level().getServer().isDedicatedServer()).forEach(player::sendSystemMessage);
 			}
 		});
 		ServerPlayerEvents.LEAVE.register(player -> {

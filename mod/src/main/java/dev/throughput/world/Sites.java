@@ -141,12 +141,13 @@ public final class Sites {
 	/** What a patch holds, by patch, of those somebody has asked about. */
 	private final Map<Long, Long> amounts = new ConcurrentHashMap<>();
 
-	Sites(ChunkGenerator generator, ChunkGeneratorStructureState structures, LevelHeightAccessor height) {
+	/** {@code generation}: of the land's numbers, as the world was begun with. */
+	Sites(ChunkGenerator generator, ChunkGeneratorStructureState structures, LevelHeightAccessor height, int generation) {
 		this.generator = generator;
 		this.structures = structures;
 		this.random = structures.randomState();
 		this.seed = structures.getLevelSeed();
-		this.land = new Land(settings(this.seed));
+		this.land = new Land(settings(this.seed, generation));
 		this.height = height;
 		this.zeroX = Scale.tile(structures.getDimensionOrigin().getMiddleBlockX());
 		this.zeroZ = Scale.tile(structures.getDimensionOrigin().getMiddleBlockZ());
@@ -162,7 +163,7 @@ public final class Sites {
 		ChunkGeneratorStructureState key = level.getChunkSource().getGeneratorState();
 
 		synchronized (LEVELS) {
-			return LEVELS.computeIfAbsent(key, k -> new Sites(level.getChunkSource().getGenerator(), k, level));
+			return LEVELS.computeIfAbsent(key, k -> new Sites(level.getChunkSource().getGenerator(), k, level, WorldKind.now().land()));
 		}
 	}
 
@@ -405,8 +406,8 @@ public final class Sites {
 	}
 
 	/** As measured, but uranium and oil are something to set out for. */
-	static Land.Settings settings(long seed) {
-		return Land.Settings.usual(seed).withLeast(Land.Ore.URANIUM, 400).withLeast(Land.Ore.OIL, 300);
+	static Land.Settings settings(long seed, int generation) {
+		return Land.Settings.usual(seed).of(generation).withLeast(Land.Ore.URANIUM, 400).withLeast(Land.Ore.OIL, 300);
 	}
 
 	/** The height of the ground that suits a place best, and how much is wrong with the place, 0 if it will do. */

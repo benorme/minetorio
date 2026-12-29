@@ -114,7 +114,7 @@ public final class Hologram {
 			BakedTpModel ramp = p.name().equals("rail-ramp") ? models.named("rail-ramp", TrackKit.RAMP_WIDTH, TrackKit.RAMP_LENGTH) : null;
 
 			if (ramp != null) {
-				return new Hologram(all(models, ramp.model), ramp.model.turn());
+				return new Hologram(all(models, ramp.model, ramp.model.posed()), ramp.model.turn());
 			}
 
 			// One straight piece, from the middle of its north edge to that of its south edge.
@@ -131,13 +131,16 @@ public final class Hologram {
 		}
 
 		TpModel m = models.get(p).model;
-		return new Hologram(all(models, m), m.turn());
+		// Pictures have an arm turned aside. Before it stands it points the way the arrow does, to where it will put things down. The owner's wish 40.
+		return new Hologram(all(models, m, p.around().arm() ? m.posed(TpModel.Driver.ARM_ROT, ACROSS) : m.posed()), m.turn());
 	}
 
-	/** All of a model as it is pictured, its moving parts too. */
-	private static List<float[]> all(Models models, TpModel m) {
+	/** Half a turn from where an arm takes. */
+	private static final float ACROSS = 0.5f;
+
+	/** All of a model, its moving parts too, each where {@code posed} has it. */
+	private static List<float[]> all(Models models, TpModel m, Matrix4f[] posed) {
 		List<float[]> out = new ArrayList<>();
-		Matrix4f[] posed = m.posed();
 		Vector3f v = new Vector3f();
 
 		for (int i = 0; i < posed.length; i++) {
@@ -184,20 +187,21 @@ public final class Hologram {
 	/**
 	 * Draws one. The pose stands at the middle of its footprint on the ground, {@code x, y, z}
 	 * blocks from the eye; {@code w} is how wide the footprint is from side to side, in blocks,
-	 * and {@code d} how deep from front to back.
+	 * and {@code d} how deep from front to back. {@code seen}, from 0 to 1, is how much of it is to be seen.
 	 */
-	public static void submit(SubmitNodeCollector out, PoseStack pose, double x, double y, double z, Protos.EntityProto p, int dir, float w, float d, Tone tone) {
+	public static void submit(SubmitNodeCollector out, PoseStack pose, double x, double y, double z, Protos.EntityProto p, int dir, float w, float d, Tone tone, float seen) {
+		if (seen <= 0) {
+			return;
+		}
+
 		Hologram h = of(p);
 		pose.pushPose();
 		pose.translate(x, y, z);
 		RenderType textured = RenderTypes.entityTranslucentEmissive(TextureAtlas.LOCATION_BLOCKS);
 
-		if (p.arrow(dir) >= 0) {
-			TextureAtlasSprite plain = Models.current().plain();
-			Matrix4f at = place(p.arrow(dir), h.top, w, d, -x, -y, -z);
-			out.submitCustomGeometry(pose, textured, (in, to) -> arrow(in.pose(), at, to, plain, tone.arrow, 1));
-			// Over the shape and whatever else stands before it, it shows through, as a name does.
-			out.order(THROUGH).submitCustomGeometry(pose, RenderTypes.textSeeThrough(TextureAtlas.LOCATION_BLOCKS), (in, to) -> arrow(in.pose(), at, to, plain, tone.arrow, 0.7f));
+		// An arm has its marks where it takes from and where it puts down, see mark.
+		if (p.arrow(dir) >= 0 && !p.around().arm()) {
+			flat(out, pose, Mark.ARROW, place(p.arrow(dir), h.top, w, d, -x, -y, -z), faint(tone.arrow, seen));
 		}
 
 		pose.pushPose();
@@ -208,10 +212,153 @@ public final class Hologram {
 		float ex = (float) (-x * Math.cos(angle) - z * Math.sin(angle));
 		float ez = (float) (x * Math.sin(angle) - z * Math.cos(angle));
 		float ey = (float) -y;
-		out.submitCustomGeometry(pose, textured, (at, to) -> h.put(at.pose(), to, ex, ey, ez, tone.texture, true));
-		out.order(GLOW).submitCustomGeometry(pose, RenderTypes.lightning(), (at, to) -> h.put(at.pose(), to, ex, ey, ez, tone.glow, false));
+		out.submitCustomGeometry(pose, textured, (at, to) -> h.put(at.pose(), to, ex, ey, ez, faint(tone.texture, seen), true));
+		out.order(GLOW).submitCustomGeometry(pose, RenderTypes.lightning(), (at, to) -> h.put(at.pose(), to, ex, ey, ez, faint(tone.glow, seen), false));
 		pose.popPose();
 		pose.popPose();
+	}
+
+	/** Of a floor's stripes, how far apart they start and how wide they are, in blocks along the edge of the tile. */
+	private static final float APART = 1;
+	private static final float WIDE = 0.35f;
+
+	/** A tile of floor, thin and flat; the pose stands at its corner. {@code stripes} lean to the right or left, or there are none if 0. */
+	public static void tile(SubmitNodeCollector out, PoseStack pose, int stripes, Tone tone) {
+		float n = Scale.BLOCKS_PER_TILE;
+		out.submitCustomGeometry(pose, RenderTypes.lightning(), (at, to) -> {
+			flat(at.pose(), to, 0.02f, tone.texture & 0xFFFFFF | (tone.texture >>> 25) << 24, 0, n, 0, n);
+
+			for (float x = -n + APART / 4; stripes != 0 && x < n; x += APART) {
+				// From the far edge to the near one, cut off at the sides.
+				float a = stripes < 0 ? x : x + n;
+				float b = stripes < 0 ? x + n : x;
+				stripe(at.pose(), to, 0.03f, tone.arrow, a, b, n);
+			}
+		});
+	}
+
+	private static void flat(Matrix4f pose, VertexConsumer to, float y, int argb, float x0, float x1, float z0, float z1) {
+		corner(pose, to, x0, y, z0, argb);
+		corner(pose, to, x0, y, z1, argb);
+		corner(pose, to, x1, y, z1, argb);
+		corner(pose, to, x1, y, z0, argb);
+	}
+
+	/** Cut into slices, each of which stays inside the tile. */
+	private static void stripe(Matrix4f pose, VertexConsumer to, float y, int argb, float far, float near, float n) {
+		int slices = 16;
+
+		for (int i = 0; i < slices; i++) {
+			float z0 = n * i / slices;
+			float z1 = n * (i + 1) / slices;
+			float x = far + (near - far) * (i + 0.5f) / slices;
+			float x0 = Math.clamp(x, 0, n);
+			float x1 = Math.clamp(x + WIDE, 0, n);
+
+			if (x1 > x0) {
+				flat(pose, to, y, argb, x0, x1, z0, z1);
+			}
+		}
+	}
+
+	private static int faint(int argb, float seen) {
+		return argb & 0xFFFFFF | (int) ((argb >>> 24) * Math.min(1, seen)) << 24;
+	}
+
+	/** Over the shape and whatever else stands before it, it shows through, as a name does. */
+	private static void flat(SubmitNodeCollector out, PoseStack pose, Mark mark, Matrix4f at, int argb) {
+		TextureAtlasSprite plain = Models.current().plain();
+		out.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(TextureAtlas.LOCATION_BLOCKS), (in, to) -> flat(in.pose(), mark, at, to, plain, argb, 1));
+		out.order(THROUGH).submitCustomGeometry(pose, RenderTypes.textSeeThrough(TextureAtlas.LOCATION_BLOCKS), (in, to) -> flat(in.pose(), mark, at, to, plain, argb, 0.7f));
+	}
+
+	/** What stands on a tile this high at most, in blocks, has the mark of an arm on top; in what is taller it shows through, at about the height of the arm's hand. */
+	private static final float HAND = 0.6f;
+	private static final float MARKED = 0.85f;
+
+	/**
+	 * The mark of an arm on a tile it works on: a line across the way it takes from, an arrow the way it puts down. {@code x, y, z}
+	 * is the middle of the tile on the ground, in blocks from the eye, and {@code top} how high what stands there is.
+	 */
+	public static void mark(SubmitNodeCollector out, PoseStack pose, double x, double y, double z, float top, Mark mark, int dir, Tone tone, float seen) {
+		if (seen <= 0) {
+			return;
+		}
+
+		pose.pushPose();
+		pose.translate(x, y, z);
+		flat(out, pose, mark, lay(dir * Math.PI / 8, 0, 0, (top <= LOW ? top : HAND) + 0.1f, MARKED, -x, -y, -z), faint(tone.arrow, seen));
+		pose.popPose();
+	}
+
+	/** Rectangles on the ground, of x0, z0, x1, z1 each in tiles from {@code x, z}. {@code through}: also behind and under what stands there, fainter. */
+	public static void sheets(SubmitNodeCollector out, PoseStack pose, double x, double y, double z, float[] rects, int argb, boolean through) {
+		if (rects.length == 0 || argb >>> 24 == 0) {
+			return;
+		}
+
+		TextureAtlasSprite plain = Models.current().plain();
+		pose.pushPose();
+		pose.translate(x, y, z);
+		out.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(TextureAtlas.LOCATION_BLOCKS), (in, to) -> sheets(in.pose(), to, plain, rects, argb));
+
+		if (through) {
+			out.order(THROUGH).submitCustomGeometry(pose, RenderTypes.textSeeThrough(TextureAtlas.LOCATION_BLOCKS), (in, to) -> sheets(in.pose(), to, plain, rects, faint(argb, 0.45f)));
+		}
+
+		pose.popPose();
+	}
+
+	private static void sheets(Matrix4f pose, VertexConsumer to, TextureAtlasSprite plain, float[] r, int argb) {
+		Vector3f v = new Vector3f();
+
+		for (int i = 0; i < r.length; i += 4) {
+			for (int k = 0; k < 4; k++) {
+				// Anticlockwise from above, which is the side one sees.
+				pose.transformPosition((float) Scale.blocks(r[i + (k == 0 || k == 1 ? 0 : 2)]), 0, (float) Scale.blocks(r[i + (k == 0 || k == 3 ? 1 : 3)]), v);
+				point(to, plain, v, argb);
+			}
+		}
+	}
+
+	private static void corner(Matrix4f pose, VertexConsumer to, float x, float y, float z, int argb) {
+		Vector3f v = pose.transformPosition(x, y, z, new Vector3f());
+		to.addVertex(v.x, v.y, v.z).setColor(argb);
+	}
+
+	/** A band along a circle on the ground, of radii in tiles; from a radius of nothing it is a disc. */
+	public static void ring(SubmitNodeCollector out, PoseStack pose, double x, double y, double z, float inner, float outer, int argb, boolean through) {
+		TextureAtlasSprite plain = Models.current().plain();
+		pose.pushPose();
+		pose.translate(x, y, z);
+		out.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(TextureAtlas.LOCATION_BLOCKS), (in, to) -> ring(in.pose(), to, plain, inner, outer, argb));
+
+		if (through) {
+			out.order(THROUGH).submitCustomGeometry(pose, RenderTypes.textSeeThrough(TextureAtlas.LOCATION_BLOCKS), (in, to) -> ring(in.pose(), to, plain, inner, outer, faint(argb, 0.45f)));
+		}
+
+		pose.popPose();
+	}
+
+	private static void ring(Matrix4f pose, VertexConsumer to, TextureAtlasSprite plain, float inner, float outer, int argb) {
+		// Corners that stand out by a finger's breadth at most.
+		int n = Math.clamp((int) (outer * 4), 32, 256);
+		Vector3f v = new Vector3f();
+
+		for (int i = 0; i < n; i++) {
+			double a = Math.TAU * i / n;
+			double b = Math.TAU * (i + 1) / n;
+			double[] corners = {a, inner, b, inner, b, outer, a, outer};
+
+			for (int k = 0; k < 8; k += 2) {
+				pose.transformPosition((float) (Math.sin(corners[k]) * Scale.blocks(corners[k + 1])), 0, (float) (-Math.cos(corners[k]) * Scale.blocks(corners[k + 1])), v);
+				point(to, plain, v, argb);
+			}
+		}
+	}
+
+	private static void point(VertexConsumer to, TextureAtlasSprite plain, Vector3f v, int argb) {
+		to.addVertex(v.x, v.y, v.z, argb, (plain.getU0() + plain.getU1()) / 2, (plain.getV0() + plain.getV1()) / 2, OverlayTexture.NO_OVERLAY, LightCoordsUtil.FULL_BRIGHT, 0, 1, 0);
 	}
 
 	/** Up to this many blocks something is drawn as it is; what is larger is fainter, as it has more faces behind each other, and fills the view. */
@@ -274,11 +421,23 @@ public final class Hologram {
 		return Math.max(0, Math.max(Math.min(Math.min(a, b), Math.min(c, d)) - at, at - Math.max(Math.max(a, b), Math.max(c, d))));
 	}
 
-	/** The outline of an arrow that points north, from its tip clockwise: x and z in blocks. */
-	private static final float[] ARROW = {0, -0.72f, 0.56f, -0.06f, 0.19f, -0.06f, 0.19f, 0.66f, -0.19f, 0.66f, -0.19f, -0.06f, -0.56f, -0.06f};
+	/** Something flat with a dark rim, of outlines from the north clockwise, x and z in blocks, and the faces of its top as places in them. */
+	public enum Mark {
+		/** It points north. */
+		ARROW(new float[] {0, -0.72f, 0.56f, -0.06f, 0.19f, -0.06f, 0.19f, 0.66f, -0.19f, 0.66f, -0.19f, -0.06f, -0.56f, -0.06f}, new int[] {0, 6, 1, 1, 5, 4, 3, 2}),
+		/** Across. */
+		LINE(new float[] {0.78f, -0.13f, 0.78f, 0.13f, -0.78f, 0.13f, -0.78f, -0.13f}, new int[] {3, 2, 1, 0});
+
+		final float[] outline;
+		final int[] faces;
+
+		Mark(float[] outline, int[] faces) {
+			this.outline = outline;
+			this.faces = faces;
+		}
+	}
+
 	private static final float LONG = 0.72f;
-	/** The faces of its top, head and shaft, as places in that outline. */
-	private static final int[] FACES = {0, 6, 1, 1, 5, 4, 3, 2};
 	/** How thick it is, and how far its dark rim stands out. */
 	private static final float THICK = 0.1f;
 	private static final float RIM = 0.07f;
@@ -302,10 +461,12 @@ public final class Hologram {
 			off = d / 2 - 0.15 - LONG * size;
 		}
 
-		double x = Math.sin(angle) * off;
-		double z = -Math.cos(angle) * off;
+		return lay(angle, Math.sin(angle) * off, -Math.cos(angle) * off, low ? top + 0.1f : 0.1f, size, eyeX, eyeY, eyeZ);
+	}
+
+	/** At a place on the ground and so high above it, turned by an angle from north and leaning towards the eye. */
+	private static Matrix4f lay(double angle, double x, double z, float up, float size, double eyeX, double eyeY, double eyeZ) {
 		double far = Math.max(1e-3, Math.hypot(eyeX - x, eyeZ - z));
-		float up = low ? top + 0.1f : 0.1f;
 		double lean = 0;
 		double rise = 0;
 
@@ -319,31 +480,42 @@ public final class Hologram {
 				.rotate((float) lean, (float) ((eyeZ - z) / far), 0, (float) ((x - eyeX) / far)).rotateY((float) -angle).scale(size);
 	}
 
-	private static void arrow(Matrix4f pose, Matrix4f at, VertexConsumer to, TextureAtlasSprite plain, int argb, float share) {
+	private static void flat(Matrix4f pose, Mark mark, Matrix4f at, VertexConsumer to, TextureAtlasSprite plain, int argb, float share) {
 		Matrix4f all = new Matrix4f(pose).mul(at);
 		int light = argb & 0xFFFFFF | (int) ((argb >>> 24) * share) << 24;
-		int dark = DARK | (int) (0xE0 * share) << 24;
-		int n = ARROW.length / 2;
+		int dark = DARK | (int) (0xE0 * share * (argb >>> 24) / 0xF0) << 24;
+		int n = mark.outline.length / 2;
 
-		for (int i : FACES) {
-			corner(all, to, plain, i, 1 + RIM * 2, -THICK, dark);
+		for (int i : mark.faces) {
+			corner(all, to, plain, mark, i, true, -THICK, dark);
 		}
 
 		for (int i = 0; i < n; i++) {
 			int next = (i + 1) % n;
-			corner(all, to, plain, i, 1, 0, dark);
-			corner(all, to, plain, next, 1, 0, dark);
-			corner(all, to, plain, next, 1 + RIM * 2, -THICK, dark);
-			corner(all, to, plain, i, 1 + RIM * 2, -THICK, dark);
+			corner(all, to, plain, mark, i, false, 0, dark);
+			corner(all, to, plain, mark, next, false, 0, dark);
+			corner(all, to, plain, mark, next, true, -THICK, dark);
+			corner(all, to, plain, mark, i, true, -THICK, dark);
 		}
 
-		for (int i : FACES) {
-			corner(all, to, plain, i, 1, 0, light);
+		for (int i : mark.faces) {
+			corner(all, to, plain, mark, i, false, 0, light);
 		}
 	}
 
-	private static void corner(Matrix4f all, VertexConsumer to, TextureAtlasSprite plain, int i, float size, float y, int argb) {
-		Vector3f v = all.transformPosition(ARROW[i * 2] * size, y, ARROW[i * 2 + 1] * size, new Vector3f());
-		to.addVertex(v.x, v.y, v.z, argb, (plain.getU0() + plain.getU1()) / 2, (plain.getV0() + plain.getV1()) / 2, OverlayTexture.NO_OVERLAY, LightCoordsUtil.FULL_BRIGHT, 0, 1, 0);
+	private static void corner(Matrix4f all, VertexConsumer to, TextureAtlasSprite plain, Mark mark, int i, boolean rim, float y, int argb) {
+		float x = mark.outline[i * 2];
+		float z = mark.outline[i * 2 + 1];
+
+		if (rim && mark == Mark.LINE) {
+			// It is thin: a share of its width would not be seen.
+			x += Math.signum(x) * RIM;
+			z += Math.signum(z) * RIM;
+		} else if (rim) {
+			x *= 1 + RIM * 2;
+			z *= 1 + RIM * 2;
+		}
+
+		point(to, plain, all.transformPosition(x, y, z, new Vector3f()), argb);
 	}
 }

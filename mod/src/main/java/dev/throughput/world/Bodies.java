@@ -15,9 +15,9 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Who stands where a machine is to go. As with the game's own blocks, nobody is built over: somebody
- * else's place is refused, and who builds is set out beside the machine. It would be in their way too
- * often otherwise, as it is several blocks wide and lies about the block they point at.
+ * Who stands where a machine is to go. As with the game's own blocks, nobody is built over: no place is
+ * offered that somebody stands on, oneself included, and somebody else's is refused. Who builds and has
+ * stepped onto it before it was there is set out beside the machine, as is anybody for a robot.
  */
 public final class Bodies {
 	/** What one walks onto without a jump, in blocks: belts and track are in nobody's way. */
@@ -60,8 +60,13 @@ public final class Bodies {
 		return !PartBlock.swims(p) && !PartBlock.overridden(p) && in(body, y, x, z, x + Scale.block(e.width(p)), z + Scale.block(e.depth(p)), (bx, bz) -> v.column(e, p, bx, bz));
 	}
 
+	/** A player who is where a machine is to go, whoever builds it, or null: nothing is offered that would stand on somebody, or on oneself. */
+	public static @Nullable Player at(Level level, int y, ChunkData.Entity e, Protos.EntityProto p) {
+		return other(level, null, y, e, p);
+	}
+
 	/** Another player than the builder who is where a machine is to go, or null. The same on both sides, so that its outline tells. */
-	public static @Nullable Player other(Level level, Player builder, int y, ChunkData.Entity e, Protos.EntityProto p) {
+	public static @Nullable Player other(Level level, @Nullable Player builder, int y, ChunkData.Entity e, Protos.EntityProto p) {
 		for (Player o : level.players()) {
 			if (o != builder && !o.isSpectator() && in(o.getBoundingBox(), y, e, p)) {
 				return o;
@@ -69,6 +74,14 @@ public final class Bodies {
 		}
 
 		return null;
+	}
+
+	/** Whether somebody is in the ground of a tile, as in a lake or a hole, and would be buried if it were filled. What lives in water does not count. */
+	public static boolean buried(Level level, int tileX, int tileZ) {
+		int x = Scale.block(tileX);
+		int z = Scale.block(tileZ);
+		AABB in = new AABB(x, Terrain.SOIL_Y, z, x + Scale.BLOCKS_PER_TILE, Surfaces.PART_Y - STEP, z + Scale.BLOCKS_PER_TILE);
+		return !level.getEntitiesOfClass(LivingEntity.class, in, b -> !b.isSpectator() && !b.isPassenger() && !b.canBreatheUnderwater()).isEmpty();
 	}
 
 	/** Sets out whoever is where a machine has just been built, by a player or by a robot. Where nobody is, no animal is looked for. */

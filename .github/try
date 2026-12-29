@@ -1,0 +1,13 @@
+game
+game -Ponly=PlacingClientTest
+game -Ponly=FloorsClientTest
+game -Ponly=OlderWorldTest
+game -Ponly=WorldsTest
+game -Ponly=FlatWorldTest
+game -Ponly=InteractionClientTest
+game -Ponly=TwoPlayersTest
+game -Ponly=SurviveTest
+game -Ponly=GuestClientTest -Pguest
+java
+rust
+windows java

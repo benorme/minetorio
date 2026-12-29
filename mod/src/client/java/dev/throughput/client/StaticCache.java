@@ -26,6 +26,8 @@ public final class StaticCache {
 	private final SimClient sim;
 	/** Futures, so that dropping a chunk never waits for one being read. */
 	private final ConcurrentHashMap<Key, CompletableFuture<SimClient.Statics>> chunks = new ConcurrentHashMap<>();
+	/** What was true of chunks that an event has dropped, until they are read again. */
+	private final ConcurrentHashMap<Key, SimClient.Statics> before = new ConcurrentHashMap<>();
 	private final AtomicInteger version = new AtomicInteger();
 	/** Chunks with ore, in the order in which they are looked at again, and which those are. */
 	private final ConcurrentLinkedQueue<Key> mined = new ConcurrentLinkedQueue<>();
@@ -50,6 +52,11 @@ public final class StaticCache {
 				try {
 					SimClient.Statics s = this.sim.chunk(surface, cx, cz);
 					mine.complete(s);
+
+					// Not if it has been dropped again meanwhile.
+					if (this.chunks.get(key) == mine) {
+						this.before.remove(key);
+					}
 
 					if (s.left() != null && this.watched.add(key)) {
 						this.mined.add(key);
@@ -83,6 +90,17 @@ public final class StaticCache {
 		return null;
 	}
 
+	/**
+	 * Like {@link #peek}, but while a chunk is being read again after an event, what was true before it. For whoever
+	 * keeps in mind what they have asked for, and must not take a chunk that is just being read for an empty one.
+	 */
+	public SimClient.@Nullable Statics latest(int surface, int cx, int cz) {
+		// First, for reading takes it away once the new one is there.
+		SimClient.Statics old = this.before.get(new Key(surface, cx, cz));
+		SimClient.Statics now = peek(surface, cx, cz);
+		return now != null ? now : old;
+	}
+
 	public ChunkData.@Nullable Entity at(int surface, int x, int z) {
 		return at(chunk(surface, x >> 5, z >> 5), x, z);
 	}
@@ -92,7 +110,7 @@ public final class StaticCache {
 		return peekAt(surface, Scale.tile(block.getX()), Scale.tile(block.getZ()));
 	}
 
-	private static ChunkData.@Nullable Entity at(SimClient.Statics s, int x, int z) {
+	static ChunkData.@Nullable Entity at(SimClient.Statics s, int x, int z) {
 		int i = s.coverage()[ChunkData.index(x, z)];
 		return i == 0 ? null : s.entities()[i - 1];
 	}
@@ -163,7 +181,15 @@ public final class StaticCache {
 	void invalidate(int surface, int minX, int minZ, int maxX, int maxZ) {
 		for (int cz = minZ >> 5; cz <= maxZ >> 5; cz++) {
 			for (int cx = minX >> 5; cx <= maxX >> 5; cx++) {
-				this.chunks.remove(new Key(surface, cx, cz));
+				Key key = new Key(surface, cx, cz);
+				CompletableFuture<SimClient.Statics> was = this.chunks.get(key);
+
+				// Kept before it is dropped, so that at no moment there is neither.
+				if (was != null && was.isDone() && !was.isCompletedExceptionally()) {
+					this.before.put(key, was.join());
+				}
+
+				this.chunks.remove(key);
 			}
 		}
 

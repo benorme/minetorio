@@ -114,6 +114,17 @@ pub struct Run {
 }
 
 impl Run {
+    /// Where an item `at` units from the start of the line is, near enough to take it up, in whole
+    /// numbers alone. On a bend that is the middle of the piece.
+    pub(crate) fn place(&self, at: i32) -> Pos {
+        if self.bend != BeltShape::Straight {
+            return self.centre;
+        }
+        let along = self.from + at * self.run / self.len.max(1);
+        let ((dx, dy), (rx, ry)) = (self.dir.step(), self.dir.rotated(4).step());
+        Pos::new(self.centre.x + along * dx + self.right * rx, self.centre.y + along * dy + self.right * ry)
+    }
+
     /// An item `at` units from the start of the line that moved `velocity`.
     #[inline]
     pub fn item(&self, at: i32, velocity: i32, payload: Payload) -> BeltItem {

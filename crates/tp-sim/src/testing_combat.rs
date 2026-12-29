@@ -111,7 +111,7 @@ pub fn add(mut p: Prototypes) -> Prototypes {
     ];
     let mut rows: Vec<(String, EntityProto)> = p.entities.iter().map(|(n, e)| (n.into(), e.clone())).collect();
     for (name, w, data) in new {
-        let mined = names.contains(&name).then(|| (item(name), 1)).into_iter().collect();
+        let mined = names.contains(&name).then(|| Product::plain(item(name), 1)).into_iter().collect();
         let mut fluid_boxes = vec![];
         if name == "zzz-spray" {
             let ports = vec![PipePort { pos: Pos::new(-FX / 2, FX / 2), dir: Dir::W, underground: 0 }];

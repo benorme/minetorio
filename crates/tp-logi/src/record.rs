@@ -1,10 +1,11 @@
 //! Struct and enum declarations that know how to save themselves.
 
 /// A struct whose fields are saved and hashed in order. Fields after `derived`
-/// are neither; loading gives them their default.
+/// are neither; loading gives them their default. What a field is in a file of an older form
+/// stands behind its type: see [`tp_base::stored`].
 macro_rules! record {
     ($(#[$m:meta])* $v:vis struct $name:ident {
-        $($(#[$fm:meta])* $fv:vis $f:ident: $t:ty,)*
+        $($(#[$fm:meta])* $fv:vis $f:ident: $t:ty $([$($note:tt)*])*,)*
     } $(derived { $($(#[$dm:meta])* $d:ident: $dt:ty,)* })?) => {
         $(#[$m])*
         $v struct $name {
@@ -17,7 +18,7 @@ macro_rules! record {
             }
             fn get(r: &mut tp_base::Reader<'_>) -> Result<Self, tp_base::SnapError> {
                 Ok($name {
-                    $($f: $crate::snap::Field::get(r)?,)*
+                    $($f: tp_base::stored!(r, $crate::snap::Field, $t, $([$($note)*])*),)*
                     $($($d: Default::default(),)*)?
                 })
             }

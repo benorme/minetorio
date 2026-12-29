@@ -159,7 +159,7 @@ impl Snapshot for Fluids {
     }
 
     fn load(r: &mut Reader<'_>) -> Result<Self, SnapError> {
-        check(r.u8()? == VERSION, "fluid version")?;
+        check(r.u8()? <= VERSION, "fluid version")?;
         let mut f = Fluids::default();
         for _ in 0..r.u32()? {
             let mut n = Node {

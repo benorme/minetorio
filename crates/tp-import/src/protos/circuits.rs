@@ -56,12 +56,14 @@ pub(super) fn fill(p: &mut Prototypes, root: &Value) -> Res<()> {
         let order = |x: &Value| (x["order"].as_str().unwrap_or("").to_string(), name(x));
         [order(group), order(sub), (of("order").unwrap_or("").to_string(), name(v))]
     };
+    // The game's own lists leave out what is hidden, and nobody can hold what exists only while something is done with it.
+    let shown = |v: &Value| !flag(v, "hidden", false) && !list(&v["flags"]).iter().any(|f| f.as_str() == Some("only-in-cursor"));
     let mut places: Vec<([(String, String); 3], u8, u16)> = Vec::new();
     let mut order = |kind: SignalKind, rows: &mut dyn Iterator<Item = (Option<usize>, &Value)>| {
-        let mut all: Vec<_> = rows.filter_map(|(i, v)| Some((place(v, &Value::Null), i? as u16))).collect();
+        let mut all: Vec<_> = rows.filter_map(|(i, v)| Some((place(v, &Value::Null), i? as u16, shown(v)))).collect();
         all.sort();
-        p.signals.order.extend(all.iter().map(|&(_, i)| (kind as u8, i)));
-        places.extend(all.into_iter().map(|(at, i)| (at, kind as u8, i)));
+        p.signals.order.extend(all.iter().map(|&(_, i, _)| (kind as u8, i)));
+        places.extend(all.into_iter().filter(|at| at.2).map(|(at, i, _)| (at, kind as u8, i)));
     };
     let mut virtuals = category(root, "virtual-signal").map(|(n, v)| (p.virtual_signals.find(n), v));
     order(SignalKind::Virtual, &mut virtuals);

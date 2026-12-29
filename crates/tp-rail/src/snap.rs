@@ -417,7 +417,7 @@ impl Snapshot for Rail {
     }
 
     fn load(r: &mut Reader<'_>) -> Result<Self, SnapError> {
-        ensure(r.u8()? == VERSION, "rail version")?;
+        ensure(r.u8()? <= VERSION, "rail version")?;
         let now = r.u64()?;
         let mut f = [0u32; 13];
         for v in &mut f {

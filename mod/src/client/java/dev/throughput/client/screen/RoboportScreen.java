@@ -8,7 +8,7 @@ import dev.throughput.world.SimMenu;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 
-/** A roboport: the robots docked in it by kind, its repair kits and its pads. */
+/** A roboport: the robots docked in it by kind, its repair packs and its pads. */
 final class RoboportScreen extends MachineScreen {
 	RoboportScreen(SimMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title);
@@ -40,6 +40,6 @@ final class RoboportScreen extends MachineScreen {
 
 	@Override
 	protected String nameOf(EntityDetail.Inventory inv) {
-		return inv.role() == Layout.ROLE_MAIN ? "Repair kits" : super.nameOf(inv);
+		return inv.role() == Layout.ROLE_MAIN ? "Repair packs" : super.nameOf(inv);
 	}
 }

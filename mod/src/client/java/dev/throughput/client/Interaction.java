@@ -23,6 +23,7 @@ import dev.throughput.world.Reach;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.Volume;
+import java.util.Arrays;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -30,6 +31,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
 import net.fabricmc.fabric.api.event.client.player.ClientPlayerBlockBreakEvents;
+import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -60,8 +62,9 @@ public final class Interaction {
 	private static final int BLOCKED = 0xFFC03028;
 	/** What has been asked for and is not there yet. */
 	private static final int ASKED = 0x807CC8FF;
-	/** Around the machine looked at: as faint as the game's own outline. */
-	private static final int HOVER = 0x66000000;
+	/** Around the machine looked at: fainter than the game's own outline, as it is so much larger. The owner's wish 37. */
+	private static final int HOVER = 0x59000000;
+	private static final float HOVER_WIDTH = 2;
 	private static final int HOVER_STRONG = 0xFF57FFE1;
 
 	/** What the player is looking at, refreshed every tick. */
@@ -82,8 +85,10 @@ public final class Interaction {
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(Interaction::tick);
 		HudElementRegistry.addLast(Throughput.id("target"), Interaction::hud);
+		HudElementRegistry.addLast(Throughput.id("ore"), OreLabel::hud);
 		LevelRenderEvents.COLLECT_SUBMITS.register(Interaction::outline);
 		LevelRenderEvents.BEFORE_BLOCK_OUTLINE.register(Interaction::hover);
+		AttackBlockCallback.EVENT.register(Flooring::attack);
 		Throughput.placer = Placing::place;
 		Dig.seen = (level, pos) -> {
 			ThroughputClient.View v = ThroughputClient.view(level);
@@ -206,7 +211,9 @@ public final class Interaction {
 	private static void use(Minecraft mc) {
 		statistics(mc);
 		rotate(mc);
+		Gathering.tick(mc);
 		Placing.begin(mc);
+		Flooring.begin(mc);
 
 		if (carriage >= 0 && mc.gui.screen() == null && ghost(mc) == null) {
 			while (mc.options.keyUse.consumeClick()) {
@@ -242,7 +249,7 @@ public final class Interaction {
 			z = Scale.tile(pos.getZ());
 			entity = mc.level.getBlockState(pos).is(Throughput.PART) ? ThroughputClient.id(mc.level, pos) : -1;
 
-			if (entity < 0 && (Surfaces.of(mc.level) < 0 || view.statics().ore(view.surface(), x, z) < 0)) {
+			if (entity < 0 && (Surfaces.of(mc.level) < 0 || !mc.level.getBlockState(pos).is(Throughput.LAID) && view.statics().ore(view.surface(), x, z) < 0)) {
 				return false;
 			}
 		}
@@ -272,6 +279,9 @@ public final class Interaction {
 		target = carriage >= 0 ? view.sim().detail(carriage) : on < 0 ? null : view.sim().detail(on);
 
 		Placing.tick(mc);
+		Flooring.tick(mc);
+		Beyond.tick(mc, target);
+		OreLabel.tick(mc, target != null);
 	}
 
 	/** The machine turned last, the way it was asked to face, and when. What is known of it is a few ticks old, so the next press goes on from here. */
@@ -291,7 +301,7 @@ public final class Interaction {
 			int step = mc.hasShiftDown() ? 12 : 4;
 			ThroughputClient.View view = ThroughputClient.view(mc.level);
 
-			if (!Placing.turn(mc, step)) {
+			if (!Placing.turn(mc, step) && !Flooring.turn(mc)) {
 				if (target == null || view == null) {
 					continue;
 				}
@@ -327,6 +337,45 @@ public final class Interaction {
 		return Placing.ghost(mc);
 	}
 
+	/** For tests: what the shapes before one builds take, in the middle of so many times: of a tick, and when all round has to be gathered anew. */
+	public static String cost(Minecraft mc) {
+		long[] same = new long[2000];
+		long[] anew = new long[60];
+
+		for (int i = 0; i < same.length; i++) {
+			long t = System.nanoTime();
+			Beyond.tick(mc, target);
+			OreLabel.tick(mc, target != null);
+			same[i] = System.nanoTime() - t;
+		}
+
+		for (int i = 0; i < anew.length; i++) {
+			Beyond.forget();
+			long t = System.nanoTime();
+			Beyond.tick(mc, target);
+			anew[i] = System.nanoTime() - t;
+		}
+
+		Arrays.sort(same);
+		Arrays.sort(anew);
+		return same[1000] / 1000.0 + " us a tick, " + anew[30] / 1000.0 + " us anew, at most " + anew[59] / 1000.0 + ", shown " + Arrays.toString(Beyond.shown());
+	}
+
+	/** For tests: how many tiles of each {@code Layout.AREA_*} of what stands round here are shown, and turrets for their range. */
+	public static int[] areas() {
+		return Beyond.shown();
+	}
+
+	/** For tests: how much of the shape of what is in hand is to be seen, from 0 to 1. */
+	public static float presence() {
+		return Placing.presence();
+	}
+
+	/** For tests: what is said of the ore under the crosshair, or null. */
+	public static @Nullable String ore() {
+		return OreLabel.text();
+	}
+
 	/** One outline around the whole machine instead of one of its many blocks; true leaves it to the game. */
 	private static boolean hover(LevelSubmitContext context, BlockOutlineRenderState block) {
 		Minecraft mc = Minecraft.getInstance();
@@ -340,9 +389,13 @@ public final class Interaction {
 
 		Protos.EntityProto p = e == null ? null : view.sim().entity(e.proto());
 
-		if (p == null || ghost(mc) != null) {
-			// What is about to be built has an outline of its own, and there is never more than one.
-			return ghost(mc) == null;
+		// What is about to be built has an outline of its own, and there is never more than one. While one digs it is that of what one digs.
+		if (ghost(mc) != null && !Placing.digs()) {
+			return false;
+		}
+
+		if (p == null) {
+			return Flooring.spot(mc) == null;
 		}
 
 		Vec3 cam = context.levelState().cameraRenderState.pos;
@@ -355,7 +408,7 @@ public final class Interaction {
 				(cliff == null ? Scale.block(e.minZ(p)) : cliff.first(e.z())) - cam.z);
 		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0, 0, 0, cliff == null ? Scale.block(e.width(p)) : cliff.side(), height(p, e),
 				cliff == null ? Scale.block(e.depth(p)) : cliff.side()),
-				RenderTypes.lines(), block.highContrast() ? HOVER_STRONG : HOVER, 3, block.isTranslucent());
+				RenderTypes.linesTranslucent(), block.highContrast() ? HOVER_STRONG : HOVER, block.highContrast() ? 3 : HOVER_WIDTH, block.isTranslucent());
 		pose.popPose();
 		return false;
 	}
@@ -370,15 +423,31 @@ public final class Interaction {
 		Minecraft mc = Minecraft.getInstance();
 		Placing.Ghost g = ghost(mc);
 
-		if (g != null) {
-			outline(mc, context, g, g.clear() ? Hologram.Tone.CLEAR : Hologram.Tone.BLOCKED);
+		if (g != null && !Placing.digs()) {
+			outline(mc, context, g, g.clear() ? Hologram.Tone.CLEAR : Hologram.Tone.BLOCKED, Placing.presence());
 		}
 
-		Placing.eachAsked(a -> outline(mc, context, a, Hologram.Tone.ASKED));
+		Placing.eachAsked(a -> outline(mc, context, a, Hologram.Tone.ASKED, 1));
+		Beyond.draw(mc, context, g, target);
+		int stripes = Flooring.stripes(mc);
+		Vec3 cam = context.levelState().cameraRenderState.pos;
+		Flooring.each(mc, (x, z, tone) -> {
+			var pose = context.poseStack();
+			pose.pushPose();
+			pose.translate(Scale.block(x) - cam.x, Surfaces.PART_Y - cam.y, Scale.block(z) - cam.z);
+			Hologram.tile(context.submitNodeCollector(), pose, stripes, tone);
+			context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0.03, 0.02, 0.03, Scale.BLOCKS_PER_TILE - 0.03, 0.021, Scale.BLOCKS_PER_TILE - 0.03),
+					RenderTypes.lines(), color(tone), 2, true);
+			pose.popPose();
+		});
 	}
 
-	/** What is to be built, in its own shape, and round it the ground it will take. */
-	private static void outline(Minecraft mc, LevelSubmitContext context, Placing.Ghost g, Hologram.Tone tone) {
+	private static int color(Hologram.Tone tone) {
+		return tone == Hologram.Tone.BLOCKED ? BLOCKED : tone == Hologram.Tone.ASKED ? ASKED : CLEAR;
+	}
+
+	/** What is to be built, in its own shape, so much of it as {@code seen} says, and round it the ground it will take. */
+	private static void outline(Minecraft mc, LevelSubmitContext context, Placing.Ghost g, Hologram.Tone tone, float seen) {
 		SimClient sim = ThroughputClient.any();
 		Protos.EntityProto p = sim == null ? null : sim.entity(g.proto());
 
@@ -389,11 +458,11 @@ public final class Interaction {
 		Vec3 cam = context.levelState().cameraRenderState.pos;
 		var pose = context.poseStack();
 		Hologram.submit(context.submitNodeCollector(), pose, g.x() * Scale.FX - cam.x, g.y() + 0.01 - cam.y, g.z() * Scale.FX - cam.z, p, g.dir(),
-				Scale.block((g.dir() & 7) == 4 ? g.d() : g.w()), Scale.block((g.dir() & 7) == 4 ? g.w() : g.d()), tone);
+				Scale.block((g.dir() & 7) == 4 ? g.d() : g.w()), Scale.block((g.dir() & 7) == 4 ? g.w() : g.d()), tone, seen);
 		pose.pushPose();
 		pose.translate(Scale.block(g.minX()) - cam.x, g.y() - cam.y, Scale.block(g.minZ()) - cam.z);
 		context.submitNodeCollector().submitShapeOutline(pose, Shapes.box(0.03, 0.02, 0.03, Scale.block(g.w()) - 0.03, 0.021, Scale.block(g.d()) - 0.03),
-				RenderTypes.lines(), tone == Hologram.Tone.BLOCKED ? BLOCKED : tone == Hologram.Tone.ASKED ? ASKED : CLEAR, 2, true);
+				RenderTypes.linesTranslucent(), color(tone), 2, true);
 		pose.popPose();
 	}
 

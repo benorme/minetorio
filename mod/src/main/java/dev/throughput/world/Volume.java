@@ -3,9 +3,17 @@ package dev.throughput.world;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicIntegerArray;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import net.minecraft.util.Util;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
@@ -26,6 +34,14 @@ public final class Volume {
 	private static final int QUARTER = CELL / 4;
 	private static final Map<Protos.EntityProto, Volume> CACHE = new ConcurrentHashMap<>();
 
+	/** Works out what stops one, a kind of machine after the other: some take a third of a second, which nobody shall wait for. */
+	private static final Executor HULLS = Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "Throughput hulls");
+		t.setDaemon(true);
+		t.setPriority(Thread.MIN_PRIORITY);
+		return t;
+	});
+
 	/** The footprint facing north, in blocks. */
 	private final int w;
 	private final int h;
@@ -38,6 +54,12 @@ public final class Volume {
 	private @Nullable Solid solid;
 	/** How any of these is turned and sized. */
 	private Wild wild = Wild.AS_IT_IS;
+	/** What of it stops one, by its looks if some of them have other parts, made aside once one is placed or walked up to; null if quarters of a block have to do. */
+	private @Nullable AtomicReferenceArray<Hull> hulls;
+	/** 1 for each of them that is made or about to be. */
+	private @Nullable AtomicIntegerArray asked;
+	private List<ModelBox> boxes = List.of();
+	private int[] looks = {};
 	/** The block to stand there, by quarters less one. */
 	BlockState[] states;
 
@@ -174,6 +196,12 @@ public final class Volume {
 		ModelInfo m = ModelInfo.of(p.name());
 		Look look = m == null ? Look.plain() : m.look();
 		v.states = PartBlock.swims(p) ? PartBlock.bodiless(look) : PartBlock.states(look);
+
+		if (v.hulls != null) {
+			// Before anybody walks into the first of its kind: a large one takes a while.
+			Util.backgroundExecutor().execute(() -> v.hull(0));
+		}
+
 		return v;
 	}
 
@@ -193,10 +221,20 @@ public final class Volume {
 		boolean flat = p.is(Layout.PF_BELT) && p.variant() == Layout.BELT_PLAIN || m == null && (p.entityClass() == Layout.CLASS_TRACK || p.name().contains("rail"));
 
 		if (m != null && !flat) {
+			List<ModelBox> fitted = new ArrayList<>();
+
 			for (ModelBox b : m.boxes()) {
 				// As the client fits models: about the centre, on the ground.
 				ModelBox fit = b.fitted(m.scale(), (p.w() - m.w() * m.scale()) * ModelBox.UNITS / 2, (p.h() - m.h() * m.scale()) * ModelBox.UNITS / 2);
 				v.add(fit);
+				fitted.add(fit);
+			}
+
+			if (m.wild() == null && v.cliff == null && !PartBlock.overridden(p)) {
+				v.boxes = fitted;
+				v.looks = m.looks();
+				v.hulls = new AtomicReferenceArray<>(m.shapeKey().equals("pipe") ? 16 : 1);
+				v.asked = new AtomicIntegerArray(v.hulls.length());
 			}
 		}
 
@@ -275,6 +313,60 @@ public final class Volume {
 		}
 	}
 
+	/** The same without waiting for it: null until it is there, which is soon after the first time of asking. */
+	@Nullable Hull ready(int look) {
+		if (this.hulls == null) {
+			return null;
+		}
+
+		int i = look & this.hulls.length() - 1;
+		Hull found = this.hulls.get(i);
+
+		if (found == null && this.asked.get(i) == 0 && this.asked.compareAndSet(i, 0, 1)) {
+			HULLS.execute(() -> hull(i));
+		}
+
+		return found;
+	}
+
+	/** What of it stops one in one of its looks, or null. Can take long. */
+	@Nullable Hull hull(int look) {
+		AtomicReferenceArray<Hull> all = this.hulls;
+
+		if (all == null) {
+			return null;
+		}
+
+		int i = look & all.length() - 1;
+		Hull found = all.get(i);
+
+		if (found == null) {
+			found = new Hull(grid(i).closed());
+			all.set(i, found);
+		}
+
+		return found;
+	}
+
+	/** Its drawn body in one of its looks, for a hull to be made of. */
+	Hull.Grid grid(int look) {
+		List<ModelBox> there = new ArrayList<>();
+
+		for (int k = 0; k < this.boxes.size(); k++) {
+			if (this.hulls.length() == 1 || (this.looks[k] >> look & 1) != 0) {
+				there.add(this.boxes.get(k));
+			}
+		}
+
+		return new Hull.Grid(this.w, this.h, there, (x, up, z) -> quarters(at(x, z), up) > 0);
+	}
+
+	/** What of it stops one in a block of the world that {@code e} lies under, so many above the ground; null if all of the block does, or as long as nobody knows. */
+	@Nullable VoxelShape stops(ChunkData.Entity e, Protos.EntityProto p, int x, int up, int z) {
+		Hull hull = ready(e.shape());
+		return hull == null ? null : hull.at((e.dir() & 3) == 0 ? e.turns() : 0, x - Scale.block(e.minX(p)), up, z - Scale.block(e.minZ(p)));
+	}
+
 	/** The column over one block of the footprint facing north. */
 	long at(int x, int z) {
 		return this.fill[z * this.w + x];
@@ -292,6 +384,7 @@ public final class Volume {
 
 	/** The column over a block of the world that {@code e} lies under. */
 	public long column(ChunkData.Entity e, Protos.EntityProto p, int x, int z) {
+		ready(e.shape());
 		int cx = x - Scale.block(e.minX(p));
 		int cz = z - Scale.block(e.minZ(p));
 

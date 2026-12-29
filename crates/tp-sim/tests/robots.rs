@@ -674,8 +674,8 @@ fn random_run(seed: u64) {
                 }
                 // The product of taking apart comes from nowhere.
                 Event::EntityRemoved { proto, quality, .. } => {
-                    for &(item, n) in &d.world.protos().entities[proto.idx()].mined {
-                        add(&mut book, ItemStack { item, quality, count: n }, n as i64);
+                    for p in &d.world.protos().entities[proto.idx()].mined {
+                        add(&mut book, ItemStack { item: p.item, quality, count: p.min }, p.min as i64);
                     }
                 }
                 _ => {}

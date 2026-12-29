@@ -54,7 +54,7 @@ class LandTest {
 	@Test
 	void nothingWhereNothingIsWanted() {
 		Land.Dial none = Land.Dial.NONE;
-		Land land = new Land(new Land.Settings(1, Collections.nCopies(6, none), Collections.nCopies(6, 0), none, none, none, none));
+		Land land = new Land(new Land.Settings(1, Collections.nCopies(6, none), Collections.nCopies(6, 0), none, none, none, none, Layout.LAND_NEWEST));
 		assertTrue(land.patches(-5000, -5000, 5000, 5000).isEmpty());
 		assertThrows(IllegalArgumentException.class, () -> land.patches(5, 5, 0, 0));
 	}

@@ -30,6 +30,18 @@ impl Check<'_> {
         }
     }
 
+    /// What was paved or filled is there to come up again.
+    pub(super) fn under_floors(&mut self, c: &TileChunk, surface: u32) {
+        let to = self.to;
+        let Some(s) = to.surfaces.iter().find(|s| s.0 == surface).and_then(|s| to.world.surface(s.1)) else { return };
+        for &(i, under) in &c.hidden {
+            let deeper = c.double_hidden.iter().find(|d| d.0 == i).map_or(TileId::NONE, |d| d.1);
+            let (x, y) = (c.cx * CHUNK + i as i32 % CHUNK, c.cy * CHUNK + i as i32 / CHUNK);
+            let ours = s.floor(x, y);
+            self.out.check("ground under a floor", ours == (c.tiles[i as usize], (under, deeper)), || format!("{x},{y}: {ours:?}"));
+        }
+    }
+
     /// What is left in worn wells, and what they began with.
     pub(super) fn wells(&mut self, chunk: &OreChunk, surface: u32) {
         let to = self.to;

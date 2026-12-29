@@ -236,6 +236,11 @@ public final class FirstEveningTest implements FabricClientGameTest {
 
 	/** Places round a point from which one reaches it with the eyes, the nearest first. */
 	private List<BlockPos> round(double x, double y, double z, double least) {
+		return round(x, y, z, least, 0);
+	}
+
+	/** @param wide how far beside it one may aim, each way */
+	private List<BlockPos> round(double x, double y, double z, double least, double wide) {
 		return host(s -> {
 			List<BlockPos> out = new ArrayList<>();
 			int by = (int) Math.floor(y);
@@ -243,7 +248,9 @@ public final class FirstEveningTest implements FabricClientGameTest {
 			for (BlockPos p : BlockPos.betweenClosed((int) Math.floor(x) - 5, by - 3, (int) Math.floor(z) - 5, (int) Math.floor(x) + 5, by + 2, (int) Math.floor(z) + 5)) {
 				double flat = Math.hypot(p.getX() + 0.5 - x, p.getZ() + 0.5 - z);
 
-				if (flat >= least && Math.hypot(flat, p.getY() + EYES - y) <= REACH && free(s.overworld(), p)) {
+				double off = Math.hypot(Math.max(0, Math.abs(p.getX() + 0.5 - x) - wide), Math.max(0, Math.abs(p.getZ() + 0.5 - z) - wide));
+
+				if (flat >= least && Math.hypot(off, p.getY() + EYES - y) <= REACH && free(s.overworld(), p)) {
 					out.add(p.immutable());
 				}
 			}
@@ -630,24 +637,27 @@ public final class FirstEveningTest implements FabricClientGameTest {
 		});
 	}
 
-	/** Builds it with the item in hand: aims at the ground, turns it with the key until it faces the right way, clicks. */
+	/** From its middle one may aim so far off, in blocks, and still set it there. */
+	private static final double WIDE = 0.9;
+
+	/** Builds it with the item in hand: aims at the near part of its middle, as what is large keeps off the player, turns it with the key until it faces the right way, clicks. */
 	private ChunkData.Entity builds(int y, Part what) {
 		hold(named(what.name));
-		double x = Scale.blocks(what.x) + 0.05;
-		double z = Scale.blocks(what.z) + 0.05;
+		double x = Scale.blocks(what.x);
+		double z = Scale.blocks(what.z);
 		int[] half = host(s -> {
 			ChunkData.Entity e = entity(what);
 			return new int[] {e.width(proto(what.name)), e.depth(proto(what.name))};
 		});
 		String seen = "";
 
-		for (BlockPos p : round(x, y, z, 0)) {
+		for (BlockPos p : round(x, y, z, 0, WIDE)) {
 			// Not on the spot itself, though one would be set beside it.
 			if (p.getY() != y || Math.abs(p.getX() + 0.5 - x) < half[0] + 0.3 && Math.abs(p.getZ() + 0.5 - z) < half[1] + 0.3) {
 				continue;
 			}
 
-			stand(p.getX() + 0.5, p.getY(), p.getZ() + 0.5, x, y, z);
+			stand(p.getX() + 0.5, p.getY(), p.getZ() + 0.5, Math.clamp(p.getX() + 0.5, x - WIDE, x + WIDE), y, Math.clamp(p.getZ() + 0.5, z - WIDE, z + WIDE));
 
 			for (int turn = 0; turn < 4 && !Boolean.TRUE.equals(this.context.computeOnClient(mc -> Interaction.ghost(mc) != null && Interaction.ghost(mc).dir() == what.dir)); turn++) {
 				this.input.pressKey(Interaction.ROTATE);
@@ -1094,7 +1104,6 @@ public final class FirstEveningTest implements FabricClientGameTest {
 
 	private void power() {
 		makes("offshore-pump", 1);
-		makes("pipe", 1);
 
 		if (has("stone-furnace") < 1) {
 			makes("stone-furnace", 1);
@@ -1102,13 +1111,16 @@ public final class FirstEveningTest implements FabricClientGameTest {
 
 		makes("boiler", 1);
 		makes("steam-engine", 1);
+		// Boiler and engine take what pipes are in the bag.
+		makes("pipe", 1);
 		wood(1);
 		makes("small-electric-pole", 1);
 		hands();
 		shot("hands-lab");
 		closes();
 		makes("lab", 1);
-		check(known("automation-science-pack"), "a lab opens the first science");
+		// The factory hears of it a moment after the lab lies in the bag.
+		until("a lab opens the first science", 10, () -> known("automation-science-pack"));
 		says("the chat says " + this.chat);
 		shore();
 

@@ -6,7 +6,7 @@ use tp_base::{Pos, FX};
 use crate::cliffs::{cliffs, Cliff, PIECE};
 use crate::nests::nests;
 use crate::water::{heights, DEEP};
-use crate::{Area, Settings, SIDE};
+use crate::{Area, Settings, GENERATIONS, SIDE};
 
 /// By the numbers of [`Land::ground`]; as the prototypes call them.
 pub const GROUNDS: [&str; 21] = [
@@ -121,7 +121,7 @@ const DEAD: i32 = 8;
 /// on so many of 65536 squares, for each 256 more, of green and of dry land.
 const STONY: [(i32, i32); 3] = [(110, 24000), (34, 50000), (13, 24000)];
 const BARE: i32 = 17000;
-const ROCKY: [i32; 2] = [415, 270];
+const ROCKY: [[i32; 2]; GENERATIONS] = [[415, 270], [480, 235]];
 /// So many of 256 of the green ones are huge, and a beach has one of so many.
 const HUGE: (i32, i32) = (68, 5);
 
@@ -209,7 +209,7 @@ pub fn land(s: &Settings, cx: i32, cy: i32) -> Land {
         let (x, y) = (a.x0 + i as i32 + 1, a.y0 + j as i32 + 1);
         let ground = out.ground[j + 1][i + 1];
         let dry = matches!(ground, 6 | 9 | 13..=16 | 18..=20);
-        let rate = ROCKY[dry as usize] / if ground == SAND { HUGE.1 } else { 1 };
+        let rate = ROCKY[s.generation as usize][dry as usize] / if ground == SAND { HUGE.1 } else { 1 };
         if (h & 0xFFFF) as i32 >= more / 256 * rate || root(x as i64 * x as i64 + y as i64 * y as i64) < 2 * CLEAR.0 as i64 {
             continue;
         }

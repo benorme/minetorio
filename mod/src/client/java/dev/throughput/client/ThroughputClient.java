@@ -1,5 +1,7 @@
 package dev.throughput.client;
 
+import dev.throughput.Goods;
+import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.bar.Bar;
 import dev.throughput.client.map.SmallMap;
@@ -12,22 +14,27 @@ import dev.throughput.client.render.PartModel;
 import dev.throughput.client.render.SimItemModel;
 import dev.throughput.client.saves.Saves;
 import dev.throughput.client.screen.ResearchScreen;
+import dev.throughput.client.screen.Shelf;
 import dev.throughput.client.screen.SimScreens;
 import dev.throughput.mixin.CreativeModeTabsAccessor;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import dev.throughput.sim.GoodsPayload;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Gallery;
+import dev.throughput.world.PartBlock;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.TrackPath;
 import dev.throughput.world.Volume;
 import java.util.Locale;
+import java.util.Map;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
@@ -50,7 +57,16 @@ public final class ThroughputClient implements ClientModInitializer {
 			Throughput.id("dynamic_layer"));
 
 	/** What the current level shows, and where it is in that sim: which surface, whose machines stand on {@code y}. */
-	public record View(SimClient sim, StaticCache statics, int surface, ResourceKey<Level> dimension, int y) {
+	public record View(SimClient sim, StaticCache statics, int surface, ResourceKey<Level> dimension, int y) implements PartBlock.Finder {
+		@Override
+		public ChunkData.@Nullable Entity at(int surface, BlockPos block) {
+			return this.sim.protos() == null ? null : this.statics.peekAt(surface, block);
+		}
+
+		@Override
+		public Protos protos() {
+			return this.sim.protos();
+		}
 	}
 
 	/** Ticks between looks at how much ore is left in a chunk, one chunk at a time. */
@@ -165,6 +181,7 @@ public final class ThroughputClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		// A Factorio that we started does not outlive the game.
 		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> Saves.stopping());
+		PartBlock.client = ThroughputClient::view;
 		Models.register();
 		Registry.register(BuiltInClientRegistries.ITEM_MODEL_TYPE, Throughput.id("sim_item"), SimItemModel.Unbaked.CODEC);
 		Registry.register(BuiltInClientRegistries.DEBUG_SCREEN_ENTRY, DEBUG_LINE, new DebugLine());
@@ -178,7 +195,10 @@ public final class ThroughputClient implements ClientModInitializer {
 		SmallMap.register();
 		ResearchScreen.register();
 		Hands.register();
+		// Only whoever plays on another computer is told.
+		ClientPlayNetworking.registerGlobalReceiver(GoodsPayload.TYPE, (payload, context) -> goods(payload.goods(), payload.names()));
 		Bar.register();
+		Shelf.register();
 		AltView.register();
 		SimScreens.register();
 		MachinePicture.register();
@@ -186,9 +206,20 @@ public final class ThroughputClient implements ClientModInitializer {
 				Component.literal("The factory was not saved"), Component.literal("Reason: " + why + ". Its last good save is kept."))));
 	}
 
+	private static void goods(@Nullable Goods goods, Map<String, Map<String, String>> names) {
+		Goods.tell(goods);
+		Names.lend(names);
+		CreativeModeTabsAccessor.throughput$setFilledFor(null);
+	}
+
 	/** Picks up a sim being opened, replaced or closed, and changes of level. */
 	private static void follow(Minecraft mc) {
 		SimHost host = mc.level != null && mc.hasSingleplayerServer() ? SimHost.active() : null;
+
+		// Not when the connection ends: the game drops whatever is still to be done then.
+		if (mc.level == null && Goods.lent()) {
+			goods(null, Map.of());
+		}
 
 		if (local == null ? host != null : local.host != host) {
 			if (local != null) {

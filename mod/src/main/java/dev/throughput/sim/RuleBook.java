@@ -134,31 +134,61 @@ public final class RuleBook {
 
 	/** An empty world by these rules, whose names are the current ones from then on. Null if there are none. */
 	static synchronized @Nullable NativeWorld open(boolean researched) throws IOException {
-		Path from = folder();
-		Path core = from.resolve("core.tps");
+		try (NativeWorld all = kept()) {
+			if (all == null) {
+				return null;
+			}
+
+			Names.load(names());
+			return all.fresh(researched);
+		}
+	}
+
+	/** The names that go with the rules. The file need not be there. */
+	static Path names() {
+		return folder().resolve("names.json");
+	}
+
+	/** The rules on this computer for a world of an older version, whose own lack something; null if there are none that can be read. */
+	static synchronized @Nullable NativeWorld rules() {
+		try {
+			return kept();
+		} catch (IOException e) {
+			Throughput.LOG.warn("The rules kept on this computer cannot be read, so an older world does without them", e);
+			return null;
+		}
+	}
+
+	private static @Nullable NativeWorld kept() throws IOException {
+		Path core = folder().resolve("core.tps");
+		Path export = folder().resolve("export");
 
 		if (!Files.isRegularFile(core)) {
 			return null;
 		}
 
-		NativeWorld read;
-
 		try {
-			read = NativeWorld.load(core);
+			if (!Files.isDirectory(export) || NativeWorld.form(core) == 0) {
+				return NativeWorld.load(core);
+			}
 		} catch (IOException e) {
-			if (!Files.isDirectory(from.resolve("export"))) {
+			if (!Files.isDirectory(export)) {
 				throw e;
 			}
-
-			// Written by another version of the mod.
-			read = NativeWorld.fromBundle(from.resolve("export").toString());
-			write(core, read);
 		}
 
-		Names.load(from.resolve("names.json"));
-
-		try (NativeWorld all = read) {
-			return all.fresh(researched);
+		// Written by another version of the mod: the export has what that one did not take from it.
+		try {
+			NativeWorld read = NativeWorld.fromBundle(export.toString());
+			write(core, read);
+			return read;
+		} catch (IOException e) {
+			try {
+				return NativeWorld.load(core);
+			} catch (IOException x) {
+				e.addSuppressed(x);
+				throw e;
+			}
 		}
 	}
 
@@ -180,7 +210,7 @@ public final class RuleBook {
 		return true;
 	}
 
-	private static void delete(Path folder) throws IOException {
+	static void delete(Path folder) throws IOException {
 		if (!Files.isDirectory(folder)) {
 			return;
 		}

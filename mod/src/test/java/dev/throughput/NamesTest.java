@@ -1,6 +1,8 @@
 package dev.throughput;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.throughput.world.Surfaces;
 import java.io.IOException;
@@ -45,6 +47,26 @@ class NamesTest {
 		Names.load(kept);
 		assertEquals("Toothed wheel", Names.of(Names.Kind.ITEM, "cog").getString());
 		assertEquals(ready, Names.saved().get());
+	}
+
+	/** One from before the names of a kind were kept has them from the rules on this computer; and a damaged one all. */
+	@Test
+	void whatNamesAWorldLacksComeFromTheRules() throws IOException {
+		Path world = this.temp.resolve("names.json");
+		Path rules = this.temp.resolve("rules.json");
+		Files.writeString(world, "{\"item\": {\"cog\": \"Cog\"}}");
+		Files.writeString(rules, "{\"item\": {\"cog\": \"Toothed wheel\"}, \"item-group\": {\"parts\": \"Small parts\"}}");
+		assertTrue(Names.load(world, rules));
+		assertEquals("Cog", Names.of(Names.Kind.ITEM, "cog").getString());
+		assertEquals("Small parts", Names.of(Names.Kind.ITEM_GROUP, "parts").getString());
+		assertTrue(Names.load(world, this.temp.resolve("none")));
+		assertEquals("Parts", Names.of(Names.Kind.ITEM_GROUP, "parts").getString());
+
+		for (String damaged : new String[] {"{\"item\": {\"cog\"", "", "[1]"}) {
+			Files.writeString(world, damaged);
+			assertFalse(Names.load(world, rules), damaged);
+			assertEquals("Toothed wheel", Names.of(Names.Kind.ITEM, "cog").getString());
+		}
 	}
 
 	@BeforeAll

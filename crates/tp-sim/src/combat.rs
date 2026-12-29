@@ -214,8 +214,9 @@ pub struct Fight {
 }
 
 macro_rules! saved {
-    ($m:ident) => {
+    ($m:ident!($($to:tt)*)) => {
         $m!(
+            ($($to)*)
             core, turrets, walls, gates, radars, nests, trees, bodies, awake, emission, fumes, mends, priorities, near, hives,
             neutral, rebuild, lost
         )
@@ -223,21 +224,18 @@ macro_rules! saved {
 }
 impl Snap for Fight {
     fn put(&self, w: &mut Writer) {
-        macro_rules! put { ($($f:ident),*) => { $(Snap::put(&self.$f, w);)* } }
-        saved!(put);
+        saved!(put_columns!(self, w, Snap));
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let mut s = Fight::default();
-        macro_rules! get { ($($f:ident),*) => { $(s.$f = Snap::get(r)?;)* } }
-        saved!(get);
+        saved!(get_columns!(s, r, Snap));
         for (i, f) in s.fumes.iter().enumerate() {
             *fume_slot(&mut s.fume_at, f.surface, f.proto) = i as u16;
         }
         Ok(s)
     }
     fn feed(&self, h: &mut Hasher64) {
-        macro_rules! feed { ($($f:ident),*) => { $(Snap::feed(&self.$f, h);)* } }
-        saved!(feed);
+        saved!(feed_columns!(self, h, Snap));
     }
 }
 

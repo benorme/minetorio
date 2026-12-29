@@ -5,6 +5,7 @@
 //! micro-joules and fluid amounts in 1/65536 unit. The remaining floats (speeds,
 //! durations, temperatures) are inputs to cached integers, never sim state.
 
+use crate::older::{Names, Rules, Taking};
 use crate::snap::Snap;
 use std::collections::BTreeMap;
 use tp_base::*;
@@ -62,6 +63,15 @@ impl<T> Table<T> {
         }
         row.is_some()
     }
+    /// All rows with their names, to change.
+    pub(crate) fn each(&mut self, mut change: impl FnMut(&str, &mut T)) {
+        self.names.iter().zip(&mut self.rows).for_each(|(n, row)| change(n, row));
+    }
+    /// The rows that stay get other numbers.
+    pub(crate) fn retain(&mut self, mut stays: impl FnMut(&mut T) -> bool) {
+        let all = std::mem::take(&mut self.names).into_iter().zip(std::mem::take(&mut self.rows));
+        (self.names, self.rows) = all.filter_map(|(n, mut row)| stays(&mut row).then_some((n, row))).unzip();
+    }
     pub fn iter(&self) -> impl Iterator<Item = (&str, &T)> {
         self.names.iter().map(String::as_str).zip(&self.rows)
     }
@@ -101,7 +111,7 @@ pub mod allow {
     pub const ALL: u8 = 31;
 }
 
-state_struct! {
+rule_struct! {
     /// Effect deltas in basis points.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Effects {
@@ -161,7 +171,7 @@ impl Effects {
     }
 }
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Debug, Default)]
     pub struct ItemProto {
         pub stack_size: u32,
@@ -184,7 +194,7 @@ state_struct! {
     }
 }
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Debug, Default)]
     pub struct FluidProto {
         pub default_temp: f64,
@@ -195,7 +205,7 @@ state_struct! {
     }
 }
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Debug, Default)]
     pub struct QualityProto {
         pub level: u32,
@@ -210,7 +220,7 @@ state_struct! {
     }
 }
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Debug, Default)]
     pub struct TileProto {
         /// Bit set of collision layers.
@@ -226,11 +236,11 @@ state_struct! {
     }
 }
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Ingredient { pub item: ItemId, pub count: u32, pub no_stats: u32 }
 }
-state_struct! {
+rule_struct! {
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Product {
         pub item: ItemId,
@@ -249,6 +259,18 @@ state_struct! {
     }
 }
 impl Product {
+    /// How many there are this time, of one that is not fixed. `shared` is the roll it has in common with the others.
+    pub(crate) fn draw(&self, shared: u64, rng: &mut Rng) -> Option<u32> {
+        if !(self.shared_lo..self.shared_hi).contains(&shared) || rng.next_u32() as u64 >= self.chance {
+            return None;
+        }
+        let mut n = self.min;
+        if self.max > self.min {
+            n += rng.below(self.max - self.min + 1);
+        }
+        Some(n + (self.extra > 0 && (rng.next_u32() as u64) < self.extra) as u32)
+    }
+
     pub fn plain(item: ItemId, count: u32) -> Product {
         Product {
             item,
@@ -261,6 +283,10 @@ impl Product {
             no_bonus: 0,
             no_stats: 0,
         }
+    }
+    /// True if there is at least one every time.
+    pub(crate) fn is_sure(&self) -> bool {
+        self.min > 0 && self.chance >= CERTAIN && self.shared_lo == 0 && self.shared_hi >= CERTAIN
     }
     /// True if every craft yields exactly `min`.
     pub fn is_fixed(&self) -> bool {
@@ -275,7 +301,7 @@ impl Product {
         self.max + (self.extra > 0) as u32
     }
 }
-state_struct! {
+rule_struct! {
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct FluidIn { pub fluid: FluidId, pub amount: u64, pub min_temp: f64, pub max_temp: f64, pub no_stats: u64 }
 }
@@ -285,12 +311,12 @@ impl FluidIn {
         self.min_temp < -1e6 && self.max_temp > 1e6
     }
 }
-state_struct! {
+rule_struct! {
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct FluidOut { pub fluid: FluidId, pub amount: u64, pub temp: f64, pub no_bonus: u64, pub no_stats: u64 }
 }
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Debug, Default)]
     pub struct RecipeProto {
         /// Bit set of crafting categories that can make this.
@@ -316,7 +342,7 @@ dense_id!(/// A kind of ore.
 dense_id!(TechId, u16);
 ids!(ResourceId, TechId);
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Debug, Default)]
     pub struct ResourceProto {
         /// Bit of its category, as in `EntityData::Drill::categories`.
@@ -349,7 +375,7 @@ impl ResourceProto {
     }
 }
 
-state_enum! {
+rule_enum! {
     /// What finishing a technology does. Amounts are added per level; those of
     /// `bp` kind are basis points.
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -379,7 +405,7 @@ state_enum! {
     }
 }
 
-state_enum! {
+rule_enum! {
     /// How a technology is come by. See `deeds.rs`.
     #[derive(Clone, Debug, PartialEq)]
     pub enum Trigger {
@@ -401,7 +427,7 @@ impl Default for Trigger {
     }
 }
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Debug, Default)]
     pub struct TechProto {
         pub trigger: Trigger,
@@ -459,7 +485,7 @@ pub mod source {
     pub const FLUID: u8 = 4;
 }
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct EnergySource {
         pub kind: u8,
@@ -475,7 +501,7 @@ state_struct! {
     }
 }
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Debug, Default)]
     pub struct CrafterProto {
         pub categories: u64,
@@ -499,7 +525,7 @@ state_struct! {
 }
 
 // --- robots ---
-state_struct! {
+rule_struct! {
     /// Lengths are in 1/256 tile, power in micro-joules per tick.
     #[derive(Clone, Debug, Default)]
     pub struct RoboportProto {
@@ -523,7 +549,7 @@ state_struct! {
         pub source: EnergySource,
     }
 }
-state_struct! {
+rule_struct! {
     #[derive(Clone, Debug, Default)]
     pub struct RobotProto {
         pub construction: bool,
@@ -545,7 +571,7 @@ state_struct! {
     }
 }
 
-state_enum! {
+rule_enum! {
     /// Per-class numbers. Lengths are in 1/256 tile, power in micro-joules per tick.
     #[derive(Clone, Debug)]
     pub enum EntityData {
@@ -630,7 +656,7 @@ pub mod stock {
     pub const FLUID: u8 = 2;
     pub const ARTILLERY: u8 = 3;
 }
-state_struct! {
+rule_struct! {
     /// Rolling stock. Lengths in 1/256 tile, forces in 1/65536 of the
     /// prototype's unit.
     #[derive(Clone, Debug, Default)]
@@ -652,7 +678,7 @@ state_struct! {
         pub capacity: u64,
     }
 }
-state_struct! {
+rule_struct! {
     /// Path penalties in tiles, from the prototype data's utility constants,
     /// and what each fuel does to an engine.
     #[derive(Clone, Debug)]
@@ -709,7 +735,7 @@ impl Default for RailProto {
     }
 }
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Debug)]
     pub struct PipePort {
         /// Offset from the entity centre when facing north, 1/256 tile.
@@ -719,7 +745,7 @@ state_struct! {
         pub underground: u8,
     }
 }
-state_struct! {
+rule_struct! {
     #[derive(Clone, Debug)]
     pub struct FluidBox {
         pub volume: u64,
@@ -730,7 +756,7 @@ state_struct! {
     }
 }
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Debug)]
     pub struct EntityProto {
         /// Footprint in tiles when facing north.
@@ -743,8 +769,10 @@ state_struct! {
         pub solid: bool,
         /// Collision layers, compared with the tiles underneath.
         pub mask: u64,
-        /// What mining it returns.
-        pub mined: Vec<(ItemId, u32)>,
+        /// What mining it returns. A rock gives a different number each time.
+        // Older worlds go on with the fixed number they had where the rules kept on the
+        // computer do not have the thing.
+        pub mined: Vec<Product> [was Vec<(ItemId, u32)>, before form::PLACING, |old| old.into_iter().map(|(item, n)| Product::plain(item, n)).collect()],
         pub fluid_boxes: Vec<FluidBox>,
         pub data: EntityData,
     }
@@ -807,7 +835,7 @@ impl EntityProto {
     }
 }
 
-state_struct! {
+rule_struct! {
     /// How far ahead automation stocks a machine.
     #[derive(Clone, Debug)]
     pub struct Tuning {
@@ -868,91 +896,39 @@ pub struct Prototypes {
     pub(crate) plans: Vec<Vec<crate::plumbing::NodePlan>>,
 }
 
+/// The stored tables, in their order. One that came later has a note, as in `tp_base::stored`.
+macro_rules! columns {
+    ($m:ident!($($to:tt)*)) => {
+        $m!(
+            ($($to)*)
+            items, fluids, recipes, qualities, tiles, entities, resources, techs, kinds, virtual_signals, equipment,
+            asteroid_chunks, locations, routes, ammo_categories, tuning, signals, trash_slots, plumbing, rail, extra,
+            combat, space
+        )
+    };
+}
 impl Snap for Prototypes {
     fn put(&self, w: &mut Writer) {
-        self.items.put(w);
-        self.fluids.put(w);
-        self.recipes.put(w);
-        self.qualities.put(w);
-        self.tiles.put(w);
-        self.entities.put(w);
-        self.resources.put(w);
-        self.techs.put(w);
-        self.kinds.put(w);
-        self.virtual_signals.put(w);
-        self.equipment.put(w);
-        self.asteroid_chunks.put(w);
-        self.locations.put(w);
-        self.routes.put(w);
-        self.ammo_categories.put(w);
-        self.tuning.put(w);
-        self.signals.put(w);
-        self.trash_slots.put(w);
-        self.plumbing.put(w);
-        self.rail.put(w);
-        self.extra.put(w);
-        self.combat.put(w); // combat
-        self.space.put(w);
+        columns!(put_columns!(self, w, Snap));
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
-        let mut p = Prototypes {
-            items: Snap::get(r)?,
-            fluids: Snap::get(r)?,
-            recipes: Snap::get(r)?,
-            qualities: Snap::get(r)?,
-            tiles: Snap::get(r)?,
-            entities: Snap::get(r)?,
-            resources: Snap::get(r)?,
-            techs: Snap::get(r)?,
-            kinds: Snap::get(r)?,
-            virtual_signals: Snap::get(r)?,
-            equipment: Snap::get(r)?,
-            asteroid_chunks: Snap::get(r)?,
-            locations: Snap::get(r)?,
-            routes: Snap::get(r)?,
-            ammo_categories: Snap::get(r)?,
-            tuning: Snap::get(r)?,
-            signals: Snap::get(r)?,
-            trash_slots: Snap::get(r)?,
-            by_input: Vec::new(),
-            max_supply: 0,
-            max_hand: 1,
-            plumbing: Snap::get(r)?,
-            rail: Snap::get(r)?,
-            extra: Snap::get(r)?,
-            combat: Snap::get(r)?, // combat
-            space: Snap::get(r)?,
-            unlocks: Vec::new(),
-            max_beacon_reach: 0,
-            plans: Vec::new(),
-        };
+        let mut p = Prototypes { max_hand: 1, ..Default::default() };
+        columns!(get_columns!(p, r, Snap));
         p.index();
         Ok(p)
     }
     fn feed(&self, h: &mut Hasher64) {
-        self.items.feed(h);
-        self.fluids.feed(h);
-        self.recipes.feed(h);
-        self.qualities.feed(h);
-        self.tiles.feed(h);
-        self.entities.feed(h);
-        self.resources.feed(h);
-        self.techs.feed(h);
-        self.kinds.feed(h);
-        self.virtual_signals.feed(h);
-        self.equipment.feed(h);
-        self.asteroid_chunks.feed(h);
-        self.locations.feed(h);
-        self.routes.feed(h);
-        self.ammo_categories.feed(h);
-        self.tuning.feed(h);
-        self.signals.feed(h);
-        self.trash_slots.feed(h);
-        self.plumbing.feed(h);
-        self.rail.feed(h);
-        self.extra.feed(h);
-        self.combat.feed(h); // combat
-        self.space.feed(h);
+        columns!(feed_columns!(self, h, Snap));
+    }
+}
+impl Rules for Prototypes {
+    const BY_NAME: bool = true;
+    fn rename(&mut self, n: &Names) -> bool {
+        columns!(rename_columns!(self, n));
+        true
+    }
+    fn take(&mut self, new: &Self, of: &Taking, paired: bool) {
+        columns!(take_columns!(self, new, of, paired));
     }
 }
 
@@ -1047,6 +1023,10 @@ impl Prototypes {
     }
     pub fn entity(&self, name: &str) -> Option<EntityProtoId> {
         self.entities.find(name).map(|i| EntityProtoId(i as u16))
+    }
+    /// The plainest.
+    pub fn base_quality(&self) -> QualityId {
+        (0..self.qualities.len()).min_by_key(|&i| self.qualities[i].level).map_or(QualityId(0), |i| QualityId(i as u8))
     }
     pub fn quality(&self, name: &str) -> Option<QualityId> {
         self.qualities.find(name).map(|i| QualityId(i as u8))

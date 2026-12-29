@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 47;
+pub const ABI_VERSION: u32 = 61;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -639,6 +639,12 @@ pub const AC_OPEN_CHUNKS: u8 = 20;
 pub const SEEN_REGION: usize = 32;
 /// surface u16, force u8, cx i32, cz i32 (chunk), reach u8 (chunks around it): only from the host
 pub const AC_SEE: u8 = 23;
+/// surface u16, item u16, quality u8, turns u8, count u32 (at most FLOORS_AT_ONCE),
+/// then x i32, z i32 (tiles). One item each; what does not fit comes back.
+pub const AC_LAY_FLOOR: u8 = 21;
+/// surface u16, count u32 (at most FLOORS_AT_ONCE), then x i32, z i32 (tiles)
+pub const AC_TAKE_FLOOR: u8 = 22;
+pub const FLOORS_AT_ONCE: usize = 1024;
 /// The player number of the host itself, for what is so in its world. Such actions run
 /// before those of players in the same tick.
 pub const HOST: u16 = u16::MAX;
@@ -691,6 +697,8 @@ pub const AC_JOIN_TRAIN: u8 = 75;
 /// gives way to the next in the queue
 pub const AC_DROP_RESEARCH: u8 = 80;
 pub const AC_HANDMADE: u8 = 81;
+/// surface u16, x i32, y i32, reach u32 (1/256 tile): the player gets what lies on belts there
+pub const AC_GATHER: u8 = 82;
 // --- combat ---
 /// entity u32, n u32, n target protos u16, only u8 (bool)
 pub const AC_SET_PRIORITY: u8 = 90;
@@ -756,8 +764,11 @@ pub const ANY_SLOT: u16 = u16::MAX;
 /// Settings: seed u64, then frequency u16, size u16, richness u16 (each 256 on
 /// an ordinary map) for each of the kinds, water, trees, cliffs and nests, then
 /// for each kind least u16: how near its patches may have their middle, but
-/// for those a player begins with; 0 leaves it to the land
-pub const LAND_SETTINGS: usize = 80;
+/// for those a player begins with; 0 leaves it to the land. Last generation u16,
+/// up to `LAND_NEWEST`: whose numbers the land is made with. A world goes on with
+/// its own; without these two bytes it is the first, 0
+pub const LAND_SETTINGS: usize = 82;
+pub const LAND_NEWEST: u16 = 1;
 /// iron-ore, copper-ore, coal, stone, uranium-ore, crude-oil, numbered from 0
 pub const LAND_KINDS: usize = 6;
 /// id u64, x i32, z i32 (the middle), reach i32, kind u8, first u8 (one of
@@ -769,9 +780,13 @@ pub const LAND_WELL: usize = 12;
 // ---- prototype tables: count u32, then per row: row_len u16 (bytes after this
 // field), name_len u16, name, fields. Row index is the id. Skip unknown tails.
 /// ground u8 (GROUND_*), mask u64 (layers of collision: nothing that has one of
-/// them in its own mask can be built there)
+/// them in its own mask can be built there), item u16 (what one gets for taking
+/// it up, NO_ITEM if it is not something laid), base u8 (1 = ground, on which there
+/// can be a floor as well), next u16 (the tile that is this one turned)
 pub const TABLE_TILES: u32 = 0;
-/// stack_size u32, places u16 (entity prototype, 65535 = none), flags u8 (IF_*)
+/// stack_size u32, places u16 (entity prototype, 65535 = none), flags u8 (IF_*),
+/// lays u16 (tile, 65535 = none), n u16, and n tiles u16 on which it can be laid
+/// (65535 = the open space round a platform)
 pub const TABLE_ITEMS: u32 = 1;
 /// w u8, h u8 (tiles, facing north), height u8 (blocks), flags u8 (PF_*),
 /// class u8 (CLASS_*), module_slots u16, categories u64 (recipes it can make),
@@ -779,7 +794,15 @@ pub const TABLE_ITEMS: u32 = 1;
 /// PUMP_GROUND for a pump that draws from the ground, RAIL_* for track, LET_GO for a robot, else 0),
 /// filter_slots u16, mask u64 (the ground it cannot stand on, see TABLE_TILES),
 /// speed u16 (of a belt, 1/256 tile a tick, else 0), points u8 (where an arrow on
-/// one that faces north points, in sixteenths; 255 = it has no front)
+/// one that faces north points, in sixteenths; 255 = it has no front),
+/// from_x i16, from_z i16, to_x i16, to_z i16 (1/256 tile from the middle of one
+/// that faces north: where an arm takes from and where it puts down, else 0),
+/// under u8 (tiles to the other end of what goes on under the ground, at most;
+/// 0 = it does not), under_way u8 (which way that is for one that faces north, in
+/// sixteenths; of an exit it is the other way), n_areas u8, then per area
+/// kind u8 (AREA_*), reach u32 (1/256 tile: half a side of the square round its
+/// middle, or for AREA_RANGE the radius), least u32 (what is nearer than this is
+/// out of a turret's range, else 0)
 pub const TABLE_ENTITIES: u32 = 2;
 /// Row index is the surface id. spawn_x i32, spawn_z i32 (tiles), day_phase u32
 /// (time of day at tick 0 in 1/2^24, from noon), day_length u32 (ticks, 0 if
@@ -849,6 +872,15 @@ pub const PUMP_GROUND: u8 = 1;
 /// `variant` of a robot: it is built by letting go of it, and then stands nowhere.
 pub const LET_GO: u8 = 1;
 
+/// What something does all round it: a pole gives power, a roboport's robots carry and
+/// build, a beacon hands on its modules, a turret shoots, a drill digs.
+pub const AREA_POWER: u8 = 0;
+pub const AREA_CARRY: u8 = 1;
+pub const AREA_BUILD: u8 = 2;
+pub const AREA_BEACON: u8 = 3;
+pub const AREA_RANGE: u8 = 4;
+pub const AREA_DIG: u8 = 5;
+
 pub const PF_BELT: u8 = 1;
 pub const PF_ARM: u8 = 2;
 /// May appear in a frame's `Anim` records.
@@ -857,6 +889,8 @@ pub const PF_ANIMATED: u8 = 4;
 pub const PF_FACES: u8 = 8;
 /// It has a direction at all. Without this it stands one way only, whichever is asked for.
 pub const PF_TURNS: u8 = 16;
+/// It belongs in the supply area of a pole: it takes electricity or gives some.
+pub const PF_WIRED: u8 = 32;
 
 pub const IF_FUEL: u8 = 1;
 pub const IF_MODULE: u8 = 2;

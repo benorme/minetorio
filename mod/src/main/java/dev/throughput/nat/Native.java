@@ -30,6 +30,9 @@ final class Native {
 	private final MethodHandle exportAssemble;
 	private final MethodHandle worldFromBundle;
 	private final MethodHandle worldLoad;
+	private final MethodHandle worldForm;
+	private final MethodHandle worldOpen;
+	private final MethodHandle worldTold;
 	private final MethodHandle worldFresh;
 	private final MethodHandle worldFree;
 	private final MethodHandle worldCopy;
@@ -79,6 +82,9 @@ final class Native {
 		this.exportAssemble = bind("tp_export_assemble", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS), false);
 		this.worldFromBundle = bind("tp_world_from_bundle", open, false);
 		this.worldLoad = bind("tp_world_load", open, false);
+		this.worldForm = bind("tp_world_form", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT), false);
+		this.worldOpen = bind("tp_world_open", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS), false);
+		this.worldTold = bind("tp_world_told", buffer, false);
 		this.worldFresh = bind("tp_world_fresh", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS), false);
 		this.worldFree = bind("tp_world_free", FunctionDescriptor.ofVoid(ADDRESS), false);
 		this.worldCopy = bind("tp_world_copy", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS), false);
@@ -206,6 +212,30 @@ final class Native {
 	int worldLoad(MemorySegment path, int len, MemorySegment out) {
 		try {
 			return (int) this.worldLoad.invokeExact(path, len, out);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int worldForm(MemorySegment path, int len) {
+		try {
+			return (int) this.worldForm.invokeExact(path, len);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int worldOpen(MemorySegment path, int len, MemorySegment rules, MemorySegment out) {
+		try {
+			return (int) this.worldOpen.invokeExact(path, len, rules, out);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int worldTold(MemorySegment world, MemorySegment out, int cap) {
+		try {
+			return (int) this.worldTold.invokeExact(world, out, cap);
 		} catch (Throwable t) {
 			throw rethrow(t);
 		}

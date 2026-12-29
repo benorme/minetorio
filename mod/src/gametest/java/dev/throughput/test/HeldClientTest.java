@@ -1,5 +1,6 @@
 package dev.throughput.test;
 
+import dev.throughput.CreativeTab;
 import dev.throughput.Throughput;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.render.HeldModel;
@@ -26,7 +27,6 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.CreativeModeTab;
 
 /**
@@ -76,7 +76,7 @@ public final class HeldClientTest implements FabricClientGameTest {
 			context.waitFor(mc -> Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null, 1200);
 			List<String> items = context.computeOnClient(mc -> {
 				Protos p = ThroughputClient.sim().protos();
-				return p.items.stream().filter(i -> i.places() >= 0 && p.entity(i.places()).entityClass() != Layout.CLASS_TREE && !i.name().endsWith("-seed")).map(Protos.ItemProto::name).toList();
+				return p.items.stream().filter(i -> i.lays() >= 0 || i.places() >= 0 && p.entity(i.places()).entityClass() != Layout.CLASS_TREE && !i.name().endsWith("-seed")).map(Protos.ItemProto::name).toList();
 			});
 			String only = System.getProperty("throughput.test.items");
 			List<String> some = new ArrayList<>(List.of("minecraft:stone", "minecraft:chest", "minecraft:rail"));
@@ -266,7 +266,7 @@ public final class HeldClientTest implements FabricClientGameTest {
 		context.getInput().pressKey(o -> o.keyInventory);
 		context.waitForScreen(CreativeModeInventoryScreen.class);
 		int n = context.computeOnClient(mc -> {
-			CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.getValue(Throughput.id("items"));
+			CreativeModeTab tab = CreativeTab.tabs().stream().max(java.util.Comparator.comparingInt(t -> t.getDisplayItems().size())).orElseThrow();
 			((FabricCreativeModeInventoryScreen) mc.gui.screen()).setSelectedTab(tab);
 			return tab.getDisplayItems().size();
 		});

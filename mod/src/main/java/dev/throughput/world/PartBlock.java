@@ -7,6 +7,7 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.SimHost;
 import java.util.Arrays;
+import java.util.function.Function;
 import net.fabricmc.fabric.api.menu.v1.ExtendedMenuProvider;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -26,13 +27,15 @@ import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.EntityCollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Stands in every block of the tiles a sim entity covers. It holds no factory state: what is
- * here is always asked of the sim. {@code fill} only picks the collision box,
- * in quarters of a block, so players can walk along belts, and {@code look} the colour seen from afar.
+ * here is always asked of the sim, down to what of it one walks into, see {@link Hull}. {@code fill} is how high the
+ * block is as one points at it, in quarters, and as it stops one where that has to do, and {@code look} the colour seen from afar.
  */
 public final class PartBlock extends Block {
 	/**
@@ -46,6 +49,16 @@ public final class PartBlock extends Block {
 	private static final float[] SHADE = {1, 1, 0.88f, 0.78f, 0.7f, 0.78f, 0.88f};
 	private static final VoxelShape[] SHAPES = {Block.box(0, 0, 0, 16, 1, 16), Block.box(0, 0, 0, 16, 4, 16), Block.box(0, 0, 0, 16, 8, 16), Block.box(0, 0, 0, 16, 12, 16),
 			Shapes.block(), Shapes.block(), Block.box(0, 0, 0, 16, 8, 16)};
+
+	/** What stands where, as one side of the game has it at hand. Asked on the thread that ticks that side. */
+	public interface Finder {
+		ChunkData.@Nullable Entity at(int surface, BlockPos block);
+
+		Protos protos();
+	}
+
+	/** The client's, by level; null where there is none. */
+	public static volatile Function<Level, @Nullable Finder> client = l -> null;
 
 	public PartBlock(Properties properties) {
 		super(properties);
@@ -140,12 +153,56 @@ public final class PartBlock extends Block {
 
 	@Override
 	protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-		return SHAPES[state.getValue(FILL)];
+		VoxelShape all = SHAPES[state.getValue(FILL)];
+
+		// Whoever stands under a machine points past what is open of it.
+		if (level instanceof Level l && context instanceof EntityCollisionContext c && c.getEntity() != null) {
+			BlockPos eye = BlockPos.containing(c.getEntity().getEyePosition());
+
+			if (l.getBlockState(eye).is(this)) {
+				Finder f = finder(l);
+				ChunkData.Entity e = f == null ? null : find(l, pos, f);
+				VoxelShape stops = e == null || find(l, eye, f) != e ? null : stops(l, pos, f, e);
+				return stops == null ? all : stops;
+			}
+		}
+
+		return all;
+	}
+
+	private static @Nullable Finder finder(Level level) {
+		return level.isClientSide() ? client.apply(level) : SimHost.active();
+	}
+
+	private static int surface(Level level, BlockPos pos, Finder f) {
+		return Surfaces.at(level, pos.getY(), s -> f.at(s, pos) != null);
+	}
+
+	private static ChunkData.@Nullable Entity find(Level level, BlockPos pos, Finder f) {
+		int surface = surface(level, pos, f);
+		return surface < 0 ? null : f.at(surface, pos);
+	}
+
+	/** What of a machine stops one in a block of it, or null if all of the block does. */
+	private static @Nullable VoxelShape stops(Level level, BlockPos pos, Finder f, ChunkData.Entity e) {
+		Protos.EntityProto p = f.protos().entity(e.proto());
+		return p == null ? null : Volume.of(p).stops(e, p, pos.getX(), pos.getY() - Surfaces.partY(surface(level, pos, f)), pos.getZ());
 	}
 
 	@Override
 	protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
 		int fill = state.getValue(FILL);
+
+		if (fill > 0 && fill < FRAME && level instanceof Level l) {
+			Finder f = finder(l);
+			ChunkData.Entity e = f == null ? null : find(l, pos, f);
+			VoxelShape stops = e == null ? null : stops(l, pos, f, e);
+
+			if (stops != null) {
+				return stops;
+			}
+		}
+
 		return fill == 0 || fill == FRAME_TOP ? Shapes.empty() : fill == FRAME ? SHAPES[2] : super.getCollisionShape(state, level, pos, context);
 	}
 

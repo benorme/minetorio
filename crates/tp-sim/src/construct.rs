@@ -189,7 +189,7 @@ impl World {
     /// The item that the robot taking an entity apart leaves with.
     fn dismantled(&self, info: &EntityInfo) -> Option<Key> {
         let mined = &self.protos.entities[info.proto.idx()].mined;
-        mined.first().filter(|m| m.1 > 0).map(|m| Key::new(m.0, info.quality))
+        mined.first().filter(|m| m.is_sure()).map(|m| Key::new(m.item, info.quality))
     }
 
     // --- hooks of `build` and `mine` --------------------------------------------------

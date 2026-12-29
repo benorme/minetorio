@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 47;
+	public static final int ABI_VERSION = 61;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -353,6 +353,9 @@ public final class Layout {
 	public static final byte AC_SEE = 23;
 	/** Chunks to a side of a region of {@link Seen}. */
 	public static final int SEEN_REGION = 32;
+	public static final byte AC_LAY_FLOOR = 21;
+	public static final byte AC_TAKE_FLOOR = 22;
+	public static final int FLOORS_AT_ONCE = 1024;
 	/** Who acts when no player does. */
 	public static final int HOST = 0xFFFF;
 	public static final byte AC_WIRE_SIGNAL = 40;
@@ -376,6 +379,7 @@ public final class Layout {
 	public static final byte AC_JOIN_TRAIN = 75;
 	public static final byte AC_DROP_RESEARCH = 80;
 	public static final byte AC_HANDMADE = 81;
+	public static final byte AC_GATHER = 82;
 	public static final byte AC_SET_PRIORITY = 90;
 	public static final byte AC_SET_REBUILD = 91;
 	public static final byte AC_DEBUG_HIVE = 92;
@@ -408,7 +412,8 @@ public final class Layout {
 	public static final int ROLE_LANE = 17;
 	public static final int ANY_SLOT = 0xFFFF;
 
-	public static final int LAND_SETTINGS = 80;
+	public static final int LAND_SETTINGS = 82;
+	public static final int LAND_NEWEST = 1;
 	public static final int LAND_KINDS = 6;
 	public static final int LAND_PATCH = 24;
 	public static final int LAND_WELL = 12;
@@ -458,6 +463,14 @@ public final class Layout {
 	/** A robot: it is built by letting go of it, and then stands nowhere. */
 	public static final int LET_GO = 1;
 
+	/** What something does all round it: see {@link Protos.Area}. */
+	public static final int AREA_POWER = 0;
+	public static final int AREA_CARRY = 1;
+	public static final int AREA_BUILD = 2;
+	public static final int AREA_BEACON = 3;
+	public static final int AREA_RANGE = 4;
+	public static final int AREA_DIG = 5;
+
 	public static final int PF_BELT = 1;
 	public static final int PF_ARM = 2;
 	public static final int PF_ANIMATED = 4;
@@ -465,6 +478,8 @@ public final class Layout {
 	public static final int PF_FACES = 8;
 	/** It has a direction at all; without this it stands one way only. */
 	public static final int PF_TURNS = 16;
+	/** It belongs in the supply area of a pole: it takes electricity or gives some. */
+	public static final int PF_WIRED = 32;
 
 	public static final int IF_FUEL = 1;
 	public static final int IF_MODULE = 2;

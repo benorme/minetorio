@@ -60,7 +60,7 @@ pub fn protos() -> Prototypes {
     let names = Table::new(items.clone()).expect("unique names");
     let mut rows: Vec<(String, EntityProto)> = p.entities.iter().map(|(n, e)| (n.into(), e.clone())).collect();
     for (name, w, data) in new {
-        let mined = vec![(ItemId(names.find(name).expect("just added") as u16), 1)];
+        let mined = vec![Product::plain(ItemId(names.find(name).expect("just added") as u16), 1)];
         rows.push((name.into(), EntityProto { w, h: w, solid: true, mask: 1, mined, fluid_boxes: vec![], data, kind: Default::default(), turns: Default::default() }));
     }
     p.entities = Table::new(rows).expect("unique names");

@@ -28,6 +28,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -547,5 +548,71 @@ public final class SmallMapClientTest implements FabricClientGameTest {
 			return new int[] {n, of.size(), of.equals(beside) ? 1 : 0};
 		});
 		check(trees[0] > 10 && trees[1] == 1 && trees[2] == 1, "a tree shows with its crown: " + Arrays.toString(trees));
+		wells(here);
+	}
+
+	/** An oil field: each well has a mark of five tiles, until something is built on it. */
+	private void wells(int[] here) {
+		List<int[]> bare = this.context.computeOnClient(mc -> {
+			SimClient sim = ThroughputClient.sim();
+			List<int[]> out = new ArrayList<>();
+
+			for (int z = here[1] - 24; z <= here[1] + 24 && out.size() < 5; z++) {
+				for (int x = here[0] - 24; x <= here[0] + 24 && out.size() < 5; x++) {
+					int x0 = x;
+					int z0 = z;
+					boolean free = out.stream().allMatch(o -> Math.max(Math.abs(o[0] - x0), Math.abs(o[1] - z0)) > 6) && Math.max(Math.abs(x - here[0]), Math.abs(z - here[1])) > 6;
+
+					for (int i = 0; free && i < 49; i++) {
+						int tx = x + i % 7 - 3;
+						int tz = z + i / 7 - 3;
+						SimClient.Statics s = sim.chunk(0, Math.floorDiv(tx, Layout.CHUNK), Math.floorDiv(tz, Layout.CHUNK));
+						int t = Math.floorMod(tz, Layout.CHUNK) * Layout.CHUNK + Math.floorMod(tx, Layout.CHUNK);
+						free = s.coverage() != null && s.coverage()[t] == 0 && s.ore()[t] == 0;
+					}
+
+					if (free) {
+						out.add(new int[] {x, z});
+					}
+				}
+			}
+
+			return out;
+		});
+		check(bare.size() == 5, "there is room for an oil field: " + bare.size());
+		int before = at(bare.getFirst()[0], bare.getFirst()[1]);
+		int[] on = bare.get(2);
+		int ground = at(on[0] + 2, on[1]);
+		this.game.getServer().runOnServer(s -> {
+			SimHost h = SimHost.active();
+			int oil = h.protos().resources.stream().map(Protos.ResourceProto::name).toList().indexOf("crude-oil");
+			h.tell(Action.setOre(0, bare.stream().map(b -> new Action.OreTile(b[0], b[1], oil, 300_000)).toList()));
+		});
+		this.context.waitTicks(20);
+		// No event tells of ore that is laid; a player's map would find it within a minute.
+		this.context.runOnClient(mc -> bare.forEach(b -> SmallMap.changed(0, b[0], b[1], b[0], b[1])));
+		this.context.waitTicks(40);
+		settle();
+		shot("wells");
+
+		for (int[] b : bare) {
+			int middle = at(b[0], b[1]);
+			int ring = at(b[0] + 2, b[1]);
+			check(middle != before && ring != before && middle != ring && at(b[0] + 1, b[1] + 1) == middle && at(b[0] - 1, b[1] - 2) == ring,
+					String.format("a well has a middle and a ring: %08x %08x on %08x", middle, ring, before));
+		}
+
+		this.game.getServer().runOnServer(s -> {
+			SimHost h = SimHost.active();
+			h.tell(Action.build(0, h.protos().entities.stream().map(Protos.EntityProto::name).toList().indexOf("bench-mid"), on[0] * 256 + 128, on[1] * 256 + 128, 0,
+					h.protos().baseQuality, h.force(s.getPlayerList().getPlayers().getFirst())));
+		});
+		this.context.waitTicks(60);
+		settle();
+		shot("wells-built");
+		int ring = at(bare.getFirst()[0] + 2, bare.getFirst()[1]);
+		check(at(on[0], on[1]) != at(bare.getFirst()[0], bare.getFirst()[1]) && at(on[0] + 2, on[1]) != ring && at(on[0] + 2, on[1]) == ground,
+				"what is built on a well stands there, and the mark is gone");
+		check(at(bare.get(1)[0] + 2, bare.get(1)[1]) == ring, "the others have theirs");
 	}
 }
