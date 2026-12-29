@@ -110,7 +110,7 @@ the owner has played survival.
 | 70 | **All armour and all that goes into it**: every kind of armour up to the mech armour, the grid with its modules (shields, batteries, reactors, solar cells, exoskeletons, robots of one's own, lasers and the rest), all working. **How each looks on the player is drawn first and needs the owner's yes by number** | not begun |
 | 71 | **The spidertron**, driven and steered from afar, with its grid. Its look needs the owner's yes as well | not begun |
 | 72 | **All weapons carried in the hand work**, together with 70 | not begun |
-| 73 | Copying the owner's save failed in the sixth demo's test copy | **cause found**: a new file of the exporter was not handed to the game, in the fifth demo either. Mended, with a test that no file is ever left out again |
+| 73 | Copying the owner's save failed in the sixth demo's test copy | **mended in the main version since 2026-12-29**: a new file of the exporter was not handed to the game, in the fifth demo either. A test sees to it that none is left out again |
 | 74 | **The roboport**: a hole in the supports of the coils; spikes on the coils, whose turns lie too close together, where one smooth surface is wanted; wide gaps to see through in the rectangular antennas and in some of the lumps on the upper ring | found, not begun |
 | 75 | Holes to see through in the cargo wagon | found, not begun |
 | 76 | **Every single thing is looked over for gaps in its surface**: "I think this would add a lot more polish" | not begun; by a program that looks at every model from all sides, then by eye |
@@ -136,17 +136,23 @@ Gaps against the original that the tester and the agents met. They come after th
 | A better thing built over a lesser one (belt, chest, assembler, furnace), with all that was in it | **in the main version since 2026-12-29**, robots do it as well: 64,640 pairs asked, none told otherwise than in the original |
 | Wires laid and cut by hand; copper, red and green wires hang on one line and cannot be told apart | **in the main version since 2026-12-29** (key J) |
 | The settings of one machine copied to another | **in the main version since 2026-12-29** (key V): 12,321 pairs as in the original but for what does not exist here yet. Not for trains yet |
-| Copy, cut and paste of an area, blueprints, planners, undo | things planned but not built yet are in the main version since 2026-12-29; copy, cut, paste and undo of an area are built (`land/plans`), being tested |
+| Copy, cut and paste of an area, blueprints, planners, undo | things planned but not built yet are in the main version since 2026-12-29; copy, cut, paste and undo of an area are built and joined for the seventh demo |
 | No part in the electric network yet: agricultural tower, fusion reactor and generator, lightning rod and collector, railgun turret | next for the agent of the power poles |
 | Arms that lay onto a splitter fed one side only | **in the main version since 2026-12-29**. Drills and machines that lay onto one by themselves: to be measured |
 | An arm that takes at the entry of an underground belt got too little or nothing | **in the main version since 2026-12-29** with the fluids: processing units 576 for 577 in ten minutes of the owner's factory |
 | Worlds of an older version of the mod did not open in a newer one | **in the main version since 2026-12-29**. Worlds under the mod's first name open under the new one |
 | With a shader pack in Iris, goods on belts, arms, wires, creatures and shots are not drawn | open; the owner has Iris, so it matters |
-| Interrupts of trains and platforms, a new platform from a silo, dropping goods from a hub: no button | interrupts are in the main version since 2026-12-29; a new platform and dropping goods onto a landing pad are built (`land/menus-42`), next version |
-| Robots make far more trips than the original's (922 for 358): there a robot books a full load where it fetches | being built (`land/robots-loads`): 126 trips for 504 plates, as in the original; the factory still to be measured |
+| Interrupts of trains and platforms, a new platform from a silo, dropping goods from a hub: no button | **in the main version since 2026-12-29**, all three |
+| Robots make far more trips than the original's (922 for 358): there a robot books a full load where it fetches | **in the main version since 2026-12-29**: 446 trips on Nauvis in ten minutes for the original's 358 (it was 918). Most of what is left: repair packs, gear wheels and circuits |
 | Goods dropped from a platform need a landing pad below; in the original they do without | later. Measured there, 41 pods: they come down 6 to 16 tiles from where their side starts, in a container that stays on the ground, and so does a pod whose pad is taken away while it is on its way. Ours refuses without a pad and gives the goods back to the hub: nothing is lost |
 | Pumps fill and empty trains at the original's pace | built (`land/pumps`), +0.6 % a tick |
 | When power is short, machines here are up to 3 % too slow; an assembler 3 with four legendary speed 3 is off by 23.8 kJ a craft | found, not begun |
+| Every repair by a robot uses up a whole repair pack; in the original it wears down | found, not begun. It also makes robots fly more |
+| Turrets shot at one target all at once, so shells were wasted | **in the main version since 2026-12-29**: 35 shells in ten minutes where it was 379; the original 10. The rest comes from settlements that are too big, being mended |
+| Biters found settlements all at once | built (`land/settlers`): a building about every half a minute, as measured in 90 parties of the original |
+| 69: a space platform that comes from a save cannot be made larger by hand | cause found, being mended |
+| 100: "Launch to..." and Enter send a rocket up empty, its parts are gone | found; what the original does is to be measured first |
+| 101: better belts swept over an old line can put one on the grass beyond its end | found, being mended |
 | Track can be laid on water in ordinary worlds; nothing says why no track can go where one points | found, not begun |
 | On the map: no trains on the small one, no players far away; landing pads and spidertrons do not reveal land | found, not begun |
 

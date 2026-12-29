@@ -36,8 +36,9 @@ public final class LayingFilm implements FabricClientGameTest {
 			new Move(40, 0, 15, 6, 2, 6, false), new Move(40, 0, 14, 6, 6, 5.5, false), new Move(16, 0, 14, 6, 6, 5.5, true),
 			// It keeps going the way it points, past what stands in the way.
 			new Move(50, 3, 7, 7, 10, 0, false), new Move(60, 3, 4, 7, 8.5, -4, false), new Move(16, 3, 4, 7, 8.5, -4, true),
-			new Move(60, 5, -3, 7, 8.5, -12, false), new Move(16, 5, -3, 7, 8.5, -12, true),
-			new Move(40, 6, -10, 7, 9, -19, false), new Move(16, 6, -10, 7, 9, -19, true), new Move(40, 5, -6, 9, 7, -14, false),
+			// Past the crate at 8, -11, and on beyond it.
+			new Move(60, 7, -3, 7, 12, -13, false), new Move(16, 7, -3, 7, 12, -13, true),
+			new Move(50, 10, -11, 7, 13, -20, false), new Move(16, 10, -11, 7, 13, -20, true), new Move(40, 8, -8, 9, 12, -16, false),
 	};
 
 	@Override
