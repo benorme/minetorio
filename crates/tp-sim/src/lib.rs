@@ -38,10 +38,12 @@ pub mod circuits;
 pub mod control;
 pub mod signals;
 pub mod testing_circuits;
+pub mod wire_view;
 pub mod crafter;
 mod deeds;
 pub mod drill;
 pub mod entity;
+pub mod floors;
 pub mod force;
 mod gather;
 pub mod ground;
@@ -105,6 +107,7 @@ pub mod robot_view;
 pub mod robots;
 pub use robot_build::{RobotSetup, RobotTask};
 pub use robots::{RequestFilter, RequestRules, RequestSection};
+pub use rail_view::NO_COLOUR;
 
 // --- world-fix ---
 pub mod beacon;

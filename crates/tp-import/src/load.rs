@@ -426,9 +426,9 @@ impl Sink for Builder<'_> {
         if c.pollution > 0.0 && !self.combat_pollution(c) {
             self.summary.wait("polluted chunks");
         }
-        if !c.hidden.is_empty() {
-            self.summary.wait("chunks with ground under paving");
-        }
+        let deeper = |i: u16| c.double_hidden.iter().find(|d| d.0 == i).map_or(TileId::NONE, |d| d.1);
+        let under: Vec<_> = c.hidden.iter().map(|&(i, t)| (i, (t, deeper(i)))).collect();
+        self.b.under(self.surface, c.cx, c.cy, &under);
         Ok(())
     }
     fn ore(&mut self, p: EntityProtoId, o: &Ore) -> Take {

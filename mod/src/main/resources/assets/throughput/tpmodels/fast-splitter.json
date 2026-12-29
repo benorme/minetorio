@@ -1,4 +1,4 @@
-{"format":1,"name":"fast-splitter","footprint":[2,1],"height":35,"texture":"throughput:block/machine/fast-splitter","texture_size":[256,128],"pixels_per_block":32,"pose":{"work":0},"strips":{"straight":{"texture":"throughput:block/strip/fast-splitter_straight","frame":[32,32],"frames":16,"rate":1}},"attach":{"item_y":10},"parts":[
+{"format":1,"name":"fast-splitter","footprint":[2,1],"height":35,"texture":"throughput:block/machine/fast-splitter","texture_size":[256,80],"pixels_per_block":32,"pose":{"work":0},"strips":{"straight":{"texture":"throughput:block/strip/fast-splitter_straight","frame":[32,32],"frames":16,"rate":1}},"attach":{"item_y":10},"parts":[
 {"name":"surface_0","strip":"straight","boxes":[
 {"from":[5,9,0],"to":[27,10,32],"faces":{"up":[5,0,27,32]}}]},
 {"name":"surface_32","strip":"straight","boxes":[

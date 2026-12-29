@@ -144,6 +144,12 @@ impl WorldBuilder {
         self.w.surfaces[s.idx()].set_tiles(cx, cy, tiles);
         self.w.survey(s, cx, cy); // combat
     }
+    /// What lies under tiles that were laid, by their index in the chunk. After [`Self::tiles`].
+    pub fn under(&mut self, s: SurfaceId, cx: i32, cy: i32, under: &[(u16, crate::floors::Under)]) {
+        for &(i, u) in under {
+            self.w.surfaces[s.idx()].set_under(cx * CHUNK + i as i32 % CHUNK, cy * CHUNK + i as i32 / CHUNK, u);
+        }
+    }
     /// A force has seen a chunk.
     pub fn seen(&mut self, force: ForceId, s: SurfaceId, cx: i32, cy: i32) {
         self.w.seen.mark(force, s, (cx, cy), 0);

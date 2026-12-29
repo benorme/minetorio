@@ -1,4 +1,4 @@
-{"format":1,"name":"metallic-asteroid-chunk","footprint":[1,1],"height":9,"texture":"throughput:block/machine/metallic-asteroid-chunk","texture_size":[128,64],"pixels_per_block":32,"overhang":true,"parts":[
+{"format":1,"name":"metallic-asteroid-chunk","footprint":[1,1],"height":9,"texture":"throughput:block/machine/metallic-asteroid-chunk","texture_size":[128,48],"pixels_per_block":32,"overhang":true,"parts":[
 {"name":"rock","anim":{"kind":"spin","pivot":[16,0,16],"axis":[0.2897278230186022,0.8438177399722503,-0.4516961481759894],"driver":"work","scale":360,"rate":0.16},"lod":"near","boxes":[
 {"from":[6,-3,10],"to":[19,11,11],"faces":{"south":[17,1,30,15]},"rotation":{"axis":[-0.052295,0.893466,0.446076],"angle":168.04089,"origin":[14.3327,3.6717,11.3725]}},
 {"from":[12,-5,20],"to":[23,8,21],"faces":{"south":[93,1,104,14]},"rotation":{"axis":[-0.712176,0.643426,0.280728],"angle":62.986,"origin":[17.0022,1.8065,18.5348]}},

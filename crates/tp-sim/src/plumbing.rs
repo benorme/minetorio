@@ -14,7 +14,7 @@
 //! A tap's or pump's token is its entity's id: whatever is woken goes on the
 //! wake queue and runs in the next tick.
 
-use crate::action::Reject;
+use crate::action::{Reject, ANY_BOX};
 use crate::control::read;
 use crate::entity::{Class, EntityInfo};
 use crate::heat::ReactorRow;
@@ -835,6 +835,66 @@ impl World {
         let got = self.pipes.net.take(tap, amount).amount;
         self.pipes.net.remove_tap(tap);
         got
+    }
+
+    /// Throw away what a box holds: its part of what is joined to it, or all of
+    /// that, and what a machine keeps behind it. It counts as neither made nor used.
+    pub(crate) fn flush(&mut self, id: EntityId, slot: u8, all: bool) -> Result<(), Reject> {
+        let (class, i) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
+        // --- rail ---
+        if class == Class::Stock {
+            return self.wagon_flush(i, slot, all);
+        }
+        let boxes = match slot {
+            ANY_BOX => 0..self.fluid_boxes(id),
+            b => b as usize..(b as usize + 1).min(self.fluid_boxes(id)),
+        };
+        let mut found = false;
+        for b in boxes {
+            // One its recipe does not use has no node.
+            let Some(node) = self.pipes.node(id, b) else { continue };
+            found = true;
+            self.pipes.net.flush(node, all);
+            match class {
+                Class::Crafter => self.crafter_flush(i, b),
+                Class::Drill => self.drill_flush(i, b),
+                _ => {}
+            }
+        }
+        if found { Ok(()) } else { Err(Reject::NotSupported) }
+    }
+    fn crafter_flush(&mut self, i: usize, b: usize) {
+        let (id, protos) = (self.crafters.hot[i].id, self.protos.clone());
+        let Some(info) = self.ents.info(id) else { return };
+        let (plan, recipe) = (&protos.plans[info.proto.idx()], self.crafter_recipe(i));
+        let Some(r) = protos.recipes.get(recipe.idx()) else { return };
+        let (from, n) = self.crafter_tanks(i);
+        for k in 0..n {
+            let (output, side) = k.checked_sub(r.fluids_in.len()).map_or((false, k), |k| (true, k));
+            let open = if output { plan[b].gives } else { plan[b].takes };
+            if (open && protos.opens_all(recipe, output)) || protos.recipe_box(plan, recipe, output, side) == Some(b) {
+                self.fluids.data[from + k] = 0;
+                self.forget_flow(id, TapId(self.fluids.data[from + n + k] as u32));
+            }
+        }
+        // As when its products leave: arms may wait for that.
+        let output = self.crafters.hot[i].output;
+        self.inv.wake_remove(&mut self.ents, output);
+    }
+    fn drill_flush(&mut self, i: usize, b: usize) {
+        let id = self.drills.hot[i].id;
+        let Some(info) = self.ents.info(id) else { return };
+        let gives = !self.protos.plans[info.proto.idx()][b].takes as usize;
+        self.drills.cold[i].tank[gives] = 0;
+        self.forget_flow(id, self.drills.cold[i].taps[gives]);
+    }
+    /// A machine's own stock is not what it was when it asked the pipes to fill or
+    /// empty it: have it ask anew.
+    fn forget_flow(&mut self, id: EntityId, tap: TapId) {
+        if tap.is_some() {
+            self.pipes.net.cancel_wait(tap);
+        }
+        self.ents.enqueue(id);
     }
 
     /// Fill in the whole segment a box is part of.

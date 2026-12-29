@@ -1,4 +1,4 @@
-{"format":1,"name":"assembling-machine-1","footprint":[3,3],"height":103,"texture":"throughput:block/machine/assembling-machine-1","texture_size":[512,256],"pixels_per_block":32,"shape_key":"none","pose":{"work":0.3,"progress":0.3},"parts":[
+{"format":1,"name":"assembling-machine-1","footprint":[3,3],"height":103,"texture":"throughput:block/machine/assembling-machine-1","texture_size":[512,240],"pixels_per_block":32,"shape_key":"none","pose":{"work":0.3,"progress":0.3},"parts":[
 {"name":"body","boxes":[
 {"from":[2,0,4],"to":[94,4,92],"faces":{"up":[39,1,131,89],"north":[1,208,93,212],"south":[95,208,187,212],"west":[189,208,277,212],"east":[279,208,367,212]}},
 {"from":[12,0,1],"to":[20,4,4],"faces":{"north":[484,214,492,218],"west":[209,220,212,224],"east":[214,220,217,224],"up":[41,226,49,229]}},

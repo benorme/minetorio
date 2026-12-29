@@ -613,6 +613,14 @@ impl Fluids {
         true
     }
 
+    /// Throws away a node's part of what its segment holds, or with `all` the
+    /// whole of it, even where the segment is too long to work. Filters stay.
+    pub fn flush(&mut self, node: NodeId, all: bool) -> Parcel {
+        let s = self.segment(node).0;
+        let n = if all { self.segs[s as usize].amount } else { self.node_amount(node) };
+        if n == 0 { Parcel::default() } else { self.drain(s, n) }
+    }
+
     // --- watching --------------------------------------------------------
 
     /// Have [`Fluids::drain_changed`] list `token` whenever the node's segment

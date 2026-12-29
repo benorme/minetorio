@@ -19,7 +19,7 @@ public final class Schedule {
 
 	/** Kinds of condition, and the number each has on the wire for trains and for platforms; -1 where there is none. */
 	public enum Kind {
-		TIME(0, 0, Shape.TICKS, "Time passed"), INACTIVITY(1, 1, Shape.TICKS, "Inactivity"), FULL_OR_NO_PATH(2, -1, Shape.NOTHING, "Destination full or no path"),
+		TIME(0, 0, Shape.TICKS, "Time passed"), INACTIVITY(1, 1, Shape.TICKS, "Inactivity"), FULL_OR_NO_PATH(2, -1, Shape.NOTHING, "No path or destination full"),
 		STOP_FULL(3, -1, Shape.STATION, "Stop is full"), STOP_NOT_FULL(4, -1, Shape.STATION, "Stop is not full"), AT_STOP(5, -1, Shape.STATION, "At stop"),
 		NOT_AT_STOP(6, -1, Shape.STATION, "Not at stop"), ALL_REQUESTS(-1, 8, Shape.NOTHING, "All requests met"), ANY_SHORT(-1, 9, Shape.NOTHING, "Any request not met"),
 		ANY_ZERO(-1, 10, Shape.NOTHING, "Any request at zero"), IMPORT_ZERO(-1, 11, Shape.PLACE, "Nothing left from"), REQUEST(-1, 6, Shape.THING, "Request met"),

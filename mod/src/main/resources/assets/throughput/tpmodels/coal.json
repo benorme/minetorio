@@ -1,4 +1,4 @@
-{"format":1,"name":"coal","footprint":[1,1],"height":8,"texture":"throughput:block/machine/coal","texture_size":[128,128],"pixels_per_block":32,"shape_key":"ore","overhang":true,"parts":[
+{"format":1,"name":"coal","footprint":[1,1],"height":8,"texture":"throughput:block/machine/coal","texture_size":[128,80],"pixels_per_block":32,"shape_key":"ore","overhang":true,"parts":[
 {"name":"bed0","shapes":[0,8,16,24],"boxes":[
 {"from":[0,0,0],"to":[32,1,32],"faces":{"up":[1,1,33,33]}}]},
 {"name":"bed1","shapes":[1,9,17,25],"boxes":[

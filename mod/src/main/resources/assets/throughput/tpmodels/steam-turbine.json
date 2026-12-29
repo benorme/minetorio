@@ -1,4 +1,4 @@
-{"format":1,"name":"steam-turbine","footprint":[3,5],"height":83,"texture":"throughput:block/machine/steam-turbine","texture_size":[512,512],"pixels_per_block":32,"emissive":"throughput:block/machine/steam-turbine_e","shape_key":"none","pose":{"work":0},"emissive_size":[32,32],"parts":[
+{"format":1,"name":"steam-turbine","footprint":[3,5],"height":83,"texture":"throughput:block/machine/steam-turbine","texture_size":[512,304],"pixels_per_block":32,"emissive":"throughput:block/machine/steam-turbine_e","shape_key":"none","pose":{"work":0},"emissive_size":[32,32],"parts":[
 {"name":"body","boxes":[
 {"from":[12,3,8],"to":[35,14,152],"faces":{"up":[1,1,24,145],"west":[1,237,145,248],"east":[147,237,291,248],"north":[487,221,510,232],"south":[487,221,510,232]}},
 {"from":[4,5,13],"to":[12,12,21],"faces":{"up":[341,263,349,271],"north":[112,275,120,282],"south":[122,275,130,282],"west":[132,275,140,282]}},

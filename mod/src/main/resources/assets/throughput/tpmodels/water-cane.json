@@ -1,4 +1,4 @@
-{"format":1,"name":"water-cane","footprint":[1,1],"height":66,"texture":"throughput:block/machine/water-cane","texture_size":[256,256],"pixels_per_block":32,"shape_key":"stage","overhang":true,"wild":{"turns":16,"scale":[0.86,1.16]},"parts":[
+{"format":1,"name":"water-cane","footprint":[1,1],"height":66,"texture":"throughput:block/machine/water-cane","texture_size":[240,208],"pixels_per_block":32,"shape_key":"stage","overhang":true,"wild":{"turns":16,"scale":[0.86,1.16]},"parts":[
 {"name":"look0","shapes":[0],"boxes":[
 {"from":[-6,0,15],"to":[38,66,16],"faces":{"north":[1,1,45,67],"south":[47,1,91,67]},"rotation":{"axis":[0.0,1.0,0.0],"angle":160.0,"origin":[16.0441,33.0,15.75]}},
 {"from":[-6,0,15],"to":[38,66,16],"faces":{"north":[93,1,137,67],"south":[139,1,183,67]},"rotation":{"axis":[0.0,1.0,0.0],"angle":70.0,"origin":[16.357,33.0,15.75]}}]},

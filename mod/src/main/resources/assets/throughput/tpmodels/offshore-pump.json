@@ -1,4 +1,4 @@
-{"format":1,"name":"offshore-pump","footprint":[1,1],"height":42,"texture":"throughput:block/machine/offshore-pump","texture_size":[256,128],"pixels_per_block":32,"shape_key":"none","overhang":true,"parts":[
+{"format":1,"name":"offshore-pump","footprint":[1,1],"height":42,"texture":"throughput:block/machine/offshore-pump","texture_size":[256,112],"pixels_per_block":32,"shape_key":"none","overhang":true,"parts":[
 {"name":"body","boxes":[
 {"from":[-2,0,-9],"to":[30,5,28],"faces":{"up":[1,1,33,38],"west":[91,83,128,88],"east":[130,83,167,88],"north":[169,83,201,88],"south":[203,83,235,88]}},
 {"from":[-1,-5,-8],"to":[3,0,-4],"faces":{"north":[65,91,69,96],"west":[71,91,75,96]}},

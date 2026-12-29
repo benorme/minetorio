@@ -12,6 +12,7 @@ use tp_import::Bundle;
 use tp_sim::action::{role, Action, ActionKind, Event, ANY_SLOT};
 use tp_sim::build::WorldBuilder;
 use tp_sim::proto::BP;
+use tp_sim::robots::{RequestFilter, RequestRules, RequestSection, NO_MAX};
 use tp_sim::rail_sched::{TrainRecord, TrainSchedule, WaitCond, WaitFor};
 use tp_sim::stats::Count;
 use tp_sim::surface::{Day, TileRect};
@@ -53,6 +54,16 @@ fn pair(v: &Value) -> (i32, i32) {
     (int(&v[0]) as i32, int(&v[1]) as i32)
 }
 
+/// Robots in the air, tick by tick: how many, and what each takes and brings.
+#[derive(Default)]
+struct Flights {
+    air: u64,
+    trips: u32,
+    items: u32,
+    before: BTreeMap<u32, (String, u32)>,
+    log: Vec<Value>,
+}
+
 struct Stage<'a> {
     names: &'a Names,
     scene: &'a Value,
@@ -69,6 +80,7 @@ struct Stage<'a> {
     /// Actions whose refusal is told and not fatal, and what was told.
     may_fail: BTreeMap<u32, String>,
     notes: Vec<String>,
+    flights: Flights,
 }
 
 impl<'a> Stage<'a> {
@@ -102,7 +114,7 @@ impl<'a> Stage<'a> {
             to.add_recipe(names.recipe(&json!(r))?, part(v));
         }
         wb.train_braking(bonus["braking"].as_f64().unwrap_or(0.0));
-        Ok(Stage { names, scene, w: wb.finish(), seq: 0, force, ids: vec![], asked: vec![], energy: 0, drew: BTreeMap::new(), may_fail: BTreeMap::new(), notes: vec![] })
+        Ok(Stage { names, scene, w: wb.finish(), seq: 0, force, ids: vec![], asked: vec![], energy: 0, drew: BTreeMap::new(), may_fail: BTreeMap::new(), notes: vec![], flights: Flights::default() })
     }
 
     fn act(&mut self, kind: ActionKind) -> u32 {
@@ -249,6 +261,17 @@ impl<'a> Stage<'a> {
             if let Some(bar) = t["bar"].as_u64() {
                 self.act(ActionKind::SetBar { entity, role: role::MAIN, bar: bar as u16 });
             }
+            if t["requests"].is_array() {
+                let want = |r: &Value| Ok(RequestFilter { item: names.item(&r[0])?, quality: names.quality(&Value::Null)?, min: int(&r[1]) as u32, max: NO_MAX });
+                let filters = list(&t["requests"]).map(want).collect::<Res<_>>()?;
+                self.act(ActionKind::SetRequests { entity, sections: vec![RequestSection { active: true, multiplier: 65536, group: String::new(), filters }] });
+            }
+            if t["from_buffers"] == true {
+                self.act(ActionKind::SetRequestRules { entity, rules: RequestRules { from_buffers: true, ..Default::default() } });
+            }
+            if t["stores"].is_string() {
+                self.act(ActionKind::SetStorageFilter { entity, item: names.item(&t["stores"])?, quality: names.quality(&Value::Null)? });
+            }
         }
         self.tick().map_err(|e| format!("setting up: {e}")).map(|_| ())
     }
@@ -262,6 +285,7 @@ impl<'a> Stage<'a> {
             let main = match class {
                 Some(Class::Crafter | Class::Lab) => role::INPUT,
                 Some(Class::Turret) => role::AMMO,
+                Some(Class::Roboport) => role::ROBOTS,
                 _ => role::MAIN,
             };
             if let Some(name) = t["fluid"][0].as_str() {
@@ -350,6 +374,9 @@ impl<'a> Stage<'a> {
                     return Err(format!("{} {} did not fit", stack.count, self.names.items.name(stack.item.0)));
                 }
             }
+            if self.scene["robots"] == true {
+                self.watch_robots(ran);
+            }
             for ((id, _), (last, log)) in watched.iter().zip(&mut seen) {
                 if log.len() < ARRIVALS {
                     let n = held(&self.w, *id).values().sum::<u32>();
@@ -379,7 +406,7 @@ impl<'a> Stage<'a> {
         let speeds: Map<String, Value> = traced.iter().zip(&speeds).map(|(t, v)| (t.1.clone(), json!(v))).collect();
         let paths: Map<String, Value> = traced.iter().zip(&paths).map(|(t, p)| (t.1.clone(), json!(p))).collect();
         let looks: Map<String, Value> = looked.iter().zip(&looks).map(|(l, v)| (l.1.clone(), json!(v))).collect();
-        lines.push(json!({"scene": self.scene["name"], "arrivals": arrivals, "paths": paths, "speeds": speeds, "looks": looks, "notes": self.notes}));
+        lines.push(json!({"scene": self.scene["name"], "arrivals": arrivals, "paths": paths, "speeds": speeds, "looks": looks, "flights": self.flights.log, "notes": self.notes}));
         Ok(lines)
     }
 
@@ -389,6 +416,35 @@ impl<'a> Stage<'a> {
             if q == "normal" { item.to_string() } else { format!("{item}|{q}") }
         };
         m.iter().filter(|e| *e.1 > 0).map(|(k, n)| (name(k), json!(n))).collect::<Map<_, _>>().into()
+    }
+
+    fn watch_robots(&mut self, ran: u64) {
+        let mut now = BTreeMap::new();
+        for r in self.w.robots().robots().filter(|r| !matches!(r.state, tp_logi::State::Dead | tp_logi::State::Docked)) {
+            let item = if r.count > 0 { self.names.items.name(r.key.item().0).to_string() } else { String::new() };
+            now.insert(r.robot.0, (item, r.count));
+        }
+        let f = &mut self.flights;
+        f.air += now.len() as u64;
+        let mut told = |what: &str, n: u32, item: &str| {
+            if f.log.len() < 200 {
+                f.log.push(json!([ran, what, n, item]));
+            }
+        };
+        for (id, (item, n)) in &now {
+            let was = f.before.get(id).map_or(0, |b| b.1);
+            if *n > was {
+                told("takes", n - was, item);
+            }
+        }
+        for (id, (item, n)) in &f.before {
+            let left = now.get(id).map_or(0, |b| b.1);
+            if left < *n {
+                (f.trips, f.items) = (f.trips + 1, f.items + n - left);
+                told("brings", n - left, item);
+            }
+        }
+        f.before = now;
     }
 
     fn seen(&self, i: usize) -> (u64, String) {
@@ -505,12 +561,17 @@ impl<'a> Stage<'a> {
         for (_, _, st) in self.w.lying().filter(|l| l.0 == HERE) {
             *lying.entry((st.item, st.quality)).or_insert(0) += st.count;
         }
-        json!({
+        let mut told = json!({
             "scene": self.scene["name"], "tick": ran,
             "made": items[0], "used": items[1], "fluid_made": fluids[0], "fluid_used": fluids[1],
             "energy": self.energy as f64 / 1e6, "energy_by": energy_by, "fumes": self.asked_of("pollution", "given_off_total"),
             "at": at, "belts": self.named(&belts), "hands": self.named(&hands), "lying": self.named(&lying),
-        })
+        });
+        if self.scene["robots"] == true {
+            let f = &self.flights;
+            told["robots"] = json!({"in the air": f.air as f64 / ran as f64, "trips": f.trips, "items": f.items});
+        }
+        told
     }
 }
 

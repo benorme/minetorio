@@ -11,13 +11,28 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /** Keeps the files of a world that its next save would take away for good. */
-final class Keeping {
+public final class Keeping {
 	private Keeping() {
 	}
 
 	/** Where the files of an older version are kept, one folder for each form of the factory's file. */
 	static Path folder(Path core, int form) {
 		return core.resolveSibling("form-" + form);
+	}
+
+	/** The same before anything is saved, for a factory that is about to be moved. One that this version cannot open is never written over. */
+	public static void ahead(Path core) throws IOException {
+		int form;
+
+		try {
+			form = NativeWorld.form(core);
+		} catch (IOException e) {
+			return;
+		}
+
+		if (form != 0) {
+			older(core, form, Files.getFileStore(core).getUsableSpace());
+		}
 	}
 
 	/**

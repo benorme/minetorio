@@ -152,6 +152,13 @@ impl Logi {
         self.count(r, -1);
         self.robots[r as usize].net = net;
         self.count(r, 1);
+        let rob = &mut self.robots[r as usize];
+        let surface = if net == NIL { rob.surface } else { self.nets[net as usize].surface };
+        if std::mem::replace(&mut rob.surface, surface) != surface {
+            // At another height from now on.
+            let (from, to) = (rob.from, rob.to);
+            self.legs.insert(r, surface, from, to);
+        }
         self.refresh_free(r);
     }
 

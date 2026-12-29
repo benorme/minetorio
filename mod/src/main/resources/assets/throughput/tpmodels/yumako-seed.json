@@ -1,4 +1,4 @@
-{"format":1,"name":"yumako-seed","footprint":[2,2],"height":105,"texture":"throughput:block/machine/yumako-seed","texture_size":[256,256],"pixels_per_block":32,"shape_key":"stage","overhang":true,"parts":[
+{"format":1,"name":"yumako-seed","footprint":[2,2],"height":105,"texture":"throughput:block/machine/yumako-seed","texture_size":[256,224],"pixels_per_block":32,"shape_key":"stage","overhang":true,"parts":[
 {"name":"stage0","shapes":[0],"boxes":[
 {"from":[32,-1,28],"to":[37,14,29],"faces":{"north":[247,69,252,84],"south":[248,159,253,174]},"rotation":{"axis":[-0.509941,-0.855497,-0.089916],"angle":23.29235,"origin":[31.6013,8.6333,24.6422]}},
 {"from":[31,1,32],"to":[36,14,33],"faces":{"north":[148,181,153,194],"south":[155,181,160,194]},"rotation":{"axis":[-0.065414,-0.976053,-0.207466],"angle":145.78869,"origin":[33.4037,7.2225,33.8361]}},

@@ -7,6 +7,7 @@ import json
 from . import paint as P
 from .paint import Face, Paint
 from .palette import rgba
+from .squeeze import UNCUT, sixteens
 from .weather import weather
 
 DIRS = {  # normal, u axis, u sign, v axis, v sign: the face seen from outside
@@ -293,7 +294,7 @@ class Model:
                     f.step(i, j, -1)
 
     def _pack(self):
-        """Shelf-pack unique faces into the smallest power-of-two texture."""
+        """Shelf-pack unique faces into the smallest power-of-two texture, and cut off what is left over."""
         uniq = {}
         for p in self.parts:
             for b in p.boxes:
@@ -334,6 +335,9 @@ class Model:
                     if t:
                         count[t] = count.get(t, 0) + 1
         fill = max(sorted(count), key=count.get) if count else None
+        if self.name not in UNCUT:
+            W = min(W, sixteens(max(x + v[0][2].w + 1 for v, (x, _) in zip(order, spots))))
+            H = min(H, sixteens(max(y + v[0][2].h + 1 for v, (_, y) in zip(order, spots))))
         self.sheet = Face(W, H, fill)
         for v, (x, y) in zip(order, spots):
             f = v[0][2]

@@ -1,4 +1,4 @@
-{"format":1,"name":"behemoth-worm-turret","footprint":[3,3],"height":144,"texture":"throughput:block/machine/behemoth-worm-turret","texture_size":[512,512],"pixels_per_block":32,"overhang":true,"attach":{"muzzle":{"part":"head","pos":[48.0,108.09,18.31]}},"parts":[
+{"format":1,"name":"behemoth-worm-turret","footprint":[3,3],"height":144,"texture":"throughput:block/machine/behemoth-worm-turret","texture_size":[512,480],"pixels_per_block":32,"overhang":true,"attach":{"muzzle":{"part":"head","pos":[48.0,108.09,18.31]}},"parts":[
 {"name":"mound","boxes":[
 {"from":[43,-8,5],"to":[93,21,6],"faces":{"south":[437,308,487,337]},"rotation":{"axis":[-0.101914,0.852704,0.512356],"angle":160.74697,"origin":[66.842,6.3392,5.5373]}},
 {"from":[64,-9,30],"to":[114,20,31],"faces":{"south":[1,357,51,386]},"rotation":{"axis":[-0.325407,0.810515,0.487007],"angle":123.12281,"origin":[89.7231,6.1381,29.9212]}},

@@ -1,4 +1,4 @@
-{"format":1,"name":"rocket-turret","footprint":[3,3],"height":94,"texture":"throughput:block/machine/rocket-turret","texture_size":[512,256],"pixels_per_block":32,"emissive":"throughput:block/machine/rocket-turret_e","shape_key":"none","pose":{"aim":0.2,"work":0},"emissive_size":[32,16],"parts":[
+{"format":1,"name":"rocket-turret","footprint":[3,3],"height":94,"texture":"throughput:block/machine/rocket-turret","texture_size":[512,208],"pixels_per_block":32,"emissive":"throughput:block/machine/rocket-turret_e","shape_key":"none","pose":{"aim":0.2,"work":0},"emissive_size":[32,16],"parts":[
 {"name":"body","boxes":[
 {"from":[14,-5,24],"to":[25,31,25],"faces":{"south":[112,49,123,85]},"rotation":{"axis":[0.317662,-0.557628,0.766904],"angle":153.98815,"origin":[21.319,13.2038,23.8947]}},
 {"from":[16,3,21],"to":[27,39,22],"faces":{"south":[125,49,136,85]},"rotation":{"axis":[-0.890065,0.268071,0.368677],"angle":114.17972,"origin":[21.368,20.5,21.545]}},

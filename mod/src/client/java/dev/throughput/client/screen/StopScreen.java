@@ -57,5 +57,7 @@ final class StopScreen extends MachineScreen {
 		if (s.rail() < 0) {
 			ui.text(0, 90, "No track runs past it", Grey.RED);
 		}
+
+		colour(ui, s.colour(), s.rail() < 0 ? 104 : 94);
 	}
 }

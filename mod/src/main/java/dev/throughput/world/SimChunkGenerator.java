@@ -145,7 +145,9 @@ public final class SimChunkGenerator extends LayerGenerator implements Terrain.B
 		int cz = Scale.chunk(pos.getMinBlockZ());
 		Terrain.Rules rules = host.rules();
 		Tiles tiles = host.chunk(surface, cx, cz);
-		new Terrain(rules.planet(surface), host.relief(surface, cx, cz), tiles).lay(chunk);
-		chunk.setAttached(GroundMark.TYPE, GroundMark.from(rules.stamp, tiles.data(), pos));
+		Relief relief = host.relief(surface, cx, cz);
+		new Terrain(rules.planet(surface), relief, tiles).lay(chunk);
+		int shape = relief.shape(Scale.tile(pos.getMinBlockX()), Scale.tile(pos.getMinBlockZ()), GroundMark.TILES);
+		chunk.setAttached(GroundMark.TYPE, GroundMark.from(rules.stamp, tiles.data(), pos, shape));
 	}
 }

@@ -45,14 +45,17 @@ record ModList(int[] version, @Nullable List<String> used) {
 		try (ZipFile zip = new ZipFile(save.toFile())) {
 			ZipEntry level = entry(zip, "/level.dat0");
 			level = level != null ? level : entry(zip, "/level-init.dat");
+			// In one piece, as all were before 0.17. Later ones can be so too, and Factorio opens those.
+			boolean whole = level == null;
+			level = whole ? entry(zip, "/level.dat") : level;
 
 			if (level == null) {
-				throw new Trouble(entry(zip, "/level.dat") == null ? "This file is not a Factorio save." : TOO_OLD);
+				throw new Trouble("This file is not a Factorio save.");
 			}
 
 			byte[] head;
 
-			try (InputStream in = new InflaterInputStream(zip.getInputStream(level))) {
+			try (InputStream in = whole ? zip.getInputStream(level) : new InflaterInputStream(zip.getInputStream(level))) {
 				head = in.readNBytes(HEAD);
 			} catch (ZipException e) {
 				// Not packed a second time.
@@ -61,7 +64,13 @@ record ModList(int[] version, @Nullable List<String> used) {
 				}
 			}
 
-			return read(head);
+			ModList of = read(head);
+
+			if (whole && of.version[0] == 0) {
+				throw new Trouble(TOO_OLD);
+			}
+
+			return of;
 		} catch (ZipException e) {
 			throw new Trouble("This save cannot be read. It may be damaged, or Factorio may just be writing it.");
 		}

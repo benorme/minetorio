@@ -6,7 +6,7 @@ mkdir -p out
 read -r kind options <<<"$LINE"
 other=
 # On these the workflow has put Java there, and Gradle fetches the rest.
-case $kind in windows | intel-mac) other=$kind && read -r kind options <<<"$options" ;; esac
+case $kind in windows | intel-mac | mac) other=$kind && read -r kind options <<<"$options" ;; esac
 
 setup() {
 	# cloud_setup.sh installs packages only if it is root, so they are put there first.
@@ -42,6 +42,9 @@ run() {
 	case $kind in
 	rust) cargo test --profile quick --no-fail-fast --locked ${options:---workspace} ;;
 	bless) bless ;;
+	meets) ready && timeout 2300 xvfb-run -a -s '-screen 0 1920x1080x24' scripts/meets.sh $options ;;
+	# The renamed state is a commit, and a commit has somebody who made it.
+	jar) ready && git config user.name try && git config user.email try@localhost && scripts/jar.sh HEAD out/given.jar && rm out/given.jar ;;
 	java) ready && cd mod && ./gradlew --console=plain test $options ;;
 	game) ready && cd mod && timeout 1500 xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --console=plain runClientGameTest $options ;;
 	run) ready && cd mod && timeout 1500 xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --console=plain $options ;;

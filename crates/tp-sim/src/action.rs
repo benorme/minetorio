@@ -35,6 +35,9 @@ pub const NO_SEQ: u32 = u32::MAX;
 /// Slot value meaning "any slot".
 pub const ANY_SLOT: u16 = u16::MAX;
 
+/// The same for the fluid boxes of an entity.
+pub const ANY_BOX: u8 = u8::MAX;
+
 state_enum! {
     #[derive(Clone, Debug, PartialEq)]
     pub enum ActionKind {
@@ -86,6 +89,14 @@ state_enum! {
         /// A force sees the chunks up to `reach` around this one, as one of its
         /// players is there. Only the host says so.
         23 => See { surface: SurfaceId, force: ForceId, cx: i32, cy: i32, reach: u8 },
+        /// Lay an item's floor on tiles, `(x, y)`, turned so many times: one item
+        /// for each. Where it does not go, the item comes back.
+        21 => LayFloor { surface: SurfaceId, item: ItemId, quality: QualityId, turns: u8, tiles: Vec<Pos> },
+        /// Take up what was laid on tiles, down to what is under it.
+        22 => TakeFloor { surface: SurfaceId, tiles: Vec<Pos> },
+        /// Put the contents of a chest or cargo wagon in order: the kinds as they
+        /// are displayed, full stacks first. Filters and the bar stay.
+        24 => Sort { entity: EntityId, role: u8 },
         // --- circuits ---
         /// Add or cut a red or green wire.
         40 => WireSignal { a: WireEnd, b: WireEnd, green: bool, on: bool },
@@ -103,6 +114,10 @@ state_enum! {
         // --- fluids ---
         /// The one fluid a pump may move, `FluidId::NONE` for any.
         50 => SetPumpFilter { entity: EntityId, fluid: FluidId },
+        /// Throw away the fluid in one fluid box, by its number, or in every one of
+        /// the entity's for `ANY_BOX`. With `all`, that of all the pipes and tanks
+        /// it is joined to as well.
+        51 => Flush { entity: EntityId, slot: u8, all: bool },
         // --- robots ---
         /// Replace the request sections of a requester or buffer chest. Sections
         /// of the same group elsewhere get the same filters.
@@ -129,6 +144,9 @@ state_enum! {
         /// Uncouple behind a carriage, and couple with what touches the ends.
         74 => PartTrain { entity: EntityId },
         75 => JoinTrain { entity: EntityId },
+        /// Paint a train stop or a carriage, `0xRRGGBB`; anything above that takes
+        /// the paint off.
+        76 => SetColour { entity: EntityId, colour: u32 },
         // --- world-fix ---
         /// Take a technology off a force's queue: its last entry, or if it has
         /// none the research going on, which gives way to the next in the queue.
@@ -227,6 +245,9 @@ pub enum Reject {
     // --- fluids ---
     /// It would join pipes that hold or are meant for different fluids.
     FluidMix = 50,
+    // --- rail ---
+    /// It needs track, and there is none near enough or not enough of it.
+    NoTrack = 70,
     // --- world-fix ---
     /// It is for a force the player is not in.
     WrongForce = 80,

@@ -1,4 +1,4 @@
-{"format":1,"name":"oil-refinery","footprint":[5,5],"height":218,"texture":"throughput:block/machine/oil-refinery","texture_size":[1024,512],"pixels_per_block":32,"emissive":"throughput:block/machine/oil-refinery_e","shape_key":"none","pose":{"work":0.3},"emissive_size":[32,16],"parts":[
+{"format":1,"name":"oil-refinery","footprint":[5,5],"height":218,"texture":"throughput:block/machine/oil-refinery","texture_size":[1024,400],"pixels_per_block":32,"emissive":"throughput:block/machine/oil-refinery_e","shape_key":"none","pose":{"work":0.3},"emissive_size":[32,16],"parts":[
 {"name":"body","boxes":[
 {"from":[2,0,2],"to":[158,8,158],"faces":{"up":[1,1,157,157],"north":[417,327,573,335],"south":[575,327,731,335],"west":[733,327,889,335],"east":[1,339,157,347]}},
 {"from":[46,8,39],"to":[54,24,77],"faces":{"north":[671,290,679,306],"south":[681,290,689,306]},"rotation":{"axis":[0.0,1.0,0.0],"angle":0,"origin":[50,8,58]}},

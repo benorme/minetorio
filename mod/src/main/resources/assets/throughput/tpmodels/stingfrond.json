@@ -1,4 +1,4 @@
-{"format":1,"name":"stingfrond","footprint":[2,1],"height":104,"texture":"throughput:block/machine/stingfrond","texture_size":[512,512],"pixels_per_block":32,"shape_key":"stage","overhang":true,"wild":{"turns":16,"scale":[0.86,1.16]},"parts":[
+{"format":1,"name":"stingfrond","footprint":[2,1],"height":104,"texture":"throughput:block/machine/stingfrond","texture_size":[512,448],"pixels_per_block":32,"shape_key":"stage","overhang":true,"wild":{"turns":16,"scale":[0.86,1.16]},"parts":[
 {"name":"look0","shapes":[0],"boxes":[
 {"from":[-28,0,15],"to":[92,104,16],"faces":{"north":[1,1,121,105],"south":[123,1,243,105]},"rotation":{"axis":[0.0,1.0,0.0],"angle":160.0,"origin":[32.0441,52.0,15.75]}},
 {"from":[-28,0,15],"to":[92,104,16],"faces":{"north":[245,1,365,105],"south":[367,1,487,105]},"rotation":{"axis":[0.0,1.0,0.0],"angle":70.0,"origin":[32.357,52.0,15.75]}},

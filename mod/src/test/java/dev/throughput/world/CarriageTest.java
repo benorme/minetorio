@@ -178,4 +178,58 @@ class CarriageTest {
 		c.stop(Carriage.Place.of(3, 65 + 2, 3, 0.25, tilt), 3 - 4.5, 65, 0.65, TALL, R, true, back);
 		assertEquals(0.05, back[2], 1e-6, "but not through its lower end");
 	}
+
+	/** Two wagons with a gap between them come along, slowly or at full speed: whoever is on the track goes along a little and off it, and is in neither at any time. */
+	@Test
+	void whoeverIsOnTheTrackIsPushedOffIt() {
+		Carriage c = named("cargo-wagon");
+
+		for (double turns : TURNS) {
+			double sin = Math.sin(turns * 2 * Math.PI);
+			double cos = Math.cos(turns * 2 * Math.PI);
+
+			for (double speed : new double[] {0.05, 0.3, 0.9, 2.5, 8.3}) {
+				for (double east : new double[] {-2.2, -1, 0, 0.7, 2.1}) {
+					for (double walks : new double[] {0, -0.21}) {
+						// In its own frame at the start: just before the first one, or between the two.
+						for (double south : new double[] {-9, 7}) {
+							String what = "turned " + turns + ", at " + speed + " a tick, from " + east + ", " + south + ", walking " + walks;
+							double x = east * cos - south * sin;
+							double z = east * sin + south * cos;
+							double[] gone = new double[2];
+
+							for (int t = 1; t < 40 + 40 / speed; t++) {
+								double[] step = {walks * cos, -0.0784, walks * sin};
+
+								for (int k = 0; k < 2; k++) {
+									Carriage.Place was = Carriage.Place.of(sin * speed * (t - 1) - 14 * k * sin, 65, -cos * speed * (t - 1) + 14 * k * cos, turns, 0);
+									Carriage.Place at = Carriage.Place.of(sin * speed * t - 14 * k * sin, 65, -cos * speed * t + 14 * k * cos, turns, 0);
+									c.stop(was, x, z, at, x, 65, z, TALL, R, true, step);
+								}
+
+								x += step[0];
+								z += step[2];
+								gone[0] += step[0];
+								gone[1] += step[2];
+
+								for (int k = 0; k < 2; k++) {
+									Carriage.Place at = Carriage.Place.of(sin * speed * t - 14 * k * sin, 65, -cos * speed * t + 14 * k * cos, turns, 0);
+									double e = Math.abs(at.east(x - at.x(), z - at.z()));
+									double o = Math.abs(at.south(x - at.x(), z - at.z()));
+									assertTrue(e > 2 + R - 1e-5 || o > 6 + R - 1e-5, what + ": in tick " + t + " inside, " + e + " across and " + o + " along");
+								}
+							}
+
+							double along = gone[0] * sin - gone[1] * cos;
+							assertTrue(along < 30 + speed && along > -1e-6, what + ": taken along " + along);
+
+							if (walks == 0) {
+								assertEquals(2 + R, Math.abs(x * cos + z * sin), 0.01 + (speed > 8 ? 2 : 0), what + ": beside the track");
+							}
+						}
+					}
+				}
+			}
+		}
+	}
 }

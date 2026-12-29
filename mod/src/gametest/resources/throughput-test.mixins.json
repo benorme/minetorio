@@ -2,7 +2,7 @@
 	"required": true,
 	"package": "dev.throughput.test.mixin",
 	"compatibilityLevel": "JAVA_25",
-	"client": ["AltIconsMixin", "InputConstantsMixin", "ListenerMixin", "MinecraftMixin", "MinecraftServerAccessor", "RenderSystemMixin", "SaverMixin", "SDLEventHandlerMixin", "WindowMixin"],
+	"client": ["AltIconsMixin", "InputConstantsMixin", "ListenerMixin", "MinecraftMixin", "MinecraftServerAccessor", "RenderSystemMixin", "SaverMixin", "SDLEventHandlerMixin", "TextureAtlasMixin", "WindowMixin"],
 	"injectors": {
 		"defaultRequire": 1
 	}

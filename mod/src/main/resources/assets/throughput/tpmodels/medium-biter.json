@@ -1,4 +1,4 @@
-{"format":1,"name":"medium-biter","footprint":[1,1],"height":28,"texture":"throughput:block/machine/medium-biter","texture_size":[256,256],"pixels_per_block":32,"overhang":true,"parts":[
+{"format":1,"name":"medium-biter","footprint":[1,1],"height":28,"texture":"throughput:block/machine/medium-biter","texture_size":[256,240],"pixels_per_block":32,"overhang":true,"parts":[
 {"name":"body","anim":{"kind":"slide","pivot":[0,0,0],"axis":[0,1,0],"driver":"travel","scale":1.14,"rate":2.4406,"wave":"tri"},"boxes":[
 ]},
 {"name":"back","parent":"body","lod":"near","boxes":[

@@ -1,8 +1,10 @@
 package dev.throughput.test;
 
 import dev.throughput.Throughput;
+import dev.throughput.nat.Layout;
 import dev.throughput.world.FactoryLand;
 import dev.throughput.world.FieldBlock;
+import dev.throughput.world.SimChunkGenerator;
 import dev.throughput.world.Sites;
 import dev.throughput.world.WorldKind;
 import java.nio.file.Files;
@@ -100,12 +102,15 @@ public final class WorldsTest implements FabricClientGameTest {
 		check(host(FactoryLand::is) == (kind == WorldKind.Kind.FLAT), "the land is Factorio's in the flat kind only");
 
 		if (kind == WorldKind.Kind.FLAT) {
+			check(host(s -> s.overworld().getChunkSource().getGenerator() instanceof SimChunkGenerator g && g.land() != null ? g.land().generation() : -1) == Layout.LAND_NEWEST,
+					"new flat land is made with the newest numbers");
 			return;
 		}
 
 		check(host(s -> Sites.grows(s.overworld())) == (kind == WorldKind.Kind.FIELDS), "ore grows only where it was asked for");
 
 		if (kind == WorldKind.Kind.FIELDS) {
+			check(WorldKind.now().land() == Layout.LAND_NEWEST, "new fields of ore are laid with the newest numbers");
 			// The land round the beginning is made before anything else, so what is missing there would be missing for ever.
 			int[] n = host(WorldsTest::ore);
 			Throughput.LOG.info("WORLDS {} fields near the beginning, {} blocks of ore in them", n[0], n[1]);

@@ -89,10 +89,15 @@ public final class ChunkData {
 	public record Rail(int entity, int ax, int az, int bx, int bz, int aDir, int bDir, boolean aHigh, boolean bHigh, int kind) {
 	}
 
+	/** What a train stop was painted, 0xRRGGBB. */
+	public record Colour(int entity, int rgb) {
+	}
+
 	private static final Entity[] NONE = {};
 	private static final Ore[] NO_ORE = {};
 	private static final Wire[] NO_WIRES = {};
 	private static final Rail[] NO_RAILS = {};
+	private static final Colour[] NO_COLOURS = {};
 
 	public final int cx;
 	public final int cz;
@@ -102,8 +107,10 @@ public final class ChunkData {
 	public final Ore[] ore;
 	public final Wire[] wires;
 	public final Rail[] rails;
+	/** Only of those that were painted. */
+	public final Colour[] colours;
 
-	private ChunkData(int cx, int cz, short[] tiles, Entity[] entities, Ore[] ore, Wire[] wires, Rail[] rails) {
+	private ChunkData(int cx, int cz, short[] tiles, Entity[] entities, Ore[] ore, Wire[] wires, Rail[] rails, Colour[] colours) {
 		this.cx = cx;
 		this.cz = cz;
 		this.tiles = tiles;
@@ -111,11 +118,12 @@ public final class ChunkData {
 		this.ore = ore;
 		this.wires = wires;
 		this.rails = rails;
+		this.colours = colours;
 	}
 
 	/** A chunk of nothing but ground: 1024 tile ids, row by row, or null for one the core does not have. */
 	public static ChunkData bare(int cx, int cz, short @Nullable [] tiles) {
-		return new ChunkData(cx, cz, tiles, NONE, NO_ORE, NO_WIRES, NO_RAILS);
+		return new ChunkData(cx, cz, tiles, NONE, NO_ORE, NO_WIRES, NO_RAILS, NO_COLOURS);
 	}
 
 	static ChunkData parse(int cx, int cz, MemorySegment s) {
@@ -161,7 +169,14 @@ public final class ChunkData {
 					(high & 2) != 0, s.get(ValueLayout.JAVA_BYTE, o + 23));
 		}
 
-		return new ChunkData(cx, cz, tiles, entities, ore, wires, rails);
+		Colour[] colours = new Colour[s.get(Layout.I32, o)];
+		o += 4;
+
+		for (int i = 0; i < colours.length; i++, o += Layout.COLOUR) {
+			colours[i] = new Colour(s.get(Layout.I32, o), s.get(Layout.I32, o + 4));
+		}
+
+		return new ChunkData(cx, cz, tiles, entities, ore, wires, rails, colours);
 	}
 
 	/** Tile id at a world tile inside this chunk. */

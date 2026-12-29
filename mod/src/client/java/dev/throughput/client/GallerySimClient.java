@@ -16,17 +16,26 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import net.minecraft.client.Minecraft;
+import org.jspecify.annotations.Nullable;
 
 /** Stands in for a sim in the gallery: invented motion for every model. */
 final class GallerySimClient implements SimClient {
 	private static final int BELT_SPEED = 8;
 	private static final int BELT_SPAN = Gallery.BELT_LENGTH * Layout.FX;
 	private static final int LANE = 60;
+	/** Made-up robots: how many, the ticks of their round, how far they go and in a tick, in 1/256 tiles. */
+	private static final int ROBOTS = 6;
+	private static final int ROUND = 1500;
+	private static final int AWAY = 9 * Layout.FX;
+	private static final double ROBOT_SPEED = 13;
 
 	private final Gallery gallery = Gallery.get();
 	private final List<Protos.ItemProto> items;
 	private final int[] arms = moving(Layout.PF_ARM);
 	private final int[] anims = moving(Layout.PF_ANIMATED);
+	/** Round which made-up robots fly, and what they are. */
+	private final ChunkData.@Nullable Entity port;
+	private final int robot;
 	private final long start = System.nanoTime();
 	private final Motion motion = new Motion();
 
@@ -35,6 +44,8 @@ final class GallerySimClient implements SimClient {
 				.listResources("textures/item", id -> id.getNamespace().equals(Throughput.MOD_ID) && id.getPath().endsWith(".png")).keySet().stream()
 				.map(id -> id.getPath().substring("textures/item/".length(), id.getPath().length() - ".png".length())).sorted()
 				.map(n -> new Protos.ItemProto(n, 64, -1, 0)).toList();
+		this.port = this.gallery.entities.stream().filter(e -> e.dir() == 0 && entity(e.proto()).entityClass() == Layout.CLASS_ROBOPORT).findFirst().orElse(null);
+		this.robot = IntStream.range(0, this.items.size()).filter(i -> this.items.get(i).name().equals("logistic-robot")).findFirst().orElse(-1);
 	}
 
 	private int[] moving(int flag) {
@@ -121,6 +132,12 @@ final class GallerySimClient implements SimClient {
 			at(out, id).anims.add(id);
 		}
 
+		if (this.port != null) {
+			for (int k = 0; k < 9; k++) {
+				part(out, this.port.x() + (k % 3 - 1) * AWAY >> 13, this.port.z() + (k / 3 - 1) * AWAY >> 13);
+			}
+		}
+
 		// Sections also carry wires and standing models, so every chunk in use needs one.
 		for (int id = 0; id < this.gallery.entities.size(); id++) {
 			at(out, id);
@@ -137,6 +154,50 @@ final class GallerySimClient implements SimClient {
 
 	private Part part(Map<Long, Part> out, int cx, int cz) {
 		return out.computeIfAbsent((long) cx << 32 | cz & 0xFFFFFFFFL, k -> new Part(cx, cz));
+	}
+
+	/** Robots that go round a roboport, each through all that robots do there, one some time after the other. */
+	private void robots(List<Part> parts, long tick) {
+		for (int i = 0; this.port != null && this.robot >= 0 && i < ROBOTS; i++) {
+			SectionFrame.Robot r = robot(i, (int) ((tick + (long) i * ROUND / ROBOTS) % ROUND));
+
+			for (Part p : parts) {
+				if (r != null && p.cx == r.x() >> 13 && p.cz == r.z() >> 13) {
+					p.robots.add(r);
+				}
+			}
+		}
+	}
+
+	/** Out, back with little charge, a wait, down on a coil, up and away, and home; nothing for the rest of the round. */
+	private SectionFrame.@Nullable Robot robot(int i, int t) {
+		double a = Math.PI / 4 + i * 2.4;
+		int side = (i & 1) == 0 ? 1 : -1;
+		int[] padAt = {side * 384, (i & 2) == 0 ? 256 : -256};
+		int[][] legs = {{(int) (AWAY * 0.9 * Math.cos(a)), (int) (AWAY * 0.9 * Math.sin(a)), Layout.ROBOT_FLYING, 0},
+				{side * 1100, padAt[1] * 2, Layout.ROBOT_TO_CHARGE, 0}, {side * 1100, padAt[1] * 2, Layout.ROBOT_WAITING, 90}, {padAt[0], padAt[1], Layout.ROBOT_TO_PAD, 0},
+				{padAt[0], padAt[1], Layout.ROBOT_CHARGING, 260}, {(int) (-1500 * Math.cos(a)), (int) (1500 * Math.sin(a)), Layout.ROBOT_FLYING, 0}, {0, 0, Layout.ROBOT_TO_DOCK, 0}};
+		double x = 0;
+		double z = 0;
+
+		for (int[] leg : legs) {
+			double way = Math.hypot(leg[0] - x, leg[1] - z);
+			int ticks = leg[3] > 0 ? leg[3] : (int) Math.ceil(way / ROBOT_SPEED);
+
+			if (t < ticks) {
+				double on = leg[3] > 0 ? 1 : Math.min(1, t * ROBOT_SPEED / way);
+				double vx = leg[3] > 0 ? 0 : (leg[0] - x) / way * ROBOT_SPEED;
+				double vz = leg[3] > 0 ? 0 : (leg[1] - z) / way * ROBOT_SPEED;
+				return new SectionFrame.Robot(1 + i, this.port.x() + (int) (x + (leg[0] - x) * on), this.port.z() + (int) (z + (leg[1] - z) * on), this.port.x() + leg[0],
+						this.port.z() + leg[1], (int) Math.round(vx), (int) Math.round(vz), this.robot, Layout.NO_ITEM, 0, 0, Layout.ROBOT_LOGISTIC, leg[2]);
+			}
+
+			t -= ticks;
+			x = leg[0];
+			z = leg[1];
+		}
+
+		return null;
 	}
 
 	private int beltX(int i) {
@@ -156,7 +217,11 @@ final class GallerySimClient implements SimClient {
 			}
 
 			this.tick = tick;
-			this.parts.forEach(p -> p.items.clear());
+			this.parts.forEach(p -> {
+				p.items.clear();
+				p.robots.clear();
+			});
+			robots(this.parts, tick);
 
 			for (int i = 0; i < GallerySimClient.this.items.size(); i++) {
 				int cx = beltX(i) >> 13;
@@ -187,6 +252,7 @@ final class GallerySimClient implements SimClient {
 		private final IntArrayList items = new IntArrayList();
 		private final IntArrayList arms = new IntArrayList();
 		private final IntArrayList anims = new IntArrayList();
+		private final List<SectionFrame.Robot> robots = new ArrayList<>(0);
 
 		Part(int cx, int cz) {
 			this.cx = cx;
@@ -209,7 +275,7 @@ final class GallerySimClient implements SimClient {
 
 		@Override
 		public int version(int kind) {
-			return count(kind) == 0 && kind != Layout.KIND_ITEMS ? 0 : (int) tick();
+			return count(kind) == 0 && kind != Layout.KIND_ITEMS && kind != Layout.KIND_ROBOTS ? 0 : (int) tick();
 		}
 
 		@Override
@@ -218,6 +284,7 @@ final class GallerySimClient implements SimClient {
 			case Layout.KIND_ITEMS -> this.items.size();
 			case Layout.KIND_ARMS -> this.arms.size();
 			case Layout.KIND_ANIMS -> this.anims.size();
+			case Layout.KIND_ROBOTS -> this.robots.size();
 			default -> 0;
 			};
 		}
@@ -308,7 +375,7 @@ final class GallerySimClient implements SimClient {
 
 		@Override
 		public SectionFrame.Robot robot(int i) {
-			throw new IndexOutOfBoundsException(i);
+			return this.robots.get(i);
 		}
 
 		@Override

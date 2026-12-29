@@ -1,4 +1,4 @@
-{"format":1,"name":"display-panel","footprint":[1,1],"height":48,"texture":"throughput:block/machine/display-panel","texture_size":[128,128],"pixels_per_block":32,"shape_key":"none","attach":{"screen":[6,20,21]},"parts":[
+{"format":1,"name":"display-panel","footprint":[1,1],"height":48,"texture":"throughput:block/machine/display-panel","texture_size":[128,96],"pixels_per_block":32,"shape_key":"none","attach":{"screen":[6,20,21]},"parts":[
 {"name":"body","boxes":[
 {"from":[3,0,3],"to":[8,3,29],"faces":{"up":[1,1,6,27],"west":[37,82,63,85],"east":[65,82,91,85],"north":[121,82,126,85],"south":[29,88,34,91]}},
 {"from":[4,3,13],"to":[7,16,18],"faces":{"west":[85,29,90,42],"east":[92,29,97,42],"north":[113,29,116,42],"south":[118,29,121,42]}},

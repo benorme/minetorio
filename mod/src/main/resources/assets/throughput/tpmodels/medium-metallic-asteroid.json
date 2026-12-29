@@ -1,4 +1,4 @@
-{"format":1,"name":"medium-metallic-asteroid","footprint":[2,2],"height":31,"texture":"throughput:block/machine/medium-metallic-asteroid","texture_size":[256,256],"pixels_per_block":32,"overhang":true,"parts":[
+{"format":1,"name":"medium-metallic-asteroid","footprint":[2,2],"height":31,"texture":"throughput:block/machine/medium-metallic-asteroid","texture_size":[256,208],"pixels_per_block":32,"overhang":true,"parts":[
 {"name":"rock","anim":{"kind":"spin","pivot":[32,0,32],"axis":[0.16609078380873246,0.9820665620906762,-0.08921389553876057],"driver":"work","scale":360,"rate":0.053},"lod":"near","boxes":[
 {"from":[16,-1,31],"to":[40,44,32],"faces":{"south":[59,84,83,129]},"rotation":{"axis":[-0.85582,-0.400511,-0.327358],"angle":87.36573,"origin":[26.7784,22.0238,34.0529]}},
 {"from":[10,1,16],"to":[40,33,17],"faces":{"south":[54,134,84,166]},"rotation":{"axis":[-0.119444,-0.865604,-0.486275],"angle":155.99311,"origin":[25.9697,16.2191,17.6519]}},

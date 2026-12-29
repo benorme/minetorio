@@ -1,4 +1,4 @@
-{"format":1,"name":"nuclear-reactor","footprint":[5,5],"height":174,"texture":"throughput:block/machine/nuclear-reactor","texture_size":[512,512],"pixels_per_block":32,"emissive":"throughput:block/machine/nuclear-reactor_e","shape_key":"none","pose":{"work":0.42},"emissive_size":[16,16],"parts":[
+{"format":1,"name":"nuclear-reactor","footprint":[5,5],"height":174,"texture":"throughput:block/machine/nuclear-reactor","texture_size":[512,432],"pixels_per_block":32,"emissive":"throughput:block/machine/nuclear-reactor_e","shape_key":"none","pose":{"work":0.42},"emissive_size":[16,16],"parts":[
 {"name":"body","boxes":[
 {"from":[0,0,0],"to":[160,3,160],"faces":{"up":[1,1,161,161],"north":[1,417,161,420],"south":[163,417,323,420],"west":[163,417,323,420],"east":[325,417,485,420]}},
 {"from":[5,3,5],"to":[155,21,155],"faces":{"north":[1,348,151,366],"east":[1,348,151,366],"south":[153,348,303,366],"west":[153,348,303,366]}},

@@ -53,9 +53,12 @@ public final class FactoryLand {
 		OUTFIT.put("iron-plate", 50);
 	}
 
-	/** How much of what there is; the seed is the world's. {@code ores} are by {@link Land.Ore}. */
-	public record Plenty(List<Land.Dial> ores, Land.Dial water, Land.Dial trees, Land.Dial cliffs, Land.Dial nests) {
-		public static final Plenty USUAL = new Plenty(Collections.nCopies(Layout.LAND_KINDS, Land.Dial.USUAL), Land.Dial.USUAL, Land.Dial.USUAL, Land.Dial.USUAL, Land.Dial.USUAL);
+	/**
+	 * How much of what there is; the seed is the world's. {@code ores} are by {@link Land.Ore}, {@code generation} is that of the land's
+	 * numbers ({@link Land.Settings}). A world that does not say was begun before there were any.
+	 */
+	public record Plenty(List<Land.Dial> ores, Land.Dial water, Land.Dial trees, Land.Dial cliffs, Land.Dial nests, int generation) {
+		public static final Plenty USUAL = new Plenty(Collections.nCopies(Layout.LAND_KINDS, Land.Dial.USUAL), Land.Dial.USUAL, Land.Dial.USUAL, Land.Dial.USUAL, Land.Dial.USUAL, Layout.LAND_NEWEST);
 		private static final Codec<Integer> PART = Codec.intRange(0, 0xFFFF);
 		private static final Codec<Land.Dial> DIAL = RecordCodecBuilder.create(i -> i.group(
 				PART.optionalFieldOf("frequency", 256).forGetter(Land.Dial::frequency),
@@ -65,7 +68,8 @@ public final class FactoryLand {
 		/** What is not said is as usual. */
 		public static final Codec<Plenty> CODEC = RecordCodecBuilder.create(i -> i.group(
 				DIAL.listOf(Layout.LAND_KINDS, Layout.LAND_KINDS).optionalFieldOf("ores", USUAL.ores).forGetter(Plenty::ores),
-				one("water", Plenty::water), one("trees", Plenty::trees), one("cliffs", Plenty::cliffs), one("nests", Plenty::nests)
+				one("water", Plenty::water), one("trees", Plenty::trees), one("cliffs", Plenty::cliffs), one("nests", Plenty::nests),
+				Codec.intRange(0, Layout.LAND_NEWEST).optionalFieldOf("generation", 0).forGetter(Plenty::generation)
 		).apply(i, Plenty::new));
 
 		private static App<RecordCodecBuilder.Mu<Plenty>, Land.Dial> one(String name, Function<Plenty, Land.Dial> get) {
@@ -73,7 +77,7 @@ public final class FactoryLand {
 		}
 
 		Land.Settings of(long seed) {
-			return new Land.Settings(seed, this.ores, Collections.nCopies(Layout.LAND_KINDS, 0), this.water, this.trees, this.cliffs, this.nests);
+			return new Land.Settings(seed, this.ores, Collections.nCopies(Layout.LAND_KINDS, 0), this.water, this.trees, this.cliffs, this.nests, this.generation);
 		}
 	}
 

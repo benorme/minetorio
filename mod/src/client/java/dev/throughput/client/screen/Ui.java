@@ -401,6 +401,10 @@ final class Ui {
 		add(x, y, 14, 14, tip, (g, px, py, hot) -> Grey.cross(g, px, py, hot), left(press), tip(tip));
 	}
 
+	void remove(int x, int y, String tip, String more, Runnable press) {
+		add(x, y, 14, 14, tip, (g, px, py, hot) -> Grey.cross(g, px, py, hot), left(press), tip(tip, more));
+	}
+
 	/** A small button with a picture on it, 18 pixels square; {@code down} while what it opens is open. */
 	void button(int x, int y, Icons.Icon icon, boolean down, String name, Runnable press) {
 		add(x, y, 18, 18, "tab:" + name, (g, px, py, hot) -> {
@@ -744,7 +748,11 @@ final class Ui {
 	boolean tooltip(GuiGraphicsExtractor g) {
 		for (Widget w : (this.overlay == null ? this.base : this.over).reversed()) {
 			if (!w.tip.isEmpty() && over(w, g.mouseX() - this.left, g.mouseY() - this.top)) {
-				tooltip(g, this.font, w.tip);
+				// It would lie over what is being typed.
+				if (this.typing == null || !this.typing.id.equals(w.name)) {
+					tooltip(g, this.font, w.tip);
+				}
+
 				return true;
 			}
 		}

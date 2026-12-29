@@ -125,19 +125,19 @@ fn much_the_same_as_measured() {
     let area = |chunks: f64| chunks * 1024.0 / 1e6;
     // What it is, what it is a part of, how much there was, and how far off it may be.
     let want = [
-        ("iron-ore", far / 1000.0, 2.93, 0.15),
-        ("copper-ore", far / 1000.0, 2.45, 0.15),
-        ("coal", far / 1000.0, 1.88, 0.15),
-        ("stone", far / 1000.0, 1.24, 0.15),
-        ("uranium-ore", far / 1000.0, 0.64, 0.3),
-        ("nests", area(far), 295.0, 0.15),
-        ("worms", area(far), 305.0, 0.15),
+        ("iron-ore", far / 1000.0, 2.87, 0.15),
+        ("copper-ore", far / 1000.0, 2.48, 0.15),
+        ("coal", far / 1000.0, 2.02, 0.15),
+        ("stone", far / 1000.0, 1.31, 0.15),
+        ("uranium-ore", far / 1000.0, 0.545, 0.3),
+        ("nests", area(far), 300.0, 0.15),
+        ("worms", area(far), 313.0, 0.15),
         ("water", tiles / 100.0, 26.9, 0.15),
         ("trees", dry / 1000.0, 26.1, 0.25),
-        ("cliffs", tiles / 1e6, 862.0, 0.15),
-        ("big-rock", tiles / 1e6, 259.0, 0.2),
-        ("huge-rock", tiles / 1e6, 94.0, 0.2),
-        ("big-sand-rock", tiles / 1e6, 149.0, 0.25),
+        ("cliffs", tiles / 1e6, 898.0, 0.15),
+        ("big-rock", tiles / 1e6, 281.0, 0.2),
+        ("huge-rock", tiles / 1e6, 102.0, 0.2),
+        ("big-sand-rock", tiles / 1e6, 140.0, 0.25),
     ];
     let off: Vec<_> = want.iter().map(|(what, of, is, most)| (what, seen[what] / of, is, most)).collect();
     println!("{off:.4?}");

@@ -38,6 +38,11 @@ final class TrainScreen extends SimScreen {
 		return out;
 	}
 
+	@Override
+	protected List<Tool> tools(EntityDetail d) {
+		return d.inventory(Layout.ROLE_MAIN) == null ? List.of() : List.of(sort(d, Layout.ROLE_MAIN));
+	}
+
 	// ---- the carriage ----
 
 	@Override
@@ -64,6 +69,11 @@ final class TrainScreen extends SimScreen {
 		if (t != null) {
 			ui.fact(0, y, INNER, "Next stop", next(t));
 			ui.fact(0, y + 10, INNER, "Speed", speed(t));
+			y += 24;
+		}
+
+		if (c != null) {
+			colour(ui, c.colour(), y);
 		}
 	}
 

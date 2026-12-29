@@ -1,4 +1,4 @@
-{"format":1,"name":"fluid-wagon","footprint":[2,6],"height":74,"texture":"throughput:block/machine/fluid-wagon","texture_size":[512,512],"pixels_per_block":32,"shape_key":"none","overhang":true,"pose":{"progress":0.7},"attach":{"couplers":[-33,199]},"hold":{"progress":0},"parts":[
+{"format":1,"name":"fluid-wagon","footprint":[2,6],"height":74,"texture":"throughput:block/machine/fluid-wagon","texture_size":[512,320],"pixels_per_block":32,"shape_key":"none","overhang":true,"pose":{"progress":0.7},"attach":{"couplers":[-33,199]},"hold":{"progress":0},"parts":[
 {"name":"body","boxes":[
 {"from":[12,23,-15],"to":[52,26,183],"faces":{"up":[1,1,41,199],"down":[43,1,83,199],"west":[1,298,199,301],"east":[201,298,399,301],"north":[331,292,371,295],"south":[373,292,413,295]}},
 {"from":[29,19,-27],"to":[35,24,-11],"faces":{"up":[1,244,7,260],"down":[9,244,15,260],"west":[489,275,505,280],"east":[1,285,17,290]}},

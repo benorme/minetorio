@@ -30,11 +30,17 @@ impl Snap for Settings {
         w.buf.extend_from_slice(&self.write());
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
-        let bytes: [u8; Settings::BYTES] = Snap::get(r)?;
-        Settings::read(&bytes).ok_or(SnapError::Invalid("land"))
+        // Without a generation it is land of the first, and goes on as that.
+        let read = if r.form() < form::LAND {
+            Settings::read(&<[u8; Settings::BYTES_AT_FIRST]>::get(r)?)
+        } else {
+            Settings::read(&<[u8; Settings::BYTES]>::get(r)?)
+        };
+        read.ok_or(SnapError::Invalid("land"))
     }
     fn feed(&self, h: &mut Hasher64) {
-        h.bytes(&self.write());
+        // Of the first it is what it was before there were others.
+        h.bytes(&self.write()[..if self.generation == 0 { Settings::BYTES_AT_FIRST } else { Settings::BYTES }]);
     }
 }
 

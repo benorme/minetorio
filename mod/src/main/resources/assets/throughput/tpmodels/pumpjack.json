@@ -1,4 +1,4 @@
-{"format":1,"name":"pumpjack","footprint":[3,3],"height":114,"texture":"throughput:block/machine/pumpjack","texture_size":[512,256],"pixels_per_block":32,"emissive":"throughput:block/machine/pumpjack_e","shape_key":"none","pose":{"work":0.45},"emissive_size":[16,16],"parts":[
+{"format":1,"name":"pumpjack","footprint":[3,3],"height":114,"texture":"throughput:block/machine/pumpjack","texture_size":[512,240],"pixels_per_block":32,"emissive":"throughput:block/machine/pumpjack_e","shape_key":"none","pose":{"work":0.45},"emissive_size":[16,16],"parts":[
 {"name":"body","boxes":[
 {"from":[10,0,24],"to":[24,8,90],"faces":{"east":[374,158,440,166],"south":[189,172,203,180]}},
 {"from":[10,1,18],"to":[24,6,24],"faces":{"up":[240,191,254,197],"down":[256,191,270,197],"north":[461,199,475,204],"south":[477,199,491,204],"west":[121,207,127,212],"east":[129,207,135,212]},"rotation":{"axis":[1.0,0.0,0.0],"angle":28,"origin":[10,1,24]}},

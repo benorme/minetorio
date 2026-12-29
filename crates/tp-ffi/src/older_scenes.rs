@@ -1,7 +1,7 @@
-//! Bigger scenes for the worlds of older forms: a factory with research, pipes and heat, and
-//! a platform on its way. Made by actions with invented prototypes, all of them.
+//! Scenes for the worlds of older forms: a factory with research, pipes and heat, a platform
+//! on its way, and a pole of a better quality. Made by actions with invented prototypes, all of them.
 //!
-//! This same file made three of the worlds in `older/survival/` and `older/menus/`, with the
+//! This same file made four of the worlds in `older/survival/` and `older/menus/`, with the
 //! code of those forms.
 
 use tp_base::*;
@@ -177,6 +177,27 @@ pub fn flight() -> Driver {
     done(d, 6400)
 }
 
+/// A pole of a better quality and two benches. One stands where every pole of its kind gives
+/// power, the other where forms from PLACING on let a better one do so. The dynamo comes later.
+pub fn poles() -> Driver {
+    let n = Dir::N;
+    let mut d = Driver::powered(t::protos());
+    d.run(1);
+    d.build_with("mast", 0, 0, n, QualityId(0));
+    d.run(1);
+    for x in [-4, 4] {
+        let bench = put(&mut d, GROUND, "bench-mid", x, 0, n);
+        d.recipe(bench, "press-ratchet");
+        d.put(bench, role::INPUT, "plate-blank", 20);
+        d.run(1);
+    }
+    let mut d = done(d, 10);
+    let proto = d.world.protos().entity("dynamo").unwrap();
+    let kind = ActionKind::Build { surface: GROUND, proto, pos: Pos::new(FX / 2, 5 * FX / 2), dir: n, quality: PLAIN, force: PLAYER };
+    d.world.push_action(Action { tick: d.world.now() + 30, player: PlayerId(0), seq: d.last_seq() + 1, kind }).unwrap();
+    d
+}
+
 #[test]
 fn factory_is_the_same() {
     crate::older_tests::scene("factory.tps", || factory().world.save());
@@ -200,4 +221,23 @@ fn flight_is_the_same() {
     let p = w.platform(tp_space::PlatformId(0)).unwrap().view;
     let stones = w.space().asteroids(p.id).count();
     assert!(p.state == tp_space::State::OnPath && p.trips > 0 && stones > 20, "{:?}, {} trips, {stones} stones", p.state, p.trips);
+}
+
+#[test]
+fn poles_are_the_same() {
+    crate::older_tests::scene("poles.tps", || poles().world.save());
+    let mut today = poles().world;
+    let mut older = crate::older_tests::stored("SURVIVAL", "poles.tps", &today);
+    let bench = |w: &World, x| {
+        let v = w.crafter_view(w.entity_at(GROUND, x, 0).unwrap()).unwrap();
+        (v.state, v.cycles, v.progress, v.draw)
+    };
+    for _ in 0..600 {
+        today.tick();
+        older.tick();
+        for w in [&today, &older] {
+            assert_eq!([bench(w, -4), bench(w, 4)], [bench(&today, -4); 2], "at {}", w.now());
+        }
+    }
+    assert!(bench(&older, 4).1 > 2);
 }

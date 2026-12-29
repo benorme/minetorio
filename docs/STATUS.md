@@ -35,7 +35,7 @@ It holds:
 - **Exporter** (format 3) and **importer**: belts, machines, power, research,
   robots, railways, fluids, heat, circuits, space (platforms, asteroids, pods, silos,
   landing pads), combat (turrets, walls, nests, creatures, raids, pollution, trees).
-- **Bridge** (`tp-ffi`), ABI 40: a C ABI read by Java's foreign-function API; frames come as
+- **Bridge** (`tp-ffi`), ABI 58: a C ABI read by Java's foreign-function API; frames come as
   versioned sections per chunk.
 - **Mod** (Fabric, Minecraft 26.4.1): building, mining, screens, item ledger, all
   imported surfaces; draws belts, arms, machines, robots, trains, signals, wires.
@@ -230,7 +230,10 @@ What it changes:
   languages test with: `TP_BLESS=1 cargo test --profile quick -p tp-ffi`. Every kind has a line
   in `golden-wire.txt`. Changing the ABI means changing `layout.rs`,
   `throughput.h` and `Layout.java` together; a test compares them.
-- **A jar to give away** is built with `./gradlew build -Pship`: the library with `--profile dist`, in
+- **A jar to give away** is built with `scripts/jar.sh <commit> <file.jar> [the one before]`: it gives the commit the mod's
+  present name, builds, and looks into the jar (`scripts/look_into_jar.py`: the first name only where it is read, no folder of a
+  computer, no file, picture or text of the original's, a higher version). `jar` or `mac jar` through `scripts/try.sh` tries it at GitHub.
+  Raise `version` in `mod/gradle.properties` before. Inside it runs `./gradlew jar -Pship`: the library with `--profile dist`, in
   `target/ship`, without the paths of the machine it was built on. That build fails if the home folder's path
   is still found anywhere in the jar; any other build only says so. Without it the library is `--release`,
   thin LTO without debug info. Only the host's platform is built. `-Pnative=<library>` packs one built elsewhere.

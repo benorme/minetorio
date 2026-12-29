@@ -164,6 +164,11 @@ impl SignalProtos {
     pub fn item(&self, item: ItemId, quality: QualityId) -> SignalId {
         self.id(SignalKind::Item, item.idx(), quality)
     }
+    /// Where a sorted inventory has an item: by display order, then by quality.
+    pub fn sort_key(&self, item: ItemId, quality: QualityId) -> (u32, u32) {
+        let (id, n) = (self.item(item, quality).0, self.rank.len().max(1) as u32);
+        (id / n, if crate::tune::SORT_BEST_LAST { id % n } else { n - id % n })
+    }
     pub fn fluid(&self, fluid: FluidId) -> SignalId {
         self.id(SignalKind::Fluid, fluid.idx(), self.plain())
     }

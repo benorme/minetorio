@@ -230,6 +230,9 @@ impl World {
         let at: Vec<_> = if slots.iter().any(|s| s.count > 0) { p.at.clone() } else { vec![] };
         at.into_iter().zip(slots).filter(|(_, s)| s.count > 0).map(move |((dx, dy), s)| (Pos::new(x + dx as i32, y + dy as i32), s.stack()))
     }
+    pub(crate) fn anything_lies(&self, s: SurfaceId, r: TileRect) -> bool {
+        self.surfaces[s.idx()].piles_in(r).into_iter().any(|p| self.on_pile(&self.ground.piles[p as usize]).next().is_some())
+    }
     /// Everything that lies on the ground.
     pub fn lying(&self) -> impl Iterator<Item = (SurfaceId, Pos, ItemStack)> + '_ {
         self.ground.piles.iter().flat_map(move |p| self.on_pile(p).map(move |(at, st)| (p.surface, at, st)))

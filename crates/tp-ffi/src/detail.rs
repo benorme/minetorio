@@ -289,6 +289,11 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
             facts.add(FACT_NEIGHBOURS, UNIT_COUNT, v.neighbours as i64);
             facts.big(FACT_HEAT_OUTPUT, UNIT_POWER, v.output as u128);
         }
+        EntityData::Turret { .. } => {
+            let v = w.turret_view(id).expect("a turret has a view");
+            facts.add(FACT_KILLS, UNIT_COUNT, v.kills as i64);
+            facts.big(FACT_DAMAGE_DEALT, UNIT_DAMAGE, v.dealt as u128);
+        }
         EntityData::Pole { .. } => w.wires(id).for_each(|p| facts.entity(FACT_WIRE, Some(p))),
         _ => {}
     }

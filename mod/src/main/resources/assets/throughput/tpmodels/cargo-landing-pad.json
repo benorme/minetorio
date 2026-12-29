@@ -1,4 +1,4 @@
-{"format":1,"name":"cargo-landing-pad","footprint":[8,8],"height":118,"texture":"throughput:block/machine/cargo-landing-pad","texture_size":[1024,512],"pixels_per_block":32,"emissive":"throughput:block/machine/cargo-landing-pad_e","shape_key":"none","pose":{"work":0.3},"hold":{"work":0},"emissive_size":[256,512],"parts":[
+{"format":1,"name":"cargo-landing-pad","footprint":[8,8],"height":118,"texture":"throughput:block/machine/cargo-landing-pad","texture_size":[1024,464],"pixels_per_block":32,"emissive":"throughput:block/machine/cargo-landing-pad_e","shape_key":"none","pose":{"work":0.3},"hold":{"work":0},"emissive_size":[256,512],"parts":[
 {"name":"body","boxes":[
 {"from":[6,3,6],"to":[250,9,250],"faces":{"north":[759,418,1003,424],"south":[1,428,245,434],"west":[1,428,245,434],"east":[247,428,491,434]}},
 {"from":[32,9,230],"to":[224,12,255],"faces":{"up":[135,280,327,305],"south":[475,444,667,447]}},

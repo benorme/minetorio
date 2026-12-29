@@ -1,4 +1,4 @@
-{"format":1,"name":"underground-belt","footprint":[1,1],"height":34,"texture":"throughput:block/machine/underground-belt","texture_size":[256,128],"pixels_per_block":32,"shape_key":"underground","strips":{"straight":{"texture":"throughput:block/strip/underground-belt_straight","frame":[32,32],"frames":16,"rate":0.5}},"attach":{"item_y":10},"parts":[
+{"format":1,"name":"underground-belt","footprint":[1,1],"height":34,"texture":"throughput:block/machine/underground-belt","texture_size":[256,96],"pixels_per_block":32,"shape_key":"underground","strips":{"straight":{"texture":"throughput:block/strip/underground-belt_straight","frame":[32,32],"frames":16,"rate":0.5}},"attach":{"item_y":10},"parts":[
 {"name":"frame@0","shapes":[0],"boxes":[
 {"from":[5,1,20],"to":[27,10,32],"faces":{"south":[113,29,135,38]}},
 {"from":[2,3,20],"to":[5,12,32],"faces":{"west":[137,29,149,38],"east":[151,29,163,38],"south":[249,29,252,38]}},

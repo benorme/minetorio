@@ -668,6 +668,7 @@ impl World {
                 self.space.core.location(location).ok_or(Reject::NotThere)?;
                 let surface = self.add_surface(Surface::default());
                 self.surfaces[surface.idx()].name = name.clone();
+                self.find_kin();
                 self.events.push(Event::SurfaceCreated { surface });
                 let p = self.add_platform(surface, force, &name, Stage::Wanted, Place::At(location), false)?;
                 self.events.push(Event::PlatformCreated { platform: p.0, surface });

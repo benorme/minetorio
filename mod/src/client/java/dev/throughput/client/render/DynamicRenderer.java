@@ -367,6 +367,11 @@ public final class DynamicRenderer {
 	private long rowedTick;
 	private boolean rowsTurn;
 	private boolean rowsStale;
+	private final Docking docking = new Docking();
+	private int robotsDrawn;
+	private float docks = RenderConfig.DOCKS;
+	private final Docking.Place place = new Docking.Place();
+	private final Arcs arcs = new Arcs();
 	private final Shots shots = new Shots();
 	private final Plumes plumes = new Plumes();
 	private Shots.@Nullable Pictures effects;
@@ -385,6 +390,7 @@ public final class DynamicRenderer {
 	private final Instances.Records movers = new Instances.Records();
 	private int[] hands = new int[256 * Instances.THING_STRIDE];
 	private int inHands;
+	private int robotsInView;
 	private boolean stillChanged;
 	private boolean runningChanged;
 	private boolean carriedChanged;
@@ -507,6 +513,8 @@ public final class DynamicRenderer {
 		this.walkers.clear();
 		this.kinds.clear();
 		this.shots.clear();
+		this.docking.clear();
+		this.arcs.clear();
 		this.plumes.clear();
 		this.cold = true;
 		this.effects = null;
@@ -770,6 +778,7 @@ public final class DynamicRenderer {
 
 			if (c.frame != this.frameCount) {
 				c.close();
+				ports(c, view, false);
 				it.remove();
 				this.shotsMoved |= c.volley.size() > 0;
 			}
@@ -849,7 +858,9 @@ public final class DynamicRenderer {
 		c.movers.clear();
 		c.sources.clear();
 		this.plumes.stale();
+		ports(c, view, false);
 		c.statics = statics;
+		ports(c, view, true);
 		c.models = this.models;
 		c.belts = 0;
 
@@ -1725,6 +1736,7 @@ public final class DynamicRenderer {
 			n += c.volley.size();
 		}
 
+		n += this.arcs.volley.count;
 		this.shotsLaid = n;
 
 		if (n == 0 && this.shots.count() == 0 && !this.cold) {
@@ -1747,6 +1759,10 @@ public final class DynamicRenderer {
 			if (c.volley.size() > 0) {
 				this.shots.add(c.volley, (float) (c.cx * (double) Scale.CHUNK - this.anchorX), (float) (c.cz * (double) Scale.CHUNK - this.anchorZ));
 			}
+		}
+
+		if (this.arcs.volley.count > 0) {
+			this.shots.add(this.arcs.volley, (float) (this.arcs.x - this.anchorX), (float) (this.arcs.z - this.anchorZ));
 		}
 
 		this.shots.finish();
@@ -1787,6 +1803,11 @@ public final class DynamicRenderer {
 	/** How often what they give off is drawn over itself. For measurements. */
 	public void repeatPlumes(int times) {
 		this.plumes.repeat(times);
+	}
+
+	/** For measuring: without it robots fly on as if roboports had no opening and no coils. */
+	public void dock(boolean on) {
+		this.docks = on ? RenderConfig.DOCKS : 0;
 	}
 
 	private void volley(ThroughputClient.View view, Chunk c, long tick) {
@@ -1869,6 +1890,11 @@ public final class DynamicRenderer {
 		this.chunks.values().forEach(c -> c.flockRead = false);
 	}
 
+	/** Robots drawn last frame, those among them that are home and still sink, and the arcs to those that charge. */
+	public int[] robotCounts() {
+		return new int[] {this.robotsDrawn, this.docking.sinking(), this.arcs.volley.count};
+	}
+
 	/** Creatures drawn last frame. */
 	public int herdCount() {
 		return this.herd.count();
@@ -1890,6 +1916,15 @@ public final class DynamicRenderer {
 		this.movers.clear();
 		this.inHands = 0;
 		this.plumes.begin();
+		this.robotsInView = 0;
+
+		for (int k = 0; k < this.drawn.size(); k++) {
+			this.robotsInView += this.drawn.get(k).robots.length;
+		}
+
+		this.robotsDrawn = 0;
+		this.docking.begin(frame.tick(), ahead);
+		this.arcs.begin();
 
 		for (int k = 0; k < this.drawn.size(); k++) {
 			Chunk c = this.drawn.get(k);
@@ -1944,6 +1979,8 @@ public final class DynamicRenderer {
 			}
 		}
 
+		sinking(frame, ahead);
+		this.shotsMoved |= this.arcs.end(effects(), frame.tick());
 		drawbars();
 		this.plumes.driven();
 		this.moving.begin();
@@ -1996,14 +2033,50 @@ public final class DynamicRenderer {
 		}
 	}
 
+	/** The middles of the roboports in a chunk. */
+	private void ports(Chunk c, ThroughputClient.View view, boolean there) {
+		if (c.statics == null) {
+			return;
+		}
+
+		for (ChunkData.Entity e : c.statics.entities()) {
+			Protos.EntityProto p = view.sim().entity(e.proto());
+
+			if (p != null && p.entityClass() == Layout.CLASS_ROBOPORT) {
+				this.docking.port(e.x() + 128 >> 8, e.z() + 128 >> 8, there);
+			}
+		}
+	}
+
+	/** Robots that are home already, and still sink into their roboport. */
+	private void sinking(SimFrame frame, float ahead) {
+		for (int i = 0; i < this.docking.sinking(); i++) {
+			int item = this.docking.sinks(i, ahead, this.place);
+			BakedTpModel m = item < 0 || item >= this.robotModels.length ? null : this.robotModels[item];
+
+			if (m != null) {
+				Live l = body(m);
+				l.shape = FLYING;
+				l.work = (frame.tick() % CLOCK + i * 7 + ahead) / 60f;
+				l.progress = 0;
+				l.light = dimmed(this.docking.light(i), this.place.dim);
+				pose(m, l, this.place.x - this.anchorX, this.place.y, this.place.z - this.anchorZ, this.place.heading);
+				show(l);
+				this.robotsDrawn++;
+			}
+		}
+	}
+
+	private static int dimmed(int light, float by) {
+		return Math.round((light & 0xFFFF) * by) | Math.round((light >>> 16) * by) << 16;
+	}
+
 	private void robot(Chunk c, SectionFrame.Robot r, SimFrame frame, Vec3 cam, float ahead) {
 		double x = (r.x() + r.vx() * ahead) * (double) FX;
 		double z = (r.z() + r.vz() * ahead) * (double) FX;
 		double d2 = cam.distanceToSqr(x, this.y + ROBOT_HEIGHT, z);
 
-		// Far off, a swarm is told by every other one of it, then every fourth.
-		if (d2 > RenderConfig.ROBOTS_HALF * RenderConfig.ROBOTS_HALF
-				&& (r.id() & (d2 > RenderConfig.ROBOTS_QUARTER * RenderConfig.ROBOTS_QUARTER ? 3 : 1)) != 0 || r.item() >= this.robotModels.length) {
+		if (!RenderConfig.robotShown(r.id(), d2, this.robotsInView) || r.item() >= this.robotModels.length) {
 			return;
 		}
 
@@ -2021,10 +2094,28 @@ public final class DynamicRenderer {
 		l.work = ((frame.tick() + r.id() * 7) % CLOCK + ahead) / 60f;
 		l.progress = loaded ? 1 : 0;
 		l.light = c.light(r.x() >> 8, r.z() >> 8);
-		// A slow bob, each in its own time.
-		double y = ROBOT_HEIGHT + Math.sin((frame.tick() + ahead + r.id() * 13) / 20) * Scale.blocks(0.06);
+		double y;
+
+		if (d2 < this.docks * this.docks) {
+			Docking.Place at = this.place;
+			this.docking.place(r, x, z, ahead, l.light, at);
+			x = at.x;
+			y = at.y;
+			z = at.z;
+			heading = at.heading;
+			l.light = dimmed(l.light, at.dim);
+
+			if (at.charges) {
+				this.arcs.charges(r.id(), x, y, z);
+			}
+		} else {
+			// A slow bob, each in its own time.
+			y = Docking.height(r.state(), Math.hypot(r.toX() - r.x(), r.toZ() - r.z()) * FX) + Math.sin((frame.tick() + ahead + r.id() * 13) / 20) * Scale.blocks(0.06);
+		}
+
 		pose(m, l, x - this.anchorX, y, z - this.anchorZ, heading);
 		show(l);
+		this.robotsDrawn++;
 
 		if (loaded) {
 			TpModel.Hand h = m.model.hand();

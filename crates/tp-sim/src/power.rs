@@ -382,9 +382,20 @@ impl World {
             let ends = self.wired_to(id);
             self.rewired(info.surface, self.corner(id), &ends);
         }
+        self.supply(id, pole, true);
+    }
+
+    /// Joins to a pole whatever stands in its area and is not joined to it yet. If the pole is
+    /// not a new one and there is nothing to join, nothing is touched.
+    fn supply(&mut self, id: EntityId, pole: PoleId, new: bool) {
+        let info = *self.ents.info(id).expect("a pole");
         let (_, supply) = self.pole_reach(id);
+        let mut joined = new;
         for e in self.members_in(&info, supply) {
-            self.grid.net.attach(self.grid.member_of(e), pole);
+            joined |= self.grid.net.attach(self.grid.member_of(e), pole);
+        }
+        if !joined {
+            return;
         }
         self.sync_net(self.grid.net.network_of(pole));
         // Someone may now be between this network and others.
@@ -392,6 +403,19 @@ impl World {
             self.sync_member(self.grid.member_of(e));
         }
         self.drop_reported_jumps();
+    }
+
+    /// For worlds of before form PLACING: there a pole of a better quality supplied no more
+    /// than a plain one, and what stands in the rest of its area had no power.
+    pub(crate) fn supply_anew(&mut self) {
+        let mut poles = self.poles.clone();
+        poles.sort_unstable_by_key(|p| p.id);
+        for PoleRow { id, pole } in poles {
+            let better = |i: &EntityInfo| self.protos.qualities.get(i.quality.idx()).is_some_and(|q| q.level > 0);
+            if self.ents.info(id).is_some_and(better) {
+                self.supply(id, pole, false);
+            }
+        }
     }
 
     /// Entities with a power member inside a pole's supply area.

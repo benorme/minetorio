@@ -1,4 +1,4 @@
-{"format":1,"name":"chemical-plant","footprint":[3,3],"height":126,"texture":"throughput:block/machine/chemical-plant","texture_size":[512,256],"pixels_per_block":32,"emissive":"throughput:block/machine/chemical-plant_e","shape_key":"none","pose":{"work":0.3},"emissive_size":[16,16],"parts":[
+{"format":1,"name":"chemical-plant","footprint":[3,3],"height":126,"texture":"throughput:block/machine/chemical-plant","texture_size":[512,240],"pixels_per_block":32,"emissive":"throughput:block/machine/chemical-plant_e","shape_key":"none","pose":{"work":0.3},"emissive_size":[16,16],"parts":[
 {"name":"body","boxes":[
 {"from":[2,0,2],"to":[94,6,94],"faces":{"up":[1,1,93,93],"north":[355,172,447,178],"south":[1,186,93,192],"west":[95,186,187,192],"east":[189,186,281,192]}},
 {"from":[19,6,14],"to":[29,22,38],"faces":{"north":[302,135,312,151],"south":[314,135,324,151]},"rotation":{"axis":[0.0,1.0,0.0],"angle":0,"origin":[24,6,26]}},

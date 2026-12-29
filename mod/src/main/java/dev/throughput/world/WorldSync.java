@@ -31,6 +31,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Keeps blocks in step with the sim. The sim is the truth about machines and
@@ -63,6 +65,13 @@ public final class WorldSync {
 	/** More tiles than this are told in several actions. */
 	private static final int TOLD_AT_ONCE = 2048;
 	private final BlockState[] column = new BlockState[Volume.LEVELS];
+	/** Per surface, chunks whose tiles have changed, but nothing that stands on them. */
+	private final List<LongSet> grounds = new ArrayList<>();
+	/** Per surface, chunks near a shore that has moved. They wait, so that whoever fills a lake in one go has its bed laid again a few times a second and not with every tile. */
+	private final List<LongSet> beds = new ArrayList<>();
+	private static final int BEDS_EVERY = 5;
+	/** Blocks of lake beds a tick may change; what is left has its turn later. */
+	private static final int BED_BLOCKS = 6000;
 	/** While this puts blocks right, their changes need no putting right. */
 	private boolean busy;
 	/** In a land that the core makes up: sim chunks it has been asked to open since it runs, and those still to be asked for. */
@@ -90,6 +99,8 @@ public final class WorldSync {
 			this.dirty.add(new LongOpenHashSet());
 			this.emptied.add(new LongOpenHashSet());
 			this.touched.add(new LongOpenHashSet());
+			this.grounds.add(new LongOpenHashSet());
+			this.beds.add(new LongOpenHashSet());
 		}
 	}
 
@@ -174,6 +185,24 @@ public final class WorldSync {
 		for (int cz = Scale.gameChunk(z); cz <= Scale.gameChunk(z + depth - 1); cz++) {
 			for (int cx = Scale.gameChunk(x); cx <= Scale.gameChunk(x + width - 1); cx++) {
 				mark(surface, ChunkPos.pack(cx, cz));
+			}
+		}
+	}
+
+	/** Tiles somewhere in a sim chunk are others now. */
+	public void onTiles(int surface, int cx, int cz) {
+		if (surface < Surfaces.MOST) {
+			chunks(this.grounds.get(surface), cx * Layout.CHUNK, cz * Layout.CHUNK, (cx + 1) * Layout.CHUNK - 1, (cz + 1) * Layout.CHUNK - 1);
+		}
+	}
+
+	/** Adds the chunks that a rectangle of tiles lies in. */
+	private void chunks(LongSet to, int x0, int z0, int x1, int z1) {
+		this.waiting = true;
+
+		for (int z = Scale.gameChunk(z0); z <= Scale.gameChunk(z1); z++) {
+			for (int x = Scale.gameChunk(x0); x <= Scale.gameChunk(x1); x++) {
+				to.add(ChunkPos.pack(x, z));
 			}
 		}
 	}
@@ -461,7 +490,8 @@ public final class WorldSync {
 		}
 
 		for (int surface = 0; surface < Surfaces.MOST; surface++) {
-			if (this.dirty.get(surface).isEmpty() && this.emptied.get(surface).isEmpty() && this.touched.get(surface).isEmpty()) {
+			if (this.dirty.get(surface).isEmpty() && this.emptied.get(surface).isEmpty() && this.touched.get(surface).isEmpty()
+					&& this.grounds.get(surface).isEmpty() && this.beds.get(surface).isEmpty()) {
 				continue;
 			}
 
@@ -471,6 +501,25 @@ public final class WorldSync {
 
 			if (level != null && sheet == null) {
 				refill(surface, level);
+			}
+
+			if (level == null || sheet != null) {
+				this.grounds.get(surface).clear();
+				this.beds.get(surface).clear();
+			}
+
+			LongSet changed = this.grounds.get(surface);
+
+			if (!changed.isEmpty()) {
+				for (long key : changed.toLongArray()) {
+					LevelChunk chunk = level.getChunkSource().getChunkNow(ChunkPos.getX(key), ChunkPos.getZ(key));
+
+					if (chunk != null) {
+						ground(surface, level, chunk);
+					}
+				}
+
+				changed.clear();
 			}
 
 			while (it.hasNext() && budget-- > 0) {
@@ -486,7 +535,22 @@ public final class WorldSync {
 				}
 			}
 
-			this.waiting |= !this.dirty.get(surface).isEmpty();
+			if (this.server.getTickCount() % BEDS_EVERY == 0 && !this.beds.get(surface).isEmpty()) {
+				LongIterator near = this.beds.get(surface).iterator();
+
+				for (int left = BED_BLOCKS; near.hasNext() && left > 0; ) {
+					long key = near.nextLong();
+					LevelChunk chunk = level.getChunkSource().getChunkNow(ChunkPos.getX(key), ChunkPos.getZ(key));
+					int blocks = chunk == null ? 0 : bed(surface, level, chunk);
+
+					if (blocks >= 0) {
+						near.remove();
+						left -= blocks;
+					}
+				}
+			}
+
+			this.waiting |= !this.dirty.get(surface).isEmpty() || !this.beds.get(surface).isEmpty();
 			tell(surface);
 		}
 	}
@@ -503,7 +567,13 @@ public final class WorldSync {
 			return;
 		}
 
-		ground(surface, level, chunk, tiles, laid, stamp);
+		ground(surface, level, chunk);
+
+		// Also what was done nearby while this chunk was not loaded.
+		if (bed(surface, level, chunk) < 0) {
+			this.beds.get(surface).add(chunk.getPos().pack());
+		}
+
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 		BlockState[] stack = new BlockState[Volume.LEVELS];
 		// Above this nothing stands yet, so there is nothing to clear away.
@@ -630,51 +700,173 @@ public final class WorldSync {
 				&& (s.canBeReplaced() || s.getBlock() instanceof VegetationBlock || s.is(Blocks.MOSS_CARPET) || s.is(Blocks.PALE_MOSS_CARPET));
 	}
 
+	/** The blocks of a loaded chunk at the place that {@link #at} was last given. */
+	private static final class Pillar implements Bed.Column {
+		final ServerLevel level;
+		final LevelChunk chunk;
+		final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+
+		Pillar(ServerLevel level, LevelChunk chunk) {
+			this.level = level;
+			this.chunk = chunk;
+		}
+
+		Pillar at(int x, int z) {
+			this.pos.set(x, Surfaces.GROUND_Y, z);
+			return this;
+		}
+
+		@Override
+		public BlockState get(int y) {
+			return this.chunk.getBlockState(this.pos.setY(y));
+		}
+
+		@Override
+		public void set(int y, BlockState now) {
+			this.level.setBlock(this.pos.setY(y), now, FLAGS);
+		}
+	}
+
 	/** Puts right the ground of tiles that have become others since it was laid. */
-	private void ground(int surface, ServerLevel level, LevelChunk chunk, Tiles tiles, GroundMark laid, int stamp) {
+	private void ground(int surface, ServerLevel level, LevelChunk chunk) {
+		GroundMark laid = chunk.getAttached(GroundMark.TYPE);
+		Terrain.Rules rules = this.host.rules();
+
+		if (laid == null || !laid.by(rules.stamp)) {
+			// Not ours yet; all of it is laid when it has its turn.
+			return;
+		}
+
 		int tx = Scale.tile(chunk.getPos().getMinBlockX());
 		int tz = Scale.tile(chunk.getPos().getMinBlockZ());
+		Tiles tiles = this.host.chunk(surface, tx >> 5, tz >> 5);
+		boolean space = rules.planet(surface) == Planet.SPACE;
 		Terrain terrain = null;
-		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		Pillar at = null;
+		// The tiles where a shore has moved.
+		int x0 = Integer.MAX_VALUE;
+		int z0 = Integer.MAX_VALUE;
+		int x1 = Integer.MIN_VALUE;
+		int z1 = Integer.MIN_VALUE;
 
 		for (int i = 0; i < GroundMark.TILES * GroundMark.TILES; i++) {
 			int x = tx + i % GroundMark.TILES;
 			int z = tz + i / GroundMark.TILES;
+			int is = tiles.data().tile(x, z);
 
-			if (laid.tile(i) == tiles.data().tile(x, z)) {
+			if (laid.tile(i) == is) {
 				continue;
 			}
 
 			if (terrain == null) {
 				terrain = terrain(surface, Scale.block(x), Scale.block(z));
+				at = new Pillar(level, chunk);
 			}
 
+			Ground old = rules.ground(laid.tile(i));
+			Ground now = rules.ground(is);
+
+			if (!space && (old == null || now == null || old.wet() || now.wet())) {
+				x0 = Math.min(x0, x);
+				z0 = Math.min(z0, z);
+				x1 = Math.max(x1, x);
+				z1 = Math.max(z1, z);
+			}
+
+			// On firm ground only its top is another one: there may be a cellar below.
+			boolean firm = space || old != null && now != null && !old.wet() && !now.wet();
+
 			for (int j = 0; j < Scale.BLOCKS_PER_TILE * Scale.BLOCKS_PER_TILE; j++) {
-				int bx = Scale.block(x) + j % Scale.BLOCKS_PER_TILE;
-				int bz = Scale.block(z) + j / Scale.BLOCKS_PER_TILE;
-				terrain.look(bx, bz);
-
-				// A hill nobody could build on goes when the land turns out to be flat.
-				int most = laid.tile(i) == Layout.TILE_NONE ? Surfaces.GROUND_Y + Relief.HIGHEST : Surfaces.GROUND_Y;
-
-				for (int y = this.host.rules().planet(surface) == Planet.SPACE ? Surfaces.GROUND_Y : Terrain.SOIL_Y; y <= most; y++) {
-					BlockState want = terrain.at(y);
-
-					if (chunk.getBlockState(pos.set(bx, y, bz)) != want) {
-						level.setBlock(pos, want, FLAGS);
-					}
-				}
-
-				// Two blocks of it, as grass may be tall.
-				for (int up = 0; up < 2 && grows(chunk.getBlockState(pos.set(bx, Surfaces.PART_Y + up, bz))); up++) {
-					level.setBlock(pos, AIR, FLAGS);
-				}
+				column(terrain, rules, old, at, Scale.block(x) + j % Scale.BLOCKS_PER_TILE, Scale.block(z) + j / Scale.BLOCKS_PER_TILE, firm);
 			}
 		}
 
 		if (terrain != null) {
-			chunk.setAttached(GroundMark.TYPE, GroundMark.from(stamp, tiles.data(), chunk.getPos()));
+			// The beds beside them are still as they lay.
+			chunk.setAttached(GroundMark.TYPE, GroundMark.from(rules.stamp, tiles.data(), chunk.getPos(), laid.shape()));
 		}
+
+		if (x0 <= x1) {
+			chunks(this.beds.get(surface), x0 - Relief.CAP, z0 - Relief.CAP, x1 + Relief.CAP, z1 + Relief.CAP);
+		}
+	}
+
+	private static void column(Terrain terrain, Terrain.Rules rules, @Nullable Ground old, Pillar at, int x, int z, boolean firm) {
+		at.at(x, z);
+		// What somebody built in a lake stays under the new ground.
+		int built = old != null && old.wet() ? Bed.built(terrain, old, x, z, at) : 0;
+		terrain.look(x, z);
+		// A hill nobody could build on goes when the land turns out to be flat.
+		int most = old == null ? Surfaces.GROUND_Y + Relief.HIGHEST : Surfaces.GROUND_Y;
+
+		for (int y = firm ? Surfaces.GROUND_Y : Terrain.SOIL_Y; y <= most; y++) {
+			BlockState want = terrain.at(y);
+			BlockState is = at.get(y);
+
+			if (is == want || y < Surfaces.GROUND_Y && (built >> y - Terrain.SOIL_Y & 1) != 0) {
+				continue;
+			}
+
+			if (y == Surfaces.GROUND_Y && old != null && rules.foreign(is)) {
+				at.level.destroyBlock(at.pos.setY(y), true);
+			}
+
+			at.set(y, want);
+		}
+
+		// Two blocks of it, as grass may be tall.
+		for (int up = 0; up < 2 && grows(at.get(Surfaces.PART_Y + up)); up++) {
+			at.set(Surfaces.PART_Y + up, AIR);
+		}
+	}
+
+	/** Lays the beds of a chunk's lakes again if a shore has moved nearby. Returns how many blocks changed, or -1 if somebody dives there and it has to wait. */
+	private int bed(int surface, ServerLevel level, LevelChunk chunk) {
+		GroundMark laid = chunk.getAttached(GroundMark.TYPE);
+		Terrain.Rules rules = this.host.rules();
+		boolean wet = false;
+
+		for (int i = 0; laid != null && laid.by(rules.stamp) && i < GroundMark.TILES * GroundMark.TILES && !wet; i++) {
+			Ground g = rules.ground(laid.tile(i));
+			wet = g != null && g.wet();
+		}
+
+		if (!wet) {
+			return 0;
+		}
+
+		int x0 = chunk.getPos().getMinBlockX();
+		int z0 = chunk.getPos().getMinBlockZ();
+		Relief relief = this.host.relief(surface, Scale.chunk(x0), Scale.chunk(z0));
+		int shape = relief.shape(Scale.tile(x0), Scale.tile(z0), GroundMark.TILES);
+
+		if (shape == laid.shape()) {
+			return 0;
+		}
+
+		AABB water = new AABB(x0, Terrain.SOIL_Y, z0, x0 + Scale.GAME_CHUNK, Surfaces.GROUND_Y, z0 + Scale.GAME_CHUNK);
+
+		for (ServerPlayer p : level.players()) {
+			if (!p.isSpectator() && p.getBoundingBox().intersects(water)) {
+				return -1;
+			}
+		}
+
+		Terrain terrain = terrain(surface, x0, z0);
+		Pillar at = new Pillar(level, chunk);
+		int blocks = 0;
+
+		for (int i = 0; i < Scale.GAME_CHUNK * Scale.GAME_CHUNK; i++) {
+			int x = x0 + i % Scale.GAME_CHUNK;
+			int z = z0 + i / Scale.GAME_CHUNK;
+
+			if (relief.kind(Scale.tile(x), Scale.tile(z)).wet() && !relief.unknown(Scale.tile(x), Scale.tile(z))) {
+				blocks += Bed.settle(terrain, x, z, at.at(x, z));
+			}
+		}
+
+		chunk.setAttached(GroundMark.TYPE, laid.with(shape));
+		return blocks;
 	}
 
 	/** Lays a chunk that was made without this factory, or by other rules, as if it were new. */

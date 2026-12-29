@@ -1,4 +1,4 @@
-{"format":1,"name":"fusion-reactor","footprint":[6,6],"height":139,"texture":"throughput:block/machine/fusion-reactor","texture_size":[1024,512],"pixels_per_block":32,"emissive":"throughput:block/machine/fusion-reactor_e","shape_key":"none","pose":{"work":0.3},"lights_idle":0,"emissive_size":[32,64],"parts":[
+{"format":1,"name":"fusion-reactor","footprint":[6,6],"height":139,"texture":"throughput:block/machine/fusion-reactor","texture_size":[1024,480],"pixels_per_block":32,"emissive":"throughput:block/machine/fusion-reactor_e","shape_key":"none","pose":{"work":0.3},"lights_idle":0,"emissive_size":[32,64],"parts":[
 {"name":"body","boxes":[
 {"from":[2,0,2],"to":[190,8,190],"faces":{"up":[1,1,189,189],"north":[672,420,860,428],"south":[1,432,189,440],"west":[1,432,189,440],"east":[191,432,379,440]}},
 {"from":[82,5,152],"to":[109,30,153],"faces":{"south":[838,335,865,360]},"rotation":{"axis":[1.0,0.0,0.0],"angle":43.36342,"origin":[95.5,17.8788,152.1212]}},

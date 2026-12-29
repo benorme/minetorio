@@ -1388,8 +1388,10 @@
    "artillery-wagon",
    "kit-drawbar"
   ],
+  "roboport": [
+   "roboport"
+  ],
   "robots": [
-   "roboport",
    "logistic-robot",
    "construction-robot"
   ],

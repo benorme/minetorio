@@ -218,6 +218,49 @@ public final class Hologram {
 		pose.popPose();
 	}
 
+	/** Of a floor's stripes, how far apart they start and how wide they are, in blocks along the edge of the tile. */
+	private static final float APART = 1;
+	private static final float WIDE = 0.35f;
+
+	/** A tile of floor, thin and flat; the pose stands at its corner. {@code stripes} lean to the right or left, or there are none if 0. */
+	public static void tile(SubmitNodeCollector out, PoseStack pose, int stripes, Tone tone) {
+		float n = Scale.BLOCKS_PER_TILE;
+		out.submitCustomGeometry(pose, RenderTypes.lightning(), (at, to) -> {
+			flat(at.pose(), to, 0.02f, tone.texture & 0xFFFFFF | (tone.texture >>> 25) << 24, 0, n, 0, n);
+
+			for (float x = -n + APART / 4; stripes != 0 && x < n; x += APART) {
+				// From the far edge to the near one, cut off at the sides.
+				float a = stripes < 0 ? x : x + n;
+				float b = stripes < 0 ? x + n : x;
+				stripe(at.pose(), to, 0.03f, tone.arrow, a, b, n);
+			}
+		});
+	}
+
+	private static void flat(Matrix4f pose, VertexConsumer to, float y, int argb, float x0, float x1, float z0, float z1) {
+		corner(pose, to, x0, y, z0, argb);
+		corner(pose, to, x0, y, z1, argb);
+		corner(pose, to, x1, y, z1, argb);
+		corner(pose, to, x1, y, z0, argb);
+	}
+
+	/** Cut into slices, each of which stays inside the tile. */
+	private static void stripe(Matrix4f pose, VertexConsumer to, float y, int argb, float far, float near, float n) {
+		int slices = 16;
+
+		for (int i = 0; i < slices; i++) {
+			float z0 = n * i / slices;
+			float z1 = n * (i + 1) / slices;
+			float x = far + (near - far) * (i + 0.5f) / slices;
+			float x0 = Math.clamp(x, 0, n);
+			float x1 = Math.clamp(x + WIDE, 0, n);
+
+			if (x1 > x0) {
+				flat(pose, to, y, argb, x0, x1, z0, z1);
+			}
+		}
+	}
+
 	private static int faint(int argb, float seen) {
 		return argb & 0xFFFFFF | (int) ((argb >>> 24) * Math.min(1, seen)) << 24;
 	}
@@ -276,6 +319,11 @@ public final class Hologram {
 				point(to, plain, v, argb);
 			}
 		}
+	}
+
+	private static void corner(Matrix4f pose, VertexConsumer to, float x, float y, float z, int argb) {
+		Vector3f v = pose.transformPosition(x, y, z, new Vector3f());
+		to.addVertex(v.x, v.y, v.z).setColor(argb);
 	}
 
 	/** A band along a circle on the ground, of radii in tiles; from a radius of nothing it is a disc. */

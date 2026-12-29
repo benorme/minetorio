@@ -9,6 +9,7 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import dev.throughput.Throughput;
+import dev.throughput.nat.Layout;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
@@ -217,6 +218,13 @@ final class Shots {
 				mark(pictures.own[look][MUZZLE], MUZZLES[look], 1, x, y, z, leaves, light);
 				mark(pictures.own[look][HIT], HITS[look], 1, toX, toY, toZ, leaves + ticks, light);
 			}
+		}
+
+		/** A short arc that is there at once and grows thin in so many ticks. */
+		void arc(Pictures pictures, float x, float y, float z, float toX, float toY, float toZ, long leaves, int ticks) {
+			Picture own = pictures.own[Layout.LOOK_LIGHTNING][WHOLE];
+			boolean plain = own == null;
+			put(this.data, this.count++, x, y, z, leaves, toX, toY, toZ, ticks, plain ? 0.02f : 0.17f, 0, 0, 0.09f, BRIGHT, plain ? 0xFFFFE8D8 : -1, plain ? pictures.plain : own);
 		}
 
 		/** A creature's end, {@code size} times as large as it is drawn. */

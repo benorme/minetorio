@@ -1,4 +1,4 @@
-{"format":1,"name":"biter-spawner","footprint":[5,5],"height":157,"texture":"throughput:block/machine/biter-spawner","texture_size":[1024,512],"pixels_per_block":32,"emissive":"throughput:block/machine/biter-spawner_e","overhang":true,"emissive_size":[64,1024],"parts":[
+{"format":1,"name":"biter-spawner","footprint":[5,5],"height":157,"texture":"throughput:block/machine/biter-spawner","texture_size":[1024,448],"pixels_per_block":32,"emissive":"throughput:block/machine/biter-spawner_e","overhang":true,"emissive_size":[64,1024],"parts":[
 {"name":"nest","boxes":[
 {"from":[66,-7,12],"to":[118,15,13],"faces":{"south":[116,359,168,381]},"rotation":{"axis":[-0.051415,0.837561,0.543919],"angle":170.94634,"origin":[92.4357,4.0378,12.4829]}},
 {"from":[103,-5,29],"to":[155,17,30],"faces":{"south":[170,359,222,381]},"rotation":{"axis":[-0.229401,0.816305,0.530115],"angle":141.0888,"origin":[130.2211,5.2626,31.1639]}},

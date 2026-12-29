@@ -3,8 +3,10 @@
 #     run <gradle task>        any other start of the game, for example `run kept`
 #     java [gradle options]    the mod's unit tests
 #     rust [cargo options]     the core's tests
+#     meets <commit>           a guest with that older version at a host with this one, and the other way round
 #     bless                    the samples of the core's tests, written anew; they come back as out/blessed
-# `windows` or `intel-mac` before `java` or `rust` takes such a machine instead of Linux.
+#     jar                      scripts/jar.sh: the jar to give away is built and looked into. It does not come back, only what was found
+# `windows`, `intel-mac` or `mac` before `java`, `rust` or `jar` takes such a machine instead of Linux.
 # The log and the pictures come back as refs/results/<name>/<line>, which no clone fetches by itself.
 name: try
 on:
@@ -23,7 +25,7 @@ jobs:
         run: echo "lines=$(jq -cRn '[inputs | select(length > 0)] | to_entries' .github/try)" >>"$GITHUB_OUTPUT"
   run:
     needs: plan
-    runs-on: ${{ startsWith(matrix.line.value, 'windows ') && 'windows-2025' || startsWith(matrix.line.value, 'intel-mac ') && 'macos-15-intel' || 'ubuntu-24.04' }}
+    runs-on: ${{ startsWith(matrix.line.value, 'windows ') && 'windows-2025' || startsWith(matrix.line.value, 'intel-mac ') && 'macos-15-intel' || startsWith(matrix.line.value, 'mac ') && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -37,7 +39,7 @@ jobs:
       # Windows would write other ends of lines, in the scripts too.
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
-      - if: startsWith(matrix.line.value, 'windows ') || startsWith(matrix.line.value, 'intel-mac ')
+      - if: startsWith(matrix.line.value, 'windows ') || startsWith(matrix.line.value, 'intel-mac ') || startsWith(matrix.line.value, 'mac ')
         uses: actions/setup-java@v4
         with:
           distribution: temurin

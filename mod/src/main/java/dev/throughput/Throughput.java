@@ -20,6 +20,7 @@ import dev.throughput.sim.PlacePayload;
 import dev.throughput.sim.Service;
 import dev.throughput.sim.SimHost;
 import dev.throughput.sim.Statistics;
+import dev.throughput.sim.VersionPayload;
 import dev.throughput.world.Dig;
 import dev.throughput.world.FactoryLand;
 import dev.throughput.world.FieldBlock;
@@ -37,6 +38,7 @@ import dev.throughput.world.Sites;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.WorldKind;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -85,6 +87,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
+import net.minecraft.world.level.storage.LevelResource;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -257,6 +260,8 @@ public final class Throughput implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
+		OldName.computer(FabricLoader.getInstance().getGameDir(), FabricLoader.getInstance().getConfigDir());
+
 		try {
 			NativeWorld.loadLibrary(FabricLoader.getInstance().getGameDir().resolve(".cache").resolve(MOD_ID));
 		} catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
@@ -319,6 +324,7 @@ public final class Throughput implements ModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(AnswerPayload.TYPE, AnswerPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(AskPayload.TYPE, (payload, context) -> Statistics.asked(context.player(), payload));
 
+		VersionPayload.register();
 		Toolbar.register();
 		CreativeTab.register();
 		UseBlockCallback.EVENT.register((player, level, hand, hit) -> Reach.tooFar(player, level, hand, hit) ? InteractionResult.FAIL : InteractionResult.PASS);
@@ -364,6 +370,14 @@ public final class Throughput implements ModInitializer {
 
 			if (host != null) {
 				host.quiesce();
+			}
+		});
+		ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+			try {
+				OldName.world(server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize());
+			} catch (IOException e) {
+				// Who plays alone has been told before the server was made. A server says it in its log and does not start.
+				throw new UncheckedIOException(e.getMessage(), e);
 			}
 		});
 		ServerLifecycleEvents.SERVER_STARTING.register(WorldKind::starting);

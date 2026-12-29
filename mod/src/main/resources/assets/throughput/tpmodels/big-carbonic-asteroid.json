@@ -1,4 +1,4 @@
-{"format":1,"name":"big-carbonic-asteroid","footprint":[4,4],"height":63,"texture":"throughput:block/machine/big-carbonic-asteroid","texture_size":[512,512],"pixels_per_block":32,"overhang":true,"parts":[
+{"format":1,"name":"big-carbonic-asteroid","footprint":[4,4],"height":63,"texture":"throughput:block/machine/big-carbonic-asteroid","texture_size":[512,432],"pixels_per_block":32,"overhang":true,"parts":[
 {"name":"rock","anim":{"kind":"spin","pivot":[64,0,64],"axis":[-0.01622922322209836,0.9119776404159775,-0.4099187671904193],"driver":"work","scale":360,"rate":0.04},"lod":"near","boxes":[
 {"from":[36,6,63],"to":[74,51,64],"faces":{"south":[292,214,330,259]},"rotation":{"axis":[-0.455231,0.76142,0.461524],"angle":106.18405,"origin":[54.5491,27.9037,64.0392]}},
 {"from":[6,0,72],"to":[43,47,73],"faces":{"south":[253,214,290,261]},"rotation":{"axis":[-0.575554,-0.733835,-0.360865],"angle":81.02108,"origin":[26.0317,22.7745,71.5325]}},

@@ -5,6 +5,7 @@ import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.Trains;
 import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.Throughput;
+import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.SectionFrame;
@@ -29,6 +30,9 @@ import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptio
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -143,6 +147,7 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 			context.waitTicks(10);
 			context.waitFor(mc -> find(Trains.near(ThroughputClient.view(mc.level)), this.wagon).speed() == 0, 400);
 			ground();
+			line();
 			List<String> wrong = new ArrayList<>();
 			scene("standing", this::standing, wrong);
 			scene("roof", this::roof, wrong);
@@ -150,6 +155,7 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 			scene("around", this::around, wrong);
 			scene("inside", this::inside, wrong);
 			scene("leaving", this::leaving, wrong);
+			scene("between", this::between, wrong);
 			scene("riding", this::riding, wrong);
 			scene("jumping", this::jumping, wrong);
 			scene("taken", this::taken, wrong);
@@ -187,7 +193,6 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 
 		for (int i = 0; i < 200 && wagon() != null && wagon().speed() != 0; i++) {
 			if (Math.hypot(over()[0], over()[2]) > 12) {
-				clear();
 				put(5, 0.1, 0, 0.75);
 			}
 
@@ -203,6 +208,40 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 		int y = Surfaces.PART_Y - 1;
 		command(String.format(Locale.ROOT, "execute as @a at @s run fill %d %d %d %d %d %d minecraft:stone replace #minecraft:replaceable", x - 32, y, z - 32, x + 32, y, z + 32));
 		this.context.waitTicks(10);
+	}
+
+	/**
+	 * The line leads through a hill, whose tunnel is too low for somebody on a roof. All of it is dug away before anything goes: a train
+	 * does up to eight blocks a tick, and a server that has fallen behind digs too late.
+	 */
+	private void line() {
+		int dug = this.game.getServer().computeOnServer(s -> {
+			var level = s.getPlayerList().getPlayers().getFirst().level();
+			int n = 0;
+
+			for (int cx = -3; cx <= 3; cx++) {
+				for (int cz = -3; cz <= 3; cz++) {
+					for (ChunkData.Rail r : SimHost.active().chunk(0, cx, cz).data().rails) {
+						int x = (int) Math.floor(Scale.blocks((r.ax() + r.bx()) / 512.0));
+						int z = (int) Math.floor(Scale.blocks((r.az() + r.bz()) / 512.0));
+
+						for (BlockPos p : BlockPos.betweenClosed(x - 5, Surfaces.PART_Y, z - 5, x + 5, Surfaces.PART_Y + 24, z + 5)) {
+							var is = level.getBlockState(p);
+
+							if (!is.isAir() && BuiltInRegistries.BLOCK.getKey(is.getBlock()).getNamespace().equals("minecraft")) {
+								level.setBlock(p, Blocks.AIR.defaultBlockState(), 2);
+								n++;
+							}
+						}
+					}
+				}
+			}
+
+			return n;
+		});
+		Throughput.LOG.info("TEST {} blocks dug away along the line", dug);
+		check(dug > 0, "the line leads through a hill");
+		this.context.waitTicks(40);
 	}
 
 	private void manual(boolean on) {
@@ -286,7 +325,8 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 
 			for (SectionFrame.Section s : f == null ? new SectionFrame.Section[0] : f.sections) {
 				for (int i = 0; i < s.count(Layout.KIND_CARRIAGES); i++) {
-					Carriage.Place at = Trains.place(s.carriage(i), Surfaces.PART_Y, 0);
+					// Where it is for the player at the end of their tick: the core's own last word is late when the server is.
+					Carriage.Place at = Trains.at(s.carriage(i), ThroughputClient.view(mc.level));
 					double dx = p.x - at.x();
 					double dz = p.z - at.z();
 					double east = Math.abs(dx * at.cos() + dz * at.sin());
@@ -302,15 +342,6 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 			return null;
 		});
 		check(in == null, what + ": inside, " + in);
-	}
-
-	/** The line leads through a hill, whose tunnel is too low for somebody on a roof. */
-	private void clear() {
-		Carriage.Place at = place();
-
-		for (String of : new String[] {"substrate_overworld", "base_stone_overworld"}) {
-			command(String.format(Locale.ROOT, "execute as @a at @s positioned %.1f 0 %.1f run fill ~-14 %d ~-14 ~14 %d ~14 air replace #minecraft:%s", at.x(), at.z(), Surfaces.PART_Y, Surfaces.PART_Y + 9, of));
-		}
 	}
 
 	/** Beside a train that leaves, always walking against it. */
@@ -341,6 +372,30 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 		shot("left");
 	}
 
+	/** In the gap between two carriages when it leaves, and on the track before the next one: pushed along and off, and never run over. */
+	private void between() {
+		for (double side : new double[] {-1, 0.2, 1}) {
+			halt();
+			// Down onto the track, which is half a block high.
+			put(side, 0.7, -7, 0.5);
+			this.context.waitTicks(10);
+			outside("before it leaves");
+			manual(false);
+			double[] at = over();
+
+			for (int i = 0; i < 160 && Math.abs(over()[2]) < 25; i++) {
+				this.context.waitTick();
+				outside(String.format(Locale.ROOT, "between two at %.1f, tick %d", side, i));
+				at = Math.abs(over()[2]) < 14 ? over() : at;
+			}
+
+			Throughput.LOG.info("TEST between two carriages at {}: pushed off to {}", side, java.util.Arrays.toString(at));
+			check(Math.abs(at[0]) > 2.2, "off the track, and not taken along: " + java.util.Arrays.toString(at));
+		}
+
+		shot("between");
+	}
+
 	/** How many of our items a player has. */
 	private int held() {
 		return this.game.getServer().computeOnServer(s -> {
@@ -363,6 +418,21 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 		});
 	}
 
+	/** Beside it, looking at it. Where the train has stopped a signal may stand between: then a few steps on, or on the other side. */
+	private boolean beside() {
+		for (double side : new double[] {5, -5}) {
+			for (double south : new double[] {0.5, -3, 3}) {
+				put(side, 0.1, south, side > 0 ? 0.75 : 0.25);
+
+				if (this.context.computeOnClient(mc -> Interaction.target() != null && Interaction.target().entity().id() == this.wagon)) {
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
 	/** The wagon in the middle is taken away with the attack key, with what is in it, and the rest of the train stays. */
 	private void taken() {
 		// The rides have ended somewhere else, over the lake.
@@ -370,10 +440,9 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 		int middle = this.wagon;
 		int engine = wagon().train();
 		this.game.getServer().runOnServer(s -> SimHost.active().tell(Action.putStack(middle, Layout.ROLE_MAIN, Layout.ANY_SLOT, 0, SimHost.active().protos().baseQuality, 7)));
-		put(5, 0.1, 0.5, 0.75);
+		check(beside(), "it is under the crosshair");
 		int goods = goods(middle);
 		check(goods >= 7, "there is something in it: " + goods);
-		check(this.context.computeOnClient(mc -> Interaction.target() != null && Interaction.target().entity().id() == middle), "it is under the crosshair");
 		int before = held();
 		// A knock is not enough in survival.
 		this.context.getInput().holdKeyFor(o -> o.keyAttack, 4);
@@ -390,7 +459,7 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 		// In creative mode at once.
 		command("gamemode creative @a");
 		this.wagon = engine;
-		put(5, 0.1, 0.5, 0.75);
+		check(beside(), "the engine is under the crosshair");
 		this.context.getInput().holdKeyFor(o -> o.keyAttack, 1);
 		this.context.waitTicks(10);
 		check(this.game.getServer().computeOnServer(s -> SimHost.active().entity(engine)) == null, "the engine goes at once in creative mode");
@@ -407,7 +476,6 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 		put(0.5, this.top, 1, 0);
 		this.context.waitTicks(5);
 		stands("before it goes");
-		clear();
 		this.seen = new ArrayList<>();
 		manual(false);
 		double far = 0;
@@ -419,11 +487,6 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 
 		for (int i = 0; i < 1200 && far < Scale.blocks(100); i++) {
 			this.context.waitTick();
-
-			if (i % 2 == 0) {
-				clear();
-			}
-
 			Vec3 now = this.context.computeOnClient(mc -> mc.player.position());
 			double step = now.distanceTo(last);
 			check(now.y - Surfaces.PART_Y > this.top - 0.1, "still on it after " + far + " blocks, in tick " + i + ": at " + java.util.Arrays.toString(over()));
@@ -477,7 +540,6 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 
 	/** On the roof while it goes, always jumping: down again where they went up. */
 	private void jumping() {
-		clear();
 		put(0.5, this.top, 1, 0);
 		stands("before it goes");
 		this.seen = new ArrayList<>();
@@ -486,7 +548,6 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 		double highest = 0;
 
 		for (int i = 0; i < 240; i++) {
-			clear();
 			this.context.getInput().holdKeyFor(o -> o.keyJump, 1);
 			double[] at = over();
 			SectionFrame.Carriage c = wagon();

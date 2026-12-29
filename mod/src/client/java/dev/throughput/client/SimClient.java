@@ -8,6 +8,7 @@ import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.Seen;
+import dev.throughput.nat.WirePlaces;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.ActionPayload;
 import dev.throughput.sim.SimEvent;
@@ -88,6 +89,18 @@ public interface SimClient {
 	 * coming. Never waits, so the first answer is null. See {@link #gone}.
 	 */
 	default @Nullable EntityDetail detail(int entity) {
+		return null;
+	}
+
+	/** What a wire in hand can do, as last heard; asking keeps it coming. {@code places} is null once it is known that {@code to} is gone. */
+	record WireAnswer(@Nullable WirePlaces places) {
+	}
+
+	/**
+	 * Where the entity {@code to} takes a wire of a kind ({@code Layout.WIRE_*}) and what a click there would do, if the wire has begun at
+	 * {@code from}, -1 if not. Never waits, so the first answer is null.
+	 */
+	default @Nullable WireAnswer wiring(int kind, int from, int to) {
 		return null;
 	}
 

@@ -252,10 +252,9 @@ item("artillery-wagon", "trains", (2, 6), NEW, "fp-wagon-artillery-c", "Railway 
            "It needs bounds that hold the barrel. Its ends are square and its drawbar is part of the model: 33 px ahead of the footprint, 7 px behind.")
 
 # ---- robots ------------------------------------------------------------------------
-item("roboport", "robots", (4, 4), LATE, "fp-roboport-b", "Cell-mast aerials over a hive of docked robots; four copper coils",
-     moves={"out-*": "a docked robot backs out of its cell", "hover": "robots bob over the charging coils"},
-     states={"out-*": "stand-ins: hide them if real robots are drawn there", "hover": "stand-ins: hide them if real robots are drawn there"},
-     notes="A robot charging over a coil has its feet at y 78.")
+item("roboport", "roboport", (4, 4), LATE, "roboport-765", "Dark twelve-sided tower with one round opening on top; cooling columns, service doors, flat aerial walls, four short copper coils on brackets",
+     attach={"mouth": "middle of the opening, at the height of its rim", "charge": "the point of one coil; the others lie the same way off the middle"},
+     notes="Robots go in and out through the opening and charge over the points of the coils, 1.5 tiles aside and 1 tile before and behind the middle.")
 FLIGHT = {0: "in flight", 1: "in flight, far off: 8 quads, nothing moves", 2: "folded, in a cell of the roboport", 3: "in flight with a sample load: for pictures, never in the game"}
 ROTORS = {"rotor-*": "spins in flight"}
 item("logistic-robot", "robots", (1, 1), LATE, "fp-robots", "Heavy-lift cargo drone; two jaws grip the load between its legs", shapes=FLIGHT,

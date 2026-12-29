@@ -6,6 +6,7 @@ use crate::entity::Class;
 use crate::proto::stock;
 use crate::inserter::polar;
 use crate::rail::{between, StockRow, TrackRow};
+pub use crate::rail::NO_COLOUR;
 use crate::rail_geom::{nearest, Shape, RAISED};
 use crate::rail_sched::TrainSchedule;
 use crate::surface::TileRect;
@@ -205,6 +206,14 @@ impl World {
             current: net.rail.schedule(t)?.1,
             stop: net.stops.get(net.rail.train_stop(t).idx()).copied().unwrap_or(EntityId::NONE),
         })
+    }
+    /// What a stop or a carriage was painted, `0xRRGGBB`, or [`NO_COLOUR`].
+    pub fn colour(&self, id: EntityId) -> Option<u32> {
+        match self.entities().locate(id)? {
+            (Class::TrainStop, i) => Some(self.rails.stops[i].colour),
+            (Class::Stock, i) => Some(self.rails.stock[i].colour),
+            _ => None,
+        }
     }
     /// Its schedule, copied. For the GUI.
     pub fn train_schedule(&self, id: EntityId) -> Option<TrainSchedule> {

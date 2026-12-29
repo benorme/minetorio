@@ -1,4 +1,4 @@
-{"format":1,"name":"foundry","footprint":[5,5],"height":142,"texture":"throughput:block/machine/foundry","texture_size":[1024,512],"pixels_per_block":32,"emissive":"throughput:block/machine/foundry_e","shape_key":"none","pose":{"work":1.2,"progress":0.4},"emissive_size":[128,512],"parts":[
+{"format":1,"name":"foundry","footprint":[5,5],"height":142,"texture":"throughput:block/machine/foundry","texture_size":[1024,368],"pixels_per_block":32,"emissive":"throughput:block/machine/foundry_e","shape_key":"none","pose":{"work":1.2,"progress":0.4},"emissive_size":[128,512],"parts":[
 {"name":"body","boxes":[
 {"from":[2,0,2],"to":[158,8,158],"faces":{"up":[1,1,157,157],"north":[195,318,351,326],"south":[353,318,509,326],"west":[511,318,667,326],"east":[669,318,825,326]}},
 {"from":[71,8,36],"to":[89,29,124],"faces":{"north":[856,227,874,248],"south":[876,227,894,248]},"rotation":{"axis":[0.0,1.0,0.0],"angle":0,"origin":[80,8,80]}},

@@ -18,7 +18,7 @@
  *                  one. tp_world_copy takes it for a moment to hand queued
  *                  actions to the world, then only reads.
  *   Read lock      tp_query_chunk, tp_query_entity, tp_query_force, tp_query_marks,
- *                  tp_query_marks_of, tp_query_seen, tp_proto_table, tp_stats,
+ *                  tp_query_marks_of, tp_query_seen, tp_query_wiring, tp_proto_table, tp_stats,
  *                  tp_statistics, tp_checksum, and tp_world_copy while it copies.
  *                  They run beside each other and wait for at most the tick in progress; a tick
  *                  waits for the readers already inside. The two for marks are
@@ -59,7 +59,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 50
+#define TP_ABI_VERSION 65
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -101,7 +101,7 @@ extern "C" {
 #define TP_ROBOT_HOVERING 8
 #define TP_ROBOT_STUCK 9
 #define TP_ROBOT_WORKING 10
-#define TP_CARRIAGE 32
+#define TP_CARRIAGE 36
 #define TP_SIGNAL 8
 #define TP_SIGNAL_CLOSED 0
 #define TP_SIGNAL_SHUT 1
@@ -144,6 +144,13 @@ extern "C" {
 #define TP_WIRE_COPPER 0
 #define TP_WIRE_RED 1
 #define TP_WIRE_GREEN 2
+#define TP_WIRING_HEADER 12
+#define TP_WIRING_PLACE 20
+#define TP_NO_ENTITY 4294967295
+#define TP_WIRING_NO 0
+#define TP_WIRING_FAR 1
+#define TP_WIRING_FREE 2
+#define TP_WIRING_THERE 3
 #define TP_RAIL 24
 #define TP_RAIL_STRAIGHT 0
 #define TP_RAIL_SLANT 1
@@ -151,6 +158,7 @@ extern "C" {
 #define TP_RAIL_CURVE_B 3
 #define TP_RAIL_RAMP 4
 #define TP_RAIL_OTHER 5
+#define TP_COLOUR 8
 #define TP_DETAIL_HEAD 60
 #define TP_INVENTORY 6
 #define TP_SLOT 10
@@ -237,6 +245,7 @@ extern "C" {
 #define TP_UNIT_TECH 11
 #define TP_UNIT_NETWORK 12
 #define TP_UNIT_TEMPERATURE 13
+#define TP_UNIT_DAMAGE 14
 #define TP_FACT_PICKUP_ENTITY 1
 #define TP_FACT_PICKUP_X 2
 #define TP_FACT_PICKUP_Z 3
@@ -287,6 +296,8 @@ extern "C" {
 #define TP_FACT_ORE_KIND_LEFT 71
 #define TP_FACT_PRODUCTIVITY 72
 #define TP_FACT_TICK 73
+#define TP_FACT_KILLS 90
+#define TP_FACT_DAMAGE_DEALT 91
 #define TP_PART_CONTROL 1
 #define TP_PART_COMBINATOR 2
 #define TP_PART_SIGNALS 3
@@ -341,6 +352,7 @@ extern "C" {
 #define TP_EV_POD_LANDED 105
 #define TP_EV_ASTEROID_HIT 106
 #define TP_EV_PLATFORM_PASSED 107
+#define TP_REJECT_NO_TRACK 70
 #define TP_REJECT_WRONG_FORCE 80
 #define TP_REJECT_LOCKED 81
 #define TP_REJECT_NO_PLATFORM 100
@@ -379,6 +391,10 @@ extern "C" {
 #define TP_AC_OPEN_LAND 19
 #define TP_AC_OPEN_CHUNKS 20
 #define TP_AC_SEE 23
+#define TP_AC_LAY_FLOOR 21
+#define TP_AC_TAKE_FLOOR 22
+#define TP_FLOORS_AT_ONCE 1024
+#define TP_AC_SORT 24
 #define TP_HOST 65535
 #define TP_AC_WIRE_SIGNAL 40
 #define TP_AC_WIRE_COPPER 41
@@ -387,6 +403,8 @@ extern "C" {
 #define TP_AC_SET_DEVICE 44
 #define TP_AC_SET_FILTERING 45
 #define TP_AC_SET_PUMP_FILTER 50
+#define TP_AC_FLUSH 51
+#define TP_ANY_BOX 255
 #define TP_AC_SET_REQUESTS 60
 #define TP_AC_SET_REQUEST_RULES 61
 #define TP_AC_SET_STORAGE_FILTER 62
@@ -399,6 +417,7 @@ extern "C" {
 #define TP_AC_SEND_TRAIN 73
 #define TP_AC_PART_TRAIN 74
 #define TP_AC_JOIN_TRAIN 75
+#define TP_AC_SET_COLOUR 76
 #define TP_AC_DROP_RESEARCH 80
 #define TP_AC_HANDMADE 81
 #define TP_AC_GATHER 82
@@ -533,7 +552,8 @@ extern "C" {
 #define TP_SIGN_CMP 16
 #define TP_SIGN_SELECT 32
 #define TP_SIGN_SWITCH 48
-#define TP_LAND_SETTINGS 80
+#define TP_LAND_SETTINGS 82
+#define TP_LAND_NEWEST 1
 #define TP_LAND_KINDS 6
 #define TP_LAND_PATCH 24
 #define TP_LAND_WELL 12
@@ -623,6 +643,10 @@ int32_t  tp_query_force(void *w, uint32_t force, uint8_t *buf, uint32_t cap);
  * in it: they are asked for by their ids, n of them. */
 int32_t  tp_query_marks(void *w, uint16_t surface, int32_t cx, int32_t cz, uint8_t *buf, uint32_t cap);
 int32_t  tp_query_marks_of(void *w, const uint32_t *ids, uint32_t n, uint8_t *buf, uint32_t cap);
+/* A wire of a kind (TP_WIRE_COPPER, _RED, _GREEN) in hand: where the entity `to` takes
+ * one, and what a click there would do if the wire has begun at `from`
+ * (TP_NO_ENTITY if it has not). One look at two entities. */
+int32_t  tp_query_wiring(void *w, uint32_t kind, uint32_t from, uint32_t to, uint8_t *buf, uint32_t cap);
 int32_t  tp_proto_table(void *w, uint32_t kind, uint8_t *buf, uint32_t cap);
 /* The force a player belongs to, a row of TP_TABLE_FORCES. One the world was not
  * told about is in the force marked there as the players' own. */

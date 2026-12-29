@@ -6,7 +6,7 @@ use crate::{code, fail, guard, output, Res};
 use tp_base::Writer;
 use tp_land::{Area, Settings, TILES};
 
-const _: () = assert!(LAND_SETTINGS == Settings::BYTES && LAND_KINDS == tp_land::Kind::ALL.len());
+const _: () = assert!(LAND_SETTINGS == Settings::BYTES && LAND_KINDS == tp_land::Kind::ALL.len() && LAND_NEWEST == tp_land::NEWEST);
 /// Tiles one may ask for at once.
 const MOST: usize = 1 << 20;
 
@@ -17,7 +17,7 @@ unsafe fn with<T>(settings: *const u8, len: u32, f: impl FnOnce(&Settings) -> Re
         }
         match Settings::read(std::slice::from_raw_parts(settings, len as usize)) {
             Some(s) => f(&s),
-            None => fail(E_ARG, format!("settings are {} bytes", Settings::BYTES)),
+            None => fail(E_ARG, format!("settings are {} bytes, of generation {} at most", Settings::BYTES, tp_land::NEWEST)),
         }
     })
 }

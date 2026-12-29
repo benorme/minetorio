@@ -8,6 +8,7 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.Tiles;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -28,7 +29,7 @@ import net.minecraft.world.item.ItemStack;
 /**
  * Asks for what builds the thing pointed at: into the hand from wherever in the bag it is, in
  * creative from nowhere, and if there is none the player is told so. {@code entity} is -1 to
- * ask for what mines the ore on a tile.
+ * ask for what lays the floor of a tile, or mines the ore on it.
  */
 public record PickPayload(int entity, int surface, int x, int z) implements CustomPacketPayload {
 	public static final Type<PickPayload> TYPE = new Type<>(Throughput.id("pick"));
@@ -56,7 +57,12 @@ public record PickPayload(int entity, int surface, int x, int z) implements Cust
 		}
 
 		Protos protos = host.protos();
-		List<Integer> items = d == null ? miners(protos, host.chunk(surface, ask.x >> 5, ask.z >> 5).ore()[ChunkData.index(ask.x, ask.z)] - 1) : builders(protos, d.entity().proto());
+		Tiles ground = d == null ? host.chunk(surface, ask.x >> 5, ask.z >> 5) : null;
+		int tile = ground == null ? Layout.TILE_NONE : ground.data().tile(ask.x, ask.z);
+		// A floor hides the ore under it.
+		boolean floor = tile < protos.tiles.size() && protos.tiles.get(tile).item() >= 0;
+		List<Integer> items = floor ? List.of(protos.tiles.get(tile).item())
+				: d == null ? miners(protos, ground.ore()[ChunkData.index(ask.x, ask.z)] - 1) : builders(protos, d.entity().proto());
 		int quality = d == null ? protos.baseQuality : d.entity().quality();
 
 		if (items.isEmpty()) {

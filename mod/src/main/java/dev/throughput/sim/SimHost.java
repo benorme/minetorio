@@ -14,8 +14,9 @@ import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
-import dev.throughput.nat.Seen;
 import dev.throughput.nat.SectionFrame;
+import dev.throughput.nat.Seen;
+import dev.throughput.nat.WirePlaces;
 import dev.throughput.world.Bodies;
 import dev.throughput.world.Cliff;
 import dev.throughput.world.FactoryLand;
@@ -45,6 +46,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -867,8 +869,7 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 
 			opened(s.surface());
 		}
-		case SimEvent.TilesChanged t ->
-				this.sync.markTiles(t.surface(), t.cx() * Layout.CHUNK, t.cz() * Layout.CHUNK, Layout.CHUNK, Layout.CHUNK);
+		case SimEvent.TilesChanged t -> this.sync.onTiles(t.surface(), t.cx(), t.cz());
 		case SimEvent.GiveItems g -> this.ledger.onGive(g.player(), new Ledger.Stack(g.item(), g.quality(), g.count()));
 		case SimEvent.Rejected r -> {
 			this.ledger.onRejected(r.player(), r.seq());
@@ -986,9 +987,10 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 		case Layout.REJECT_NO_SURFACE -> "There is no such surface";
 		case Layout.REJECT_BAD_PROTO -> "The factory does not know that";
 		case Layout.REJECT_BLOCKED -> "Something is in the way";
-		case Layout.REJECT_UNSUPPORTED -> "That cannot be done to this machine";
+		case Layout.REJECT_UNSUPPORTED -> "That cannot be done here";
 		case Layout.REJECT_BAD_RECIPE -> "This machine cannot make that";
 		case Layout.REJECT_FLUID_MIX -> "That would mix two fluids";
+		case Layout.REJECT_NO_TRACK -> "It needs track here, and enough of it";
 		case Layout.REJECT_WRONG_FORCE -> "That belongs to another force";
 		case Layout.REJECT_LOCKED -> "That has not been researched yet";
 		default -> "The factory refused (" + reason + ")";
@@ -1100,9 +1102,19 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 		return Surfaces.dimension(surface) == player.level().dimension() && dx * dx + dy * dy + dz * dz <= reach(player) * reach(player);
 	}
 
+	/** Whether a place is near enough, however high or low the player is. In tiles. */
+	private static boolean over(Player player, int surface, double x, double z) {
+		return Surfaces.dimension(surface) == player.level().dimension() && Math.hypot(Scale.tiles(player.getX()) - x, Scale.tiles(player.getZ()) - z) <= reach(player);
+	}
+
 	/** The same on both sides, so that a screen can tell what would be refused. */
 	public static boolean inReach(Player player, int surface, ChunkData.Entity e, Protos.EntityProto p) {
 		return near(player, surface, e.x() / 256.0, e.z() / 256.0, Math.max(p.w(), p.h()) / 2.0);
+	}
+
+	/** Of a tile. */
+	public static boolean inReach(Player player, int surface, int x, int z) {
+		return near(player, surface, x + 0.5, z + 0.5, 0.5);
 	}
 
 	/** Whether the player is by the entity, which must still exist. */
@@ -1129,6 +1141,15 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 		try {
 			switch (action.kind()) {
 			case Layout.AC_BUILD -> build(player, b);
+			case Layout.AC_LAY_FLOOR -> layFloor(player, b);
+			case Layout.AC_TAKE_FLOOR -> {
+				int surface = Short.toUnsignedInt(b.getShort());
+				List<Action.Spot> on = spots(player, surface, b);
+
+				if (!on.isEmpty()) {
+					send(player, Action.takeFloor(surface, on));
+				}
+			}
 			case Layout.AC_PUT_STACK -> {
 				int entity = b.getInt();
 				int role = Byte.toUnsignedInt(b.get());
@@ -1166,7 +1187,8 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 					Layout.AC_SET_REQUEST_RULES, Layout.AC_SET_STORAGE_FILTER, Layout.AC_MARK_DECONSTRUCT, Layout.AC_SET_STOP,
 					Layout.AC_SET_SCHEDULE, Layout.AC_SET_TRAIN_MANUAL, Layout.AC_SEND_TRAIN, Layout.AC_PART_TRAIN, Layout.AC_JOIN_TRAIN,
 					Layout.AC_SET_PRIORITY, Layout.AC_LAUNCH_ROCKET, Layout.AC_SET_SILO,
-					Layout.AC_SET_SPACE_REQUESTS, Layout.AC_SET_COLLECTOR -> {
+					Layout.AC_SET_SPACE_REQUESTS, Layout.AC_SET_COLLECTOR,
+					Layout.AC_SORT, Layout.AC_FLUSH, Layout.AC_SET_COLOUR -> {
 				if (mayTouch(player, b.getInt())) {
 					send(player, action);
 				}
@@ -1246,6 +1268,21 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 			return;
 		}
 
+		Protos.EntityProto p = this.protos.entity(what.proto());
+
+		if (p != null && p.letGo()) {
+			// Whichever height it is given: the core finds it a roboport on any of them.
+			Surfaces.Sheet to = Surfaces.in(level).stream().min(Comparator.comparingInt(h -> Math.abs(h.y() - what.y()))).orElse(null);
+
+			if (to == null) {
+				player.sendOverlayMessage(Component.literal("No robot can fly here before something of your factory stands in this world").withStyle(ChatFormatting.GOLD));
+			} else {
+				push(player, Action.build(to.surface(), what.proto(), what.x(), what.z(), 0, what.quality(), 0), false);
+			}
+
+			return;
+		}
+
 		for (Surfaces.Sheet s : Surfaces.in(level)) {
 			if (s.y() == what.y()) {
 				push(player, Action.build(s.surface(), what.proto(), what.x(), what.z(), what.dir(), what.quality(), 0), false);
@@ -1253,12 +1290,16 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 			}
 		}
 
-		Protos.EntityProto p = this.protos.entity(what.proto());
 		double dy = Scale.tiles(player.getEyeY() - what.y());
 
-		// A robot does not open a new level where nothing stands.
-		if (p == null || p.letGo() || what.y() <= level.getMinY() || what.y() > level.getMaxY() || Math.abs(dy) > reach(player) || this.protos.surfaces.size() >= Surfaces.MOST
+		if (p == null || what.y() <= level.getMinY() || what.y() > level.getMaxY() || Math.abs(dy) > reach(player) || this.protos.surfaces.size() >= Surfaces.MOST
 				|| Math.hypot(Scale.tiles(player.getX()) - what.x() / 256.0, Scale.tiles(player.getZ()) - what.z() / 256.0) > reach(player) + Math.max(p.w(), p.h())) {
+			return;
+		}
+
+		if (p.entityClass() == Layout.CLASS_STOCK) {
+			// Nor does a carriage: there can be no track.
+			player.sendOverlayMessage(Component.literal(reason(Layout.REJECT_NO_TRACK)).withStyle(ChatFormatting.GOLD));
 			return;
 		}
 
@@ -1334,12 +1375,13 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 		int quality = Byte.toUnsignedInt(b.get());
 		Protos.EntityProto p = this.protos.entity(proto);
 
-		if (p == null || !near(player, surface, x / 256.0, z / 256.0, Math.max(p.w(), p.h()) / 2.0)) {
+		// A robot flies: how high the ground is where it is let go is nothing to it, nor whether anybody has surveyed it.
+		if (p == null || !(p.letGo() ? over(player, surface, x / 256.0, z / 256.0) : near(player, surface, x / 256.0, z / 256.0, Math.max(p.w(), p.h()) / 2.0))) {
 			return;
 		}
 
 		// Past the edge of what has been explored there are hills and seas the core has never heard of.
-		if (Surfaces.sheet(surface) == null && chunk(surface, x >> 13, z >> 13).data().tile(x >> 8, z >> 8) == Layout.TILE_NONE && this.rules.planet(surface) != Planet.SPACE) {
+		if (!p.letGo() && Surfaces.sheet(surface) == null && chunk(surface, x >> 13, z >> 13).data().tile(x >> 8, z >> 8) == Layout.TILE_NONE && this.rules.planet(surface) != Planet.SPACE) {
 			player.sendOverlayMessage(Component.literal("Nobody has surveyed this land yet").withStyle(ChatFormatting.GOLD));
 			return;
 		}
@@ -1384,6 +1426,48 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 
 		// The force is not the client's to choose.
 		carry(player, Action.build(surface, proto, x, z, dir, quality, forceOf(player)), cost, false);
+	}
+
+	/** See {@link NativeWorld#queryWiring}. Any thread; may wait for a tick. */
+	public @Nullable WirePlaces wiring(int kind, int from, int to) {
+		return this.world.queryWiring(kind, from, to);
+	}
+
+	/** One item to a tile. What the core does not lay it gives back. */
+	private void layFloor(ServerPlayer player, ByteBuffer b) {
+		int surface = Short.toUnsignedInt(b.getShort());
+		int item = Short.toUnsignedInt(b.getShort());
+		int quality = Byte.toUnsignedInt(b.get());
+		int turns = Byte.toUnsignedInt(b.get());
+		List<Action.Spot> on = spots(player, surface, b);
+		on.removeIf(s -> Bodies.buried(player.level(), s.x(), s.z()));
+		Ledger.Stack cost = null;
+
+		if (!player.hasInfiniteMaterials()) {
+			int n = this.purse.take(player, item, quality, on.size(), false);
+			on = on.subList(0, n);
+			cost = new Ledger.Stack(item, quality, n);
+		}
+
+		if (!on.isEmpty()) {
+			carry(player, Action.layFloor(surface, item, quality, turns, on), cost, false);
+		}
+	}
+
+	/** The tiles an action names, of those that the player reaches. */
+	private static List<Action.Spot> spots(ServerPlayer player, int surface, ByteBuffer b) {
+		int n = b.getInt();
+		List<Action.Spot> out = new ArrayList<>();
+
+		for (int i = 0; i < n && i < Layout.FLOORS_AT_ONCE; i++) {
+			Action.Spot s = new Action.Spot(b.getInt(), b.getInt());
+
+			if (inReach(player, surface, s.x(), s.z())) {
+				out.add(s);
+			}
+		}
+
+		return out;
 	}
 
 	/** What a player's side has seen of a surface: all that a map may show them. */

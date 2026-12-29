@@ -1,8 +1,46 @@
 """Makes the textures of the approved models as small as they can be.
 
 Their light comes as a second image the size of the first, nearly all of it empty: half of
-all texels in the set. `lights` keeps the rectangles that hold any and packs those."""
+all texels in the set. `lights` keeps the rectangles that hold any and packs those.
+
+And their sheets are 256, 512 or 1024 a side, whatever is on them: a quarter of all texels in
+the set is margin that no face looks at. `margins` cuts it off, and moves nothing."""
 from PIL import Image
+
+
+# These keep their margins. The game makes smaller copies of every sheet for what is far off, and sets how solid a soft
+# edge is there by what the sheet as a whole shows: without its margin each of these would come out up to a sixteenth more
+# or less solid. All others are, by the game's own code, the same to the last texel at all five sizes.
+UNCUT = frozenset("""
+    artillery-wagon ashland-lichen-tree ashland-lichen-tree-flaming beacon behemoth-biter big-biter
+    big-demolisher big-spitter biochamber calcite carbonic-asteroid-chunk copper-ore crash-site-chest-2
+    crash-site-spaceship crash-site-spaceship-wreck-medium-1 crash-site-spaceship-wreck-medium-3 cuttlepop
+    dead-grey-trunk dead-tree-desert decider-combinator dry-tree electric-furnace electric-mining-drill
+    fulgoran-ruin-huge fulgurite hairyclubnub heat-pipe huge-promethium-asteroid huge-volcanic-rock kit-slag
+    medium-demolisher-tail medium-electric-pole medium-promethium-asteroid power-switch rail-chain-signal
+    small-demolisher-segment steam-engine steel-furnace substation tree-02-red tree-03 tree-08 tree-09
+    tree-09-brown tree-09-red tree-seed tungsten-ore uranium-ore yumako-tree
+""".split())
+
+
+def sixteens(n):
+    """A sheet whose sides are not whole sixteens would cost the block atlas its smaller pictures."""
+    return -(-n // 16) * 16
+
+
+def margins(j, pics):
+    """Cuts the sheet of a model, and that of its glass, at the last face and its gutter."""
+    if j["name"] in UNCUT:
+        return
+    ends = [(max(f[0], f[2]), max(f[1], f[3])) for p in j["parts"] for b in p["boxes"] for f in b["faces"].values()]
+    w, h = j["texture_size"]
+    size = min(w, sixteens(max(x for x, _ in ends) + 1)), min(h, sixteens(max(y for _, y in ends) + 1))
+    for sheet in {j["texture"], j.get("glass", j["texture"])}:
+        key = sheet.split(":block/")[1]
+        if pics[key].size != (w, h):
+            raise ValueError("%s is %s, its model says %s" % (key, pics[key].size, (w, h)))
+        pics[key] = pics[key].crop((0, 0, *size))
+    j["texture_size"] = list(size)
 
 
 def _pot(n, least=16):

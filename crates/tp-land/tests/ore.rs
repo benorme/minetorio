@@ -109,3 +109,43 @@ fn cost() {
     }
     println!("{} chunks without ore {:.2} us each, {} with some {:.2}", none.0, none.1 / none.0 as f64, some.0, some.1 / some.0 as f64);
 }
+
+/// What a player finds first, against the starts of usual maps of the game: how far off the middle of each of the four
+/// is, how many tiles it has above water and how many thousand of ore, and how much single maps differ in that.
+/// `cargo run --profile quick -p tp-land --example starts -- 400` has more of it.
+#[test]
+fn one_begins_as_measured() {
+    const MAPS: usize = 200;
+    // Mean and standard deviation of 60 maps.
+    let want = [
+        [(60.5, 14.2), (741.0, 127.0), (391.0, 103.0)],
+        [(61.2, 17.3), (408.0, 75.0), (299.0, 83.0)],
+        [(58.8, 16.9), (332.0, 53.0), (294.0, 87.0)],
+        [(64.0, 17.6), (201.0, 40.0), (139.0, 42.0)],
+    ];
+    let mut seen = vec![[Vec::new(), Vec::new(), Vec::new()]; 4];
+    let all = Area { x0: -160, y0: -160, x1: 160, y1: 160 };
+    for seed in 1..=MAPS as u64 {
+        let s = Settings::usual(seed * 7919 * 104_729);
+        for p in list(&s, all).values().filter(|p| p.first) {
+            let (mut n, mut sum, mut x, mut y) = (0.0, 0.0, 0.0, 0.0);
+            p.tiles(&s, all, |i, amount| {
+                let (tx, ty) = (all.x0 + i as i32 % 320, all.y0 + i as i32 / 320);
+                if height(&s, tx, ty) >= 0 {
+                    (n, sum, x, y) = (n + 1.0, sum + amount as f64 / 1000.0, x + tx as f64, y + ty as f64);
+                }
+            });
+            let of = &mut seen[p.kind as usize];
+            [f64::hypot(x / n, y / n), n, sum].into_iter().zip(of).for_each(|(v, to)| to.push(v));
+        }
+    }
+    for (kind, (seen, want)) in seen.iter().zip(want).enumerate() {
+        for (what, (v, (mean, differ))) in ["far", "tiles", "content"].iter().zip(seen.iter().zip(want)) {
+            assert_eq!(v.len(), MAPS);
+            let m = v.iter().sum::<f64>() / MAPS as f64;
+            let d = (v.iter().map(|v| (v - m).powi(2)).sum::<f64>() / MAPS as f64).sqrt();
+            // By chance the mean of 60 maps is off by an eighth of how much they differ, and that by a tenth.
+            assert!((m - mean).abs() < 0.3 * differ && (0.65..1.4).contains(&(d / differ)), "{:?} {what}: {m:.1} +- {d:.1}, measured {mean} +- {differ}", Kind::ALL[kind]);
+        }
+    }
+}

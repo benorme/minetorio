@@ -84,6 +84,9 @@ public final class CreativeClientTest implements FabricClientGameTest {
 			throw new UncheckedIOException(e);
 		}
 
+		// A test before this one may have left rules behind, and new worlds begin by the rules of the last one.
+		forget(FabricLoader.getInstance().getGameDir().resolve("throughput").resolve("rules"));
+
 		try (TestSingleplayerContext g = context.worldBuilder().create()) {
 			begin(g);
 			open();
@@ -474,6 +477,10 @@ public final class CreativeClientTest implements FabricClientGameTest {
 	}
 
 	private static void forget(Path rules) {
+		if (Files.notExists(rules)) {
+			return;
+		}
+
 		try (var all = Files.walk(rules)) {
 			for (Path p : all.sorted(java.util.Comparator.reverseOrder()).toList()) {
 				Files.delete(p);

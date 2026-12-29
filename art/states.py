@@ -54,7 +54,6 @@ PARTS = {
     "train-stop": {"sample_name": GONE},                # stands in for text
     "display-panel": {"sample": GONE},                  # stands in for text
     "logistic-robot": {"sample": GONE},
-    "roboport": {"out-*": GONE, "hover": GONE},         # real robots are drawn
 }
 
 LIGHTS = ("heating-tower", "fusion-reactor", "fusion-generator")

@@ -1,8 +1,10 @@
 package dev.throughput.test;
 
 import dev.throughput.Throughput;
+import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.render.DynamicRenderer;
+import dev.throughput.client.screen.SimScreen;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
@@ -42,6 +44,8 @@ public final class PlacesTour implements FabricClientGameTest {
 	private static final int SQUARE = 16;
 	private static final int REACH = 60;
 	private static final double EYES = 1.62;
+	/** Pictures of a film, if one is wanted. */
+	private static final int FILM = Integer.getInteger("throughput.test.film", 0);
 	/** How often smoke and the like are drawn over themselves, by turns. The game draws them once; what that costs is a sixteenth of what the last adds. */
 	private static final int[] TIMES = {0, 1, 17};
 
@@ -76,6 +80,7 @@ public final class PlacesTour implements FabricClientGameTest {
 		place("platform-edge", "asteroid-collector");
 		place("labs", "lab:2", "biolab:3");
 		place("robots", "roboport", "requester-chest", "passive-provider-chest");
+		place("ports", "roboport");
 		place("wall", "stone-wall", "gun-turret:2", "laser-turret:2", "flamethrower-turret:2", "gate:4", "artillery-turret:3", "railgun-turret:3", "tesla-turret:3");
 		place("gate", "gate");
 		place("assembly", "assembling-machine-3", "beacon");
@@ -177,6 +182,11 @@ public final class PlacesTour implements FabricClientGameTest {
 					context.waitFor(mc -> Surfaces.of(mc.level) == surface && ThroughputClient.view(mc.level) != null, 400);
 				}
 
+				if (name.equals("ports")) {
+					ports(spot);
+					continue;
+				}
+
 				look(spot, spot.x + 9, 14, spot.z + 17, spot.x, 0, spot.z - 1, 100);
 				daylight();
 				shot(name + "-above");
@@ -222,7 +232,12 @@ public final class PlacesTour implements FabricClientGameTest {
 		for (ChunkData.Entity e : Gallery.get().entities) {
 			Protos.EntityProto p = Gallery.get().protos.get(e.proto());
 
-			if (e.dir() != 0 || !this.context.computeOnClient(mc -> DynamicRenderer.INSTANCE.givesOff(p.name()))) {
+			if (e.dir() == 0 && p.name().equals("roboport")) {
+				robots(Scale.blocks(e.x() / 256.0), Scale.blocks(e.z() / 256.0));
+			}
+
+			if (e.dir() != 0 || System.getProperty("throughput.test.which", "").equals("yard-robots")
+					|| !this.context.computeOnClient(mc -> DynamicRenderer.INSTANCE.givesOff(p.name()))) {
 				continue;
 			}
 
@@ -236,6 +251,153 @@ public final class PlacesTour implements FabricClientGameTest {
 				plume(p.name(), Scale.blocks(e.x() / 256.0), Scale.blocks(e.z() / 256.0));
 			}
 		}
+	}
+
+	/**
+	 * What roboports and the robots at them cost, from close by to far away: the middle of the times the main pass took on the graphics chip and the
+	 * moving layer on the render thread, with robots that go in, charge and queue and with robots that only fly, by turns. The old roboport against
+	 * the new is two runs.
+	 */
+	private void ports(Spot spot) {
+		int all = this.game.getServer().computeOnServer(s -> {
+			SimHost host = SimHost.active();
+			int n = 0;
+
+			for (int surface = 0; surface < host.protos().surfaces.size(); surface++) {
+				for (int c = 0; c < (2 * REACH + 1) * (2 * REACH + 1); c++) {
+					int cx = c % (2 * REACH + 1) - REACH;
+					int cz = c / (2 * REACH + 1) - REACH;
+
+					for (ChunkData.Entity e : host.chunk(surface, cx, cz).entities()) {
+						Protos.EntityProto p = host.protos().entity(e.proto());
+						n += p.name().equals("roboport") && e.minX(p) >> 5 == cx && e.minZ(p) >> 5 == cz ? 1 : 0;
+					}
+				}
+			}
+
+			return n;
+		});
+		Throughput.LOG.info("PLACE ports: {} roboports within {} chunks of the middle of all surfaces", all, REACH);
+		double[][] views = {{5, 5, 7}, {12, 14, 20}, {30, 40, 45}, {60, 110, 90}};
+
+		for (int v = 0; v < views.length; v++) {
+			look(spot, spot.x + views[v][0], views[v][1], spot.z + views[v][2], spot.x, 0, spot.z, 100);
+			daylight();
+			double[][] chip = new double[2][0];
+			double[][] thread = new double[2][0];
+			int[] most = new int[3];
+
+			for (int turn = 0; turn < 10; turn++) {
+				int k = turn % 2;
+				this.context.runOnClient(mc -> DynamicRenderer.INSTANCE.dock(k == 1));
+				this.context.waitTicks(4);
+				this.context.runOnClient(mc -> this.pass.clear());
+
+				for (int i = 0; i < 20; i++) {
+					this.context.waitTick();
+					double last = this.context.computeOnClient(mc -> DynamicRenderer.INSTANCE.lastMillis());
+					thread[k] = with(thread[k], last);
+					int[] now = this.context.computeOnClient(mc -> DynamicRenderer.INSTANCE.robotCounts());
+					Arrays.setAll(most, j -> Math.max(most[j], now[j]));
+				}
+
+				double[] took = this.context.computeOnClient(mc -> this.pass.sorted());
+				chip[k] = with(chip[k], took);
+			}
+
+			shot("ports-" + v);
+
+			for (int k = 0; k < 2; k++) {
+				Throughput.LOG.info(String.format(Locale.ROOT, "PLACE ports from %.0f tiles up, robots %s: graphics chip %.3f ms in the middle of %d pictures and %.3f in the fastest tenth, render thread %.3f ms; at most %d robots, %d going in, %d arcs",
+						views[v][1], k == 0 ? "only fly" : "go in, charge and queue", middle(chip[k]), chip[k].length, Arrays.stream(chip[k]).sorted().skip(chip[k].length / 10).findFirst().orElse(Double.NaN), middle(thread[k]), most[0], most[1], most[2]));
+			}
+		}
+	
+		// Its window with the picture of it, opened as a player opens it.
+		this.game.getServer().runCommand("gamemode creative @a");
+		look(spot, spot.x + 3, 1.5, spot.z + 4, spot.x, 1.2, spot.z, 6);
+
+		try {
+			this.context.waitFor(mc -> Interaction.target() != null, 40);
+			this.context.getInput().pressKey(o -> o.keyUse);
+			this.context.waitFor(mc -> mc.gui.screen() instanceof SimScreen, 100);
+			this.context.waitTicks(20);
+		} catch (AssertionError e) {
+			Throughput.LOG.info("PLACE ports: its window did not open");
+		}
+
+		shot("ports-window");
+		this.context.runOnClient(mc -> mc.gui.setScreen(null));
+		this.game.getServer().runCommand("gamemode spectator @a");
+	}
+
+	/**
+	 * What robots do at a roboport: from beside it and from above for the opening, and then one that charges from close by, across the room between it
+	 * and the tower, from outside, from below and from above. One picture every five ticks, or as a film {@code FILM} of each, one a tick.
+	 */
+	private void robots(double x, double z) {
+		// Of the last four x and z are off the coil, away from the tower and along its wall.
+		double[][] eyes = {{10, 11, 10, 135, 24}, {6.5, 17, 6.5, 135, 52}, {0, 3.1, 3}, {2.6, 3.4, 1.4}, {1.2, 0.4, 2.2}, {0.9, 6.6, 0.5}};
+		int[] most = new int[3];
+		int many = FILM > 0 ? FILM : 60;
+
+		for (int k = 0; k < eyes.length; k++) {
+			double[] e = eyes[k];
+			String to = "execute in throughput:gallery run teleport @a %.3f %.3f %.3f ";
+
+			if (e.length > 3) {
+				this.game.getServer().runCommand(String.format(Locale.ROOT, to + "%.1f %.1f", x + e[0], Surfaces.PART_Y + e[1], z + e[2], e[3], e[4]));
+			} else {
+				double[] coil = null;
+
+				for (int i = 0; coil == null && i < 1600; i++) {
+					this.context.waitTick();
+					coil = this.context.computeOnClient(mc -> coil());
+				}
+
+				if (coil == null) {
+					throw new AssertionError("no robot came to charge");
+				}
+
+				double dx = coil[0] - x;
+				double dz = coil[1] - z;
+				double d = Math.hypot(dx, dz);
+				double atX = coil[0] + dx / d * e[0] - dz / d * e[2];
+				double atZ = coil[1] + dz / d * e[0] + dx / d * e[2];
+				this.game.getServer().runCommand(String.format(Locale.ROOT, to + "facing %.3f %.3f %.3f", atX, Surfaces.PART_Y + e[1], atZ, coil[0] - dx / d * 0.5,
+						Surfaces.PART_Y + 4.1, coil[1] - dz / d * 0.5));
+			}
+
+			this.context.waitTicks(k < 2 ? 40 : 20);
+
+			for (int i = 0; i < (k < 2 ? many : Math.min(many, 100)); i++) {
+				this.context.waitTicks(FILM > 0 ? 1 : 5);
+				shot(String.format(Locale.ROOT, "robots-%d-%03d", k, i));
+				int[] now = this.context.computeOnClient(mc -> DynamicRenderer.INSTANCE.robotCounts());
+				Arrays.setAll(most, j -> Math.max(most[j], now[j]));
+			}
+		}
+
+		Throughput.LOG.info("PLACE roboport: at most {} robots at once, {} going in, {} arcs", most[0], most[1], most[2]);
+
+		if (Arrays.stream(most).anyMatch(n -> n == 0)) {
+			throw new AssertionError("robots, going in, arcs: " + Arrays.toString(most));
+		}
+	}
+
+	/** The coil that a robot is coming down to, in blocks. */
+	private static double @Nullable [] coil() {
+		for (var s : ThroughputClient.sim().frame().sections()) {
+			for (int i = 0; i < s.count(Layout.KIND_ROBOTS); i++) {
+				SectionFrame.Robot r = s.robot(i);
+
+				if (r.state() == Layout.ROBOT_TO_PAD) {
+					return new double[] {Scale.blocks(r.toX() / 256.0), Scale.blocks(r.toZ() / 256.0)};
+				}
+			}
+		}
+
+		return null;
 	}
 
 	/** What leaves a chimney, in four pictures half a second apart, and then under a roof a block above it, from the side and from above. */

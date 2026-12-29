@@ -21,6 +21,8 @@ public final class Carriage {
 	/** How far in somebody is still moved out, and by how much in a tick. */
 	private static final double SHALLOW = 0.8;
 	private static final double PUSH = 0.25;
+	/** How far its end takes somebody along for each block it moves them aside. */
+	private static final double PLOUGH = 4;
 
 	/** Of the footprint, facing north, and how high each block of it stands. */
 	private final int w;
@@ -125,9 +127,17 @@ public final class Carriage {
 	 * side, along the carriage. Whoever is inside already is held by nothing, and so gets out; see {@link #out}.
 	 */
 	public void stop(Place at, double px, double feet, double pz, double tall, double r, boolean ground, double[] step) {
+		stop(at, px, pz, at, px, feet, pz, tall, r, ground, step);
+	}
+
+	/**
+	 * The same of one that comes from {@code was} in the time of the step, when somebody stood at {@code wx, wz}. Whether they walk into it or
+	 * it goes at them is one and the same: its end pushes them along as far as it goes, and off the track as a plough does, and never runs them over.
+	 */
+	public void stop(Place was, double wx, double wz, Place at, double px, double feet, double pz, double tall, double r, boolean ground, double[] step) {
 		double dx = px - at.x;
 		double dz = pz - at.z;
-		double far = (this.w + this.l) / 2.0 + r + Math.abs(step[0]) + Math.abs(step[2]);
+		double far = (this.w + this.l) / 2.0 + r + Math.abs(step[0]) + Math.abs(step[2]) + Math.hypot(at.x - was.x, at.z - was.z);
 		double lean = Math.abs(at.rise) * this.l / 2;
 		double low = feet - at.y;
 		double head = low + tall;
@@ -136,10 +146,17 @@ public final class Carriage {
 			return;
 		}
 
-		double a = at.east(dx, dz) + this.w / 2.0;
-		double b = at.south(dx, dz) + this.l / 2.0;
-		double east = at.east(step[0], step[2]);
-		double south = at.south(step[0], step[2]);
+		double a = was.east(wx - was.x, wz - was.z) + this.w / 2.0;
+		double b = was.south(wx - was.x, wz - was.z) + this.l / 2.0;
+
+		if (!at.equals(was) && under(a, b, r, at.rise, head, Double.MAX_VALUE) > low + EPS) {
+			// Inside it before it went.
+			stop(at, px, feet, pz, tall, r, ground, step);
+			return;
+		}
+
+		double east = at.east(dx + step[0], dz + step[2]) + this.w / 2.0 - a;
+		double south = at.south(dx + step[0], dz + step[2]) + this.l / 2.0 - b;
 		double down = step[1];
 
 		if (down < 0) {
@@ -177,11 +194,24 @@ public final class Carriage {
 			}
 		}
 
+		double own = at.south(at.x - was.x, at.z - was.z);
+		double pushed = way[1] - south;
+
+		if (pushed * own > 0) {
+			// The way they walk already, or else the shorter one: against it they would be held in balance, and taken along for good.
+			double side = Math.abs(way[0]) > 0.05 ? Math.signum(way[0]) : a < this.w / 2.0 ? -1 : 1;
+			double free = this.w / 2.0 + r - side * (a - this.w / 2.0);
+			double aside = Math.clamp(Math.min(Math.abs(pushed), Math.abs(own)) / PLOUGH, 0, Math.max(0, free));
+			way[0] = east(a, b + way[1], low + Math.max(0, down), r, at.rise, head, way[0] + side * aside);
+		}
+
 		step[1] = down;
 
 		if (way[0] != east || way[1] != south) {
-			step[0] = way[0] * at.cos - way[1] * at.sin;
-			step[2] = way[0] * at.sin + way[1] * at.cos;
+			double e = a + way[0] - this.w / 2.0;
+			double o = b + way[1] - this.l / 2.0;
+			step[0] = e * at.cos - o * at.sin - dx;
+			step[2] = e * at.sin + o * at.cos - dz;
 		}
 	}
 

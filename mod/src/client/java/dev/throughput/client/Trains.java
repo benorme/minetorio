@@ -1,6 +1,7 @@
 package dev.throughput.client;
 
 import dev.throughput.client.render.DynamicRenderer;
+import dev.throughput.mixin.client.CollideInvoker;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
@@ -58,6 +59,8 @@ public final class Trains {
 	}
 
 	private static @Nullable Ride ride;
+	/** Where the player was when this tick began, before anything took them along. */
+	private static Vec3 stood = Vec3.ZERO;
 	private static Vec3 shift = Vec3.ZERO;
 
 	private Trains() {
@@ -87,6 +90,7 @@ public final class Trains {
 	/** Before the player's own step: where the carriages will be when it is over, and along with the one they stand on. */
 	public static void tick(LocalPlayer player) {
 		int last = carrier;
+		stood = player.position();
 		earlier = bodies;
 		bodies = bodies(player);
 		carrier = -1;
@@ -206,7 +210,7 @@ public final class Trains {
 	}
 
 	/** Where a carriage is at the end of the player's tick, as they are: at full speed that is several blocks on from what the core said last. */
-	static Carriage.Place at(SectionFrame.Carriage c, ThroughputClient.View view) {
+	public static Carriage.Place at(SectionFrame.Carriage c, ThroughputClient.View view) {
 		Body b = find(bodies, c.entity());
 		return b == null ? place(c, view.y(), 0) : b.at;
 	}
@@ -233,7 +237,10 @@ public final class Trains {
 		step[2] = way.z;
 
 		for (Body b : bodies) {
-			b.shape.stop(b.at, player.getX(), player.getY(), player.getZ(), player.getBbHeight(), player.getBbWidth() / 2, player.onGround(), step);
+			// Whoever rides has gone along with their own already.
+			Body was = b.entity == carrier ? null : find(earlier, b.entity);
+			b.shape.stop(was == null ? b.at : was.at, was == null ? player.getX() : stood.x, was == null ? player.getZ() : stood.z,
+					b.at, player.getX(), player.getY(), player.getZ(), player.getBbHeight(), player.getBbWidth() / 2, player.onGround(), step);
 		}
 
 		if (step[0] == way.x && step[1] == way.y && step[2] == way.z) {
@@ -241,8 +248,11 @@ public final class Trains {
 		}
 
 		Vec3 left = new Vec3(step[0], step[1], step[2]);
-		// Moved up or aside: not into something of the world's.
-		return player.level().noCollision(player, player.getBoundingBox().move(left)) ? left : new Vec3(0, Math.max(way.y, Math.min(0, left.y)), 0);
+		// Moved up or aside: as far as there is room in the world, and up onto the track's bed as when walking.
+		riding = true;
+		Vec3 world = ((CollideInvoker) player).throughput$collide(left);
+		riding = false;
+		return left.y <= 0 || world.y >= left.y ? world : new Vec3(0, Math.max(way.y, Math.min(0, left.y)), 0);
 	}
 
 	/** Whether there is a roof no further below somebody who has taken a step, as when they crouch at its edge. */

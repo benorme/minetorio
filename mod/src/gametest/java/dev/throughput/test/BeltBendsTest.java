@@ -27,6 +27,9 @@ public final class BeltBendsTest implements FabricClientGameTest {
 			return;
 		}
 
+		int fov = context.computeOnClient(mc -> mc.options.fov().get());
+		double effect = context.computeOnClient(mc -> mc.options.fovEffectScale().get());
+
 		try (TestSingleplayerContext game = context.worldBuilder().create()) {
 			game.getServer().runCommand("gamemode spectator @a");
 			context.runOnClient(mc -> {
@@ -48,6 +51,12 @@ public final class BeltBendsTest implements FabricClientGameTest {
 				view(context, game, name + "-inside", at, 2.3, 2.6, 1.9, 150, 38);
 				view(context, game, name + "-splitter", at, 5.4, 3.4, 4.3, 144, 34);
 				view(context, game, name + "-underground", at, -0.4, 3, 4.3, -147, 34);
+			});
+			// The next test may want to see the small map, which goes with all else that lies over the world.
+			context.runOnClient(mc -> {
+				mc.gui.hud.toggle();
+				mc.options.fov().set(fov);
+				mc.options.fovEffectScale().set(effect);
 			});
 		}
 	}
