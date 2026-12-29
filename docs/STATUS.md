@@ -8,17 +8,17 @@ day (the art rounds, the pauses, the first demo).
 
 ## `main`
 
-Checked in full on 2026-12-28 with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-677 Rust and 225 Java tests pass, `check-world` 21 of 21, the real save imports
+Checked in full on 2026-12-29 (menus, poles, belt corners, map buttons, smooth bars) with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
+693 Rust and 229 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`8203ec5f5d121a83`), ten minutes of the factory are held against the real game's own figures, 349 of 426 small scenes agree with it and 263 of 356 use the same energy within 1 % (`bench/README.md`), and the client tests
+(`8203ec5f5d121a83`), ten minutes of the factory are held against the real game's own figures, 355 of 432 small scenes agree with it and 263 of 356 use the same energy within 1 % (`bench/README.md`), and the client tests
 pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b; walking into trees on Nauvis on 521464f). Arms over bare ground
 (snapshot 23) and wells that stop at a fifth (24) have been checked without a window only.
 
 It holds:
 - **Simulation** (`crates/`): belts, power, inserters, crafters, drills, labs,
   beacons, circuits, fluids and heat, railways, robots, forces, research, and now
-  combat and space, all in one world of nine stages a tick. Snapshot version 50.
+  combat and space, all in one world of nine stages a tick. Snapshot version 51.
   Burner arms use their fuel, fetch it for themselves and give it to others (`docs/DESIGN.md` §8, "Fuel").
   Machines whose prototype says so (in this game the recycler) put their results out by themselves, onto a belt, into a
   chest or machine or on the ground, by the same code as drills (`outlet.rs`; `docs/DESIGN.md` §9, "Outlets"). On the
@@ -63,22 +63,22 @@ It holds:
 
 ## Branches not merged yet
 
-They exist only on the owner's Mac, in `~/minetorio`; none was ever pushed. (The notes call them by
-older names, in brackets.) Each has a note
-written for a stranger in `local/handoff/agents/` (private, not in git). Merge in
-this order, one at a time, each with the full check:
+As of 2026-12-29, 02:00. Each wish and its branch is in `docs/WISHES.md`. In this order:
 
-| # | Branch | What | State | Note |
-|---|---|---|---|---|
-| 1 | `machines-vs-game` | Arms, crafters, drills and labs behave as recorded from the real factory | **In `main` since 2026-12-28**, checked in full (498 Rust, 48 Java, client tests), every recording at or above its floor; snapshot 12 | `machines-traces.md` |
-| 2 | `combat-importer` | Turrets, walls, enemies, pollution and the rest of combat from the save, live | **In `main` since 2026-12-28**, checked in full (510 Rust, 48 Java, `check-world` 20 of 20, client tests); its slow ticks found and fixed; snapshot 13. Trees now take in pollution and suffer as recorded from the game (snapshot 14) | `combat-importer.md` |
-| 3 | `mod-scale` | One tile is two blocks: ground, placing, machines, track, wires; the loader for the new art | **In `main` since 2026-12-28**, checked in full (480 Rust, 48 Java, client tests incl. the screens at the new scale) | `mod-scale.md` |
-| 4 | `demo-run` (`worktree-agent-a7ee7dc8b37eccf57`) 2a6a582 | Plays the built jar in a real client, with a scripted tour | One commit, made for the first demo; merge if wanted | none |
+| # | Branch | What | State |
+|---|---|---|---|
+| 1 | `land/robots`, `land/solid-trains`, `land/ore-colours`, `land/map-wells`, `land/splitters`, `land/kept` | roboports by hand, track in track, trains that are solid and can be taken away, ore and wells in colours of their own on the map, arms on splitters | joined, in the full check |
+| 2 | `land/older-worlds` | a world of an older stored form opens in a newer version; the old file is kept | the core is ready, the mod's side in tests. **The next demo waits for it** |
+| 3 | `land/placing` | everything one sees before one builds, reach, gathering | ready, needs 2 |
+| 4 | `land/menu-buttons`, `land/start-ore`, floors, `land/fluids`, `land/build-over` | | need 2 |
+| 5 | `land/big-map`, `land/creative-tabs`, `land/roboport` (765) | | last proofs |
 
 Things that will bite when merging:
-- **Snapshot version.** `main` says 24. Give each change of format the next number, in
-  `tp-sim/src/world.rs` and DESIGN section 11, then re-bless the fixtures
-  (`TP_BLESS=1 cargo test --profile quick -p tp-ffi`), never pick a side.
+- **Stored form of a world.** Once `land/older-worlds` is in, a change of format adds a name at the end of `forms!` in
+  `crates/tp-base/src/form.rs` and says what an older world gets (`docs/DESIGN.md`, "Snapshots"); then the samples are
+  written anew (`TP_BLESS=1 cargo test --profile quick -p tp-ffi`), never a side picked.
+- **The full check does not start the game.** A join once named a class that was gone, and only a game told. `PartsTest` finds
+  that now, and nothing is published before a game has started and passed on the same sources.
 - Compile the mod after every merge: git once kept the same method twice without a conflict.
 - **Test windows are not shown** (`HandsOff`, 2026-12-28): the game of a test is hidden, silent, takes no real key or mouse
   and never comes to the front. `-Pwindow=front` with any gradle run lets one watch, still without touching. Any run whose
@@ -88,7 +88,7 @@ Things that will bite when merging:
 
 ## Next, in order
 
-1. Merge the branches above.
+1. Merge the branches above, then the fifth demo.
 2. **New art in the game:** done on 2026-12-28, looked at in 28 pictures of the real factory. Left: the liquid one block
    lower under foundation and ice platform, contact shadows sized to small things, and what the art costs the
    graphics chip, not yet measured. `fp-stubs`, a refit of six older models to the wider pipe, waits for the owner's yes.

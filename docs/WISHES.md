@@ -19,8 +19,8 @@ The owner on the graphs: drawn at the screen's full real resolution, not in bloc
 | 3 | Survival as agreed: six recipes at the crafting table, the exchange of five pairs through a chest, nothing researched, machines never lost | **in the main version since 2026-12-28 and in the fourth demo**, waits for the owner to try it. From bare hands it has been played as far as copper |
 | 4 | Ore fields in the worlds Minecraft makes | **in the main version since 2026-12-28**, waits for the owner to try it |
 | 5 | A flat factory world with a generator of our own that comes out like the original's: density, size, content, spacing and shape of ore, water, forests, cliffs, nests | **in the main version since 2026-12-28 and in the fourth demo**, waits for the owner to try it. Known: the red desert is too orange, the drawing of ore repeats where it lies thin, fewer lakes than the original and more copper and oil 600 to 1,000 tiles out. Decided by the owner on 2026-12-28: **no message about ore**; one finds it with eyes and map, and the starting ore lies where the original puts it (measured over many maps, being made the same) |
-| 6 | **Map mode** (large, later): the whole factory from above, as in the original. Place, remove and rotate from the map, blueprints, open the inventories of machines from afar, what an ore field still holds when one points at it, and everything else that map does | not begun |
-| 7 | **Get into trains**, with a proper cockpit view | not begun |
+| 6 | **Map mode** (large, later): the whole factory from above, as in the original. Place, remove and rotate from the map, blueprints, open the inventories of machines from afar, what an ore field still holds when one points at it, and everything else that map does | **first step built and tested over the real factory** (`land/big-map`): the key M, look round, zoom, all worlds, what a machine does and what a field of ore still holds. Next: our own models when close, trains, the map for guests; then building from it |
+| 7 | **Get into trains**, with a proper cockpit view | the cab is drawn (770, waits for a yes); a first seat with the view out of it is being tested (`land/cockpit`). Driving by hand: the original is measured first |
 | 8 | Everything is tested from the basics against the real game: one machine in and out, two onto a belt, items a minute, for every item there is | in the main version and in every check: 201 of 278 scenes agree (one machine 56 of 70, onto a belt 8 of 9, belts 27 of 30, arms 79 of 125, pumps 0 of 5, trains 31 of 39). 43 of 115 kinds stand in a scene. Next: refinery, chemical plant, long pipes, generators |
 
 ## Polish
@@ -43,9 +43,9 @@ The owner on the graphs: drawn at the screen's full real resolution, not in bloc
 | # | Wish | State |
 |---|---|---|
 | 18 | **What the Alt key does in the original, in 3D**: every machine gets a small soft black spot with what it makes and its modules, exactly as there (with filters, fluids and the rest that it shows). Drawn over the machine, always facing the player, flat pictures will do. Alt, which is Option on a Mac; to be changed in Minecraft's controls | in `main` since 2026-12-28 (key: left Alt, changeable); open: the owner's word on size, darkness and the violet diamonds for quality |
-| 19 | **Rule for all of the interface:** the same buttons in the same places as in the original, worked into Minecraft's look | rule for all screens from now on. `land/menus`: the menus of all machines anew, from the tester's list of 15 |
+| 19 | **Rule for all of the interface:** the same buttons in the same places as in the original, worked into Minecraft's look | rule for all screens from now on. **in the main version since 2026-12-29**: the menus of all machines anew. Waits for the owner to look at them. More buttons follow (`land/menu-buttons`) |
 | 20 | Minecraft's toolbar stays, and can do all that the original's can | **in the main version since 2026-12-28**: ten rows. Waits for the owner to try it |
-| 21 | The small map at the top right, with the original's option buttons by it | the map is **in the main version since 2026-12-28**; its buttons for statistics and research, and the strip that shows the research, are built and land after the menus |
+| 21 | The small map at the top right, with the original's option buttons by it | the map is **in the main version since 2026-12-28**, its buttons for statistics and research and the strip with the research since the 29th. Ores and wells in colours one can tell apart (790 to 792) come next |
 
 ## Opening and starting worlds (asked for 2026-12-28, wanted in the next version to play)
 
@@ -69,36 +69,51 @@ effects), **D** (the roboport, waits for a yes to drawings), **E** (trains, toge
 
 | # | Wish | State |
 |---|---|---|
-| 28 | **The original's inventory in creative mode**: its groups, rows and order, inside Minecraft's creative screen | with the menus (19) |
-| 29 | Belt corners of the fastest belts have gaps and cut into themselves | package A. Look at every tier's corners from all sides, not only the fastest |
-| 30 | Roboports: open them, see their robots and repair packs, and **put logistic and construction robots in by hand**, as in the original | package B. The core can already put robots in and take them out; a screen exists; find out why the owner sees no slots |
-| 31 | Only few robots are seen flying, perhaps only those in flight when the save was copied | package B. **Measure first**: robots in the air over ten minutes, the original against ours, with the same save |
-| 32 | A machine beside a pole does not always get power | package B. Every kind of pole against the original, tile by tile, each size of machine |
-| 33 | **The area a pole supplies is shown** when a pole, or anything that needs power, is about to be placed near it | package C. The same for roboports, beacons, drills and turrets, as the original does |
-| 34 | Removing a pole does not always remove all its cables | package B, a fault |
-| 35 | A new pole often gets only one cable, not one to each pole in reach. Check what the original does | package B. **Cause found**: our rule gives one wire to each network, so one in all where the neighbours are joined already (`auto_wire` in `power.rs`). The original gives more. Record it in small scenes, then do the same |
-| 36 | One reaches **1.5 times as far** when placing | package C. For building, taking away and opening alike; on the server too, so that both agree |
-| 37 | The box round what one points at is more subtle, half transparent | package C |
-| 38 | **F on a belt picks up what lies on it, also while walking along.** F is the owner's key for picking a block as well | package C. A tap picks the belt as now, holding it down gathers from belts and ground, as in the original. To be told to the owner before it is built |
-| 39 | Pointing at an inserter shows its direction, in the way of 42 | package C |
-| 40 | The inserter one is about to place has its arm the way the arrow points | package C |
-| 41 | An inserter at rest hangs over the side it takes from | package A, with the arms' joints (10). See what the original does first. **Cause found**: the inserter shown before it is placed was drawn with its arm turned aside; standing ones rest right. Mended with 40 |
-| 42 | Placing an inserter: **a line across, one tile away, where it takes from, and the arrow one tile away, where it puts down**, not an arrow at the inserter's own front | package C. Two tiles for the long-handed one |
+| 28 | **The original's inventory in creative mode**: its groups, rows and order, inside Minecraft's creative screen | built (`land/creative-tabs`): a tab for each group, search, a button for each quality. One proof is left |
+| 29 | Belt corners of the fastest belts have gaps and cut into themselves | **in the main version since 2026-12-29** (743, "Belts have my OK."). Waits for the owner to see it in the game |
+| 30 | Roboports: open them, see their robots and repair packs, and **put logistic and construction robots in by hand**, as in the original | built and tested in the game in survival and creative (`land/robots`), in the check now. A robot in the hand can be let go and flies to its network |
+| 31 | Only few robots are seen flying, perhaps only those in flight when the save was copied | **the original measured**: of 42,909 logistic robots on the main planet 125 on average are in the air, of 67,205 construction robots 12. Ours over the same ten minutes is being compared |
+| 32 | A machine beside a pole does not always get power | **in the main version since 2026-12-29**: who has power is as in the original for 73,648 of 73,648 machines |
+| 33 | **The area a pole supplies is shown** when a pole, or anything that needs power, is about to be placed near it | built (`land/placing`), all its tests pass; lands together with the opening of older worlds |
+| 34 | Removing a pole does not always remove all its cables | **in the main version since 2026-12-29**: cables go with their pole |
+| 35 | A new pole often gets only one cable, not one to each pole in reach. Check what the original does | **in the main version since 2026-12-29**: the cables of 7,350 new and 2,660 removed poles are those of the original |
+| 36 | One reaches **1.5 times as far** when placing | built (`land/placing`), all its tests pass; lands together with the opening of older worlds |
+| 37 | The box round what one points at is more subtle, half transparent | built (`land/placing`), all its tests pass; lands together with the opening of older worlds |
+| 38 | **F on a belt picks up what lies on it, also while walking along.** F is the owner's key for picking a block as well | built (`land/placing`): a tap picks, holding the key gathers what lies within one tile, as measured in the original. Lands together with the opening of older worlds |
+| 39 | Pointing at an inserter shows its direction, in the way of 42 | built (`land/placing`), all its tests pass; lands together with the opening of older worlds |
+| 40 | The inserter one is about to place has its arm the way the arrow points | built (`land/placing`), all its tests pass; lands together with the opening of older worlds |
+| 41 | An inserter at rest hangs over the side it takes from | **Cause found**: the inserter shown before it is placed was drawn with its arm turned aside; standing ones rest right. Mended with 40 |
+| 42 | Placing an inserter: **a line across, one tile away, where it takes from, and the arrow one tile away, where it puts down**, not an arrow at the inserter's own front | built (`land/placing`), all its tests pass; lands together with the opening of older worlds |
 | 43 | **The small lamps on assemblers go red when nothing is made**, and so on every machine that can have it | package A. List all machines with a lamp; yellow or red as the original's states have it; needs the owner's yes to pictures |
-| 44 | Placing an underground belt outlines the part under the ground in blue on the surface; the outline goes when the other end is too far | package C. Pipes to ground too |
-| 45 | **Steam from steam engines is far too small: massive and billowing.** Boiler smoke is better, but denser and a bit larger. Both last longer as they rise | package A. Goes beyond `land/smoke-softer`, which is only softer; film it, and hold the limits of cost. Built (`land/big-steam`); picture shown to the owner, its cost in the power station is still to be measured |
-| 46 | **The roboport drawn anew**: antennas in the present manner, but a round tower that bulges in the middle and is thicker at the ground than at the top; one large round opening at the top through which robots fly in and out; the antennas near the top, where they look good; robots charge hovering over small spikes with wire wound round them, and electricity arcs across to them | package D. Drawings with numbers for the owner's yes, before anything is built. **The owner chose 760** on 2026-12-28, with shorter coils higher up, then a little less round and wider at the top. The changed drawing waits for their yes; it does not land before |
-| 47 | More movement of robots in and round roboports | package D, with 46: queueing, sinking in, rising out, charging |
-| 48 | **Laying track as in the original**: place the first piece, then the unplaced track grows after the player in blue, with curves where one goes left or right | package E, trains. Look closely at how the original does it |
-| 49 | Track can be placed inside other track | package B, a fault. Then try every kind of thing against every other |
-| 50 | **Wagons fill up visibly** with the very goods that are in them | package E, trains |
+| 44 | Placing an underground belt outlines the part under the ground in blue on the surface; the outline goes when the other end is too far | built (`land/placing`), all its tests pass; lands together with the opening of older worlds |
+| 45 | **Steam from steam engines is far too small: massive and billowing.** Boiler smoke is better, but denser and a bit larger. Both last longer as they rise | built (`land/big-steam`), film shown; its cost close by was a little over the limit, mended and being measured again |
+| 46 | **The roboport drawn anew**: antennas in the present manner, but a round tower that bulges in the middle and is thicker at the ground than at the top; one large round opening at the top through which robots fly in and out; the antennas near the top, where they look good; robots charge hovering over small spikes with wire wound round them, and electricity arcs across to them | **765 approved** by the owner on 2026-12-29. In the mod's files (`land/roboport`); cost, art check and a film are left |
+| 47 | More movement of robots in and round roboports | built with 46: queueing, charging with arcs, sinking in, rising out |
+| 48 | **Laying track as in the original**: place the first piece, then the unplaced track grows after the player in blue, with curves where one goes left or right | built (`land/lay-track`): which piece may follow which is right in all 48 cases measured; not yet seen to work in the game |
+| 49 | Track can be placed inside other track | built with 30: 99.5 % of two million pairs of pieces as in the original |
+| 50 | **Wagons fill up visibly** with the very goods that are in them | built (`land/wagon-loads`), tests pass; needs pictures and the owner's yes |
 | 51 | Pumps attach to the wagon itself when they fill or empty it, with a small animation | package E, trains |
-| 52 | Locomotives and wagons cannot be taken away, and one walks through them | package E, trains. Solid carriages are half done (`land/train-bodies`); taking away is new |
-| 53 | Standing over an ore field, a line of text by the crosshair says which ore it is | package C. With how much is left, as the original does |
-| 54 | **The burner drill in a new world does not seem to work at the original's speed**, nor does the bar in its menu | package B, first of all. Measure in a new world and in the owner's, the core against the bar on the screen. **Cause found**: new creative worlds began with the bonuses of the owner's save. They now run at plain speed with every recipe open; in the full check |
-| 55 | Production figures are kept for ever, also after leaving the save | the core writes them into the save; prove it: leave, close the game, open again, compare every span |
+| 52 | Locomotives and wagons cannot be taken away, and one walks through them | built and tested in the game (`land/solid-trains`), in the check now: one stands on trains, and a carriage is taken away with what is in it |
+| 53 | Standing over an ore field, a line of text by the crosshair says which ore it is | built (`land/placing`), all its tests pass; lands together with the opening of older worlds |
+| 54 | **The burner drill in a new world does not seem to work at the original's speed**, nor does the bar in its menu | **in the main version since 2026-12-29** as far as the drill and its speed go. **Cause found**: new creative worlds began with the bonuses of the owner's factory. The bar in the menu moves with the machine since the 29th |
+| 55 | Production figures are kept for ever, also after leaving the save | **proven** in the game: leaving, ending the game, a killed game (only what came after the last save is gone, five minutes at most), a game killed in the middle of saving. Left: the same with a copy of the owner's factory |
 | 56 | **The view stutters while one turns**: it stops at intervals | package B, first of all. On a quiet Mac with the owner's mods and without, picture by picture. Not to be put down to our tests until that is shown. First runs: the stutter is gone when Distant Horizons is left out. Whether our mod makes it work harder is being measured |
 | 57 | **The owner's Mac stays free for the owner**, and everything can be stopped even when Claude cannot answer | `local/night/stop-all.py` stops all and keeps queued tests from starting. From now on tests run on GitHub; here only what needs the owner's Factorio or save, on few cores |
+
+## Found by us, not asked for by the owner
+
+Gaps against the original that the tester and the agents met. They come after the owner's own wishes.
+
+| Gap | State |
+|---|---|
+| A better thing built over a lesser one (belt, chest, assembler, furnace), with all that was in it | the original is measured; being built (`land/build-over`) |
+| Wires laid and cut by hand | being built (`land/wires-by-hand`) |
+| The settings of one machine copied to another | begun (`land/copy-settings`) |
+| Copy, cut and paste of an area, blueprints, planners, undo | planned after the two above |
+| No part in the electric network yet: agricultural tower, fusion reactor and generator, lightning rod and collector, railgun turret | next for the agent of the power poles |
+| Arms that lay onto a splitter fed one side only | mended, in the check now. Drills and machines that lay onto one by themselves: to be measured |
+| An arm that takes at the entry of an underground belt got too little or nothing | cause found, being mended (`land/arm-at-tunnel`); it is why green circuits come 3 to 4 % slow |
+| Worlds of an older version of the mod did not open in a newer one | being built (`land/older-worlds`); the next demo waits for it |
 
 Standing: it must run fast, the simulation above all; nothing may make multiplayer harder; nothing of the original game's in here.
 
