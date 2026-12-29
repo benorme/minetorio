@@ -104,6 +104,9 @@ pub struct DrillView {
     pub ore: ResourceId,
     pub progress: u32,
     pub bonus_progress: u32,
+    /// What each piece dug adds to that, and the time one takes in clock units.
+    pub bonus: u32,
+    pub dig_len: u64,
     pub clock: ClockId,
     pub draw: u64,
 }
@@ -638,7 +641,7 @@ impl World {
         let under_way = state == Mining || h.flags & PAUSED != 0;
         let progress = if under_way { h.job.progress(now) } else { 0 };
         let bar = if under_way { h.job.bar(now, h.bar, h.bonus as u32) } else { h.bar };
-        Some(DrillView { state, ore: h.kind, progress, bonus_progress: bar.clamp(0, BP) as u32, clock, draw: self.drill_draw(i) })
+        Some(DrillView { state, ore: h.kind, progress, bonus_progress: bar.clamp(0, BP) as u32, bonus: h.bonus as u32, dig_len: h.job.length(), clock, draw: self.drill_draw(i) })
     }
 
     /// Ore appeared: idle drills around it look again.

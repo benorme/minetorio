@@ -3,98 +3,138 @@ package dev.throughput.client.screen;
 import dev.throughput.Names;
 import dev.throughput.nat.Circuit;
 import dev.throughput.nat.Protos;
-import dev.throughput.world.SimMenu;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
 import java.util.function.LongConsumer;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Lets the player choose one of many things by picture or by name. One for all
- * screens: the static methods say what there is to choose from.
+ * Lets the player choose one of many things by picture or by name: groups on
+ * tabs, and in a group a row for every kind, in the order of the player's own
+ * export. One for all screens: the static methods say what there is to choose
+ * from. It lies over a screen, or is a part of one: {@link #part}.
  */
-final class Picker {
+final class Picker implements Ui.Overlay {
 	static final String SEARCH = "picker:search";
 	static final String SCROLL = "picker";
-	private static final int X = 4;
-	private static final int Y = 20;
-	private static final int W = SimMenu.WIDTH - 2 * X;
-	private static final int H = SimMenu.HEIGHT - Y - 4;
-	private static final int COLUMNS = 12;
+	private static final int COLUMNS = 10;
+	private static final int INNER = COLUMNS * 18;
+	static final int WIDE = INNER + 18;
+	/** Of the row of tabs, what stands out of the plate. */
+	static final int OUT = 28;
+	/** The highest plate. */
+	static final int HIGH = 212;
+	private static final int TABS = 7;
+	/** After all that have a place of their own. */
+	private static final int LAST = 1 << 20;
 
 	interface ItemChoice {
 		void of(int item, int quality);
 	}
 
-	/** {@code choose} is given the quality picked, which most ignore. */
-	private record Entry(Icons.@Nullable Icon icon, String name, String group, List<Component> tip, IntConsumer choose) {
-		Entry(Icons.@Nullable Icon icon, String name, String group, IntConsumer choose) {
-			this(icon, name, group, Ui.tip(name), choose);
+	/** What the groups are called; those that hold what has no place are not in it. */
+	private final Map<Integer, String> groups = new HashMap<>();
+
+	/** How a thing looks just now that is not simply there to choose: {@code count} is on it, and it is red if there is not {@code enough} for it. */
+	record Look(@Nullable String count, boolean enough, List<Component> tip) {
+	}
+
+	/** {@code choose} is given the quality picked, which most ignore. What has a {@code look} is told the mouse button instead. */
+	private record Entry(Icons.@Nullable Icon icon, String name, int group, int row, List<Component> tip, IntConsumer choose, @Nullable Supplier<Look> look) {
+		Entry(Icons.@Nullable Icon icon, String name, int group, int row, List<Component> tip, IntConsumer choose) {
+			this(icon, name, group, row, tip, choose, null);
 		}
 	}
 
 	private final String title;
 	private final List<Entry> entries = new ArrayList<>();
-	private final List<String> groups = new ArrayList<>();
-	private String group = "";
+	/** The group on show, or -1 for the first there is. */
+	private int group = -1;
 	/** The quality to choose in, or -1 where there is none to choose. */
 	private int quality = -1;
 	private @Nullable LongConsumer number;
 	private @Nullable Consumer<String> free;
 	/** Names in rows instead of pictures. */
 	private boolean list;
-	private @Nullable Entry none;
+	private @Nullable String none;
+	private Runnable clear = () -> {
+	};
 	private List<Entry> shown = List.of();
 	private Runnable close = () -> {
 	};
+	private int left;
+	private int top;
+	private int high;
 
 	private Picker(String title) {
 		this.title = title;
 	}
 
-	private void add(Entry e) {
-		this.entries.add(e);
-
-		if (!e.group.isEmpty() && !this.groups.contains(e.group)) {
-			this.groups.add(e.group);
-		}
-	}
-
 	private Picker withNone(String name, Runnable none) {
-		this.none = new Entry((g, f, x, y) -> g.text(f, "x", x + 6, y + 4, Style.RED, false), name, "", q -> none.run());
-		this.entries.addFirst(this.none);
+		this.none = name;
+		this.clear = none;
 		return this;
 	}
 
 	// ---- what there is to choose from ----
 
-	/** Items that exist for the player: named ones, not the game's own placeholders. */
+	/** Things that exist for the player: named ones, not the game's own placeholders. */
 	private static boolean real(String name) {
 		return !name.startsWith("parameter-") && !name.endsWith("-unknown") && !name.startsWith("simple-entity-");
 	}
 
-	private void items(Protos p, ItemChoice then) {
-		for (int i = 0; i < p.items.size(); i++) {
-			int id = i;
+	private interface Make {
+		@Nullable Entry of(int index, int group, int row);
+	}
 
-			if (real(p.items.get(i).name())) {
-				add(new Entry(Icons.item(p, i, p.baseQuality), Icons.itemName(p, i, p.baseQuality), "Items", q -> then.of(id, q)));
+	/** All of a kind, in their places; what has none comes last. */
+	private void add(Protos p, Protos.SignalKind kind, int count, Make make) {
+		boolean[] placed = new boolean[count];
+
+		for (Protos.Place at : p.places) {
+			if (at.kind() == kind && at.index() < count) {
+				placed[at.index()] = true;
+				this.groups.putIfAbsent(at.group(), Names.of(Names.Kind.ITEM_GROUP, at.name()).getString());
+				add(make.of(at.index(), at.group(), at.row()));
+			}
+		}
+
+		for (int i = 0; i < count; i++) {
+			if (!placed[i]) {
+				add(make.of(i, LAST + kind.ordinal(), LAST + kind.ordinal()));
 			}
 		}
 	}
 
+	private void add(@Nullable Entry e) {
+		if (e != null) {
+			this.entries.add(e);
+		}
+	}
+
+	/** Several kinds were added one after the other. */
+	private Picker sorted() {
+		this.entries.sort(Comparator.comparingInt(Entry::group).thenComparingInt(Entry::row));
+		return this;
+	}
+
 	static Picker item(Protos p, @Nullable String none, ItemChoice then) {
-		Picker k = new Picker("Choose an item");
+		Picker k = new Picker("Items");
 		k.quality = p.baseQuality;
-		k.items(p, then);
+		k.add(p, Protos.SignalKind.ITEM, p.items.size(), (i, group, row) -> !real(p.items.get(i).name()) ? null
+				: new Entry(Icons.item(p, i, p.baseQuality), Icons.itemName(p, i, p.baseQuality), group, row, Ui.tip(Icons.itemName(p, i, p.baseQuality)), q -> then.of(i, q)));
 		return none == null ? k : k.withNone(none, () -> then.of(-1, p.baseQuality));
 	}
 
@@ -106,56 +146,88 @@ final class Picker {
 	}
 
 	static Picker fluid(Protos p, @Nullable String none, IntConsumer then) {
-		Picker k = new Picker("Choose a fluid");
-
-		for (int i = 0; i < p.fluids.size(); i++) {
-			int id = i;
-
-			if (real(p.fluids.get(i).name())) {
-				k.add(new Entry(Icons.fluid(p, i), Icons.fluidName(p, i), "", q -> then.accept(id)));
-			}
-		}
-
+		Picker k = new Picker("Fluids");
+		k.add(p, Protos.SignalKind.FLUID, p.fluids.size(), (i, group, row) -> !real(p.fluids.get(i).name()) ? null
+				: new Entry(Icons.fluid(p, i), Icons.fluidName(p, i), 0, row, Ui.tip(Icons.fluidName(p, i)), q -> then.accept(i)));
 		return none == null ? k : k.withNone(none, () -> then.accept(-1));
 	}
 
-	static Picker recipe(Protos p, List<Integer> choices, IntConsumer then) {
-		Picker k = new Picker("Choose a recipe");
+	/** Opens where the one now set is. */
+	static Picker recipe(Protos p, List<Integer> choices, int now, int quality, ItemChoice then) {
+		Picker k = new Picker("Recipes");
+		Set<Integer> open = new HashSet<>(choices);
+		k.quality = quality;
+		k.add(p, Protos.SignalKind.RECIPE, p.recipes.size(), (i, group, row) -> {
+			if (!open.contains(i)) {
+				return null;
+			}
 
-		for (int id : choices) {
-			Protos.RecipeProto r = p.recipes.get(id);
-			k.add(new Entry(Icons.recipe(p, id), Names.of(Names.Kind.RECIPE, r.name()).getString(), "", SimScreen.describe(p, r), q -> then.accept(id)));
-		}
+			k.group = i == now ? group : k.group;
+			return new Entry(Icons.recipe(p, i), Names.of(Names.Kind.RECIPE, p.recipes.get(i).name()).getString(), group, row, SimScreen.describe(p, p.recipes.get(i)),
+					q -> then.of(i, q));
+		});
+		return now < 0 ? k : k.withNone("No recipe", () -> then.of(-1, quality));
+	}
 
-		return k.withNone("No recipe", () -> then.accept(-1));
+	interface Turn {
+		void of(int recipe, int button);
+	}
+
+	/** What hands can make, as a part of their screen. */
+	static Picker hands(Protos p, Set<Integer> known, int group, IntFunction<Look> look, Turn make) {
+		Picker k = new Picker("Make by hand");
+		k.group = group;
+		k.add(p, Protos.SignalKind.RECIPE, p.recipes.size(), (i, at, row) -> !known.contains(i) || p.recipes.get(i).hidden() ? null
+				: new Entry(Icons.recipe(p, i), Names.of(Names.Kind.RECIPE, p.recipes.get(i).name()).getString(), at, row, List.of(), b -> make.of(i, b), () -> look.apply(i)));
+		return k;
 	}
 
 	/** {@code special}: whether each, anything and everything make sense here. */
 	static Picker signal(Protos p, boolean special, IntConsumer then) {
-		Picker k = new Picker("Choose a signal");
+		Picker k = new Picker("Signals");
 		k.quality = p.baseQuality;
 
-		for (Protos.SignalProto s : p.signals) {
-			if (!real(s.name()) || s.special() != 0 && !special || s.kind() == Protos.SignalKind.ENTITY && !real(s.name())) {
-				continue;
-			}
+		for (Protos.SignalKind kind : Protos.SignalKind.values()) {
+			List<Protos.SignalProto> all = p.signals.stream().filter(s -> s.kind() == kind).toList();
+			k.add(p, kind, all.stream().mapToInt(s -> s.index() + 1).max().orElse(0), (i, group, row) -> {
+				Protos.SignalProto s = p.signal(p.signal(kind, i, p.baseQuality));
 
-			int plain = p.signal(s.kind(), s.index(), p.baseQuality);
-			String group = switch (s.kind()) {
-			case ITEM -> "Items";
-			case FLUID -> "Fluids";
-			case VIRTUAL -> "Signals";
-			case RECIPE -> "Recipes";
-			case ENTITY -> "Machines";
-			default -> "Other";
-			};
-			boolean graded = s.kind() == Protos.SignalKind.ITEM || s.kind() == Protos.SignalKind.RECIPE || s.kind() == Protos.SignalKind.ENTITY;
-			k.add(new Entry(Icons.signal(p, plain), Icons.signalName(p, plain), group,
-					q -> then.accept(graded ? p.signal(s.kind(), s.index(), q) : plain)));
+				if (s == null || !real(s.name()) || s.special() != 0 && !special) {
+					return null;
+				}
+
+				int plain = p.signal(kind, i, p.baseQuality);
+				boolean graded = kind == Protos.SignalKind.ITEM || kind == Protos.SignalKind.RECIPE || kind == Protos.SignalKind.ENTITY;
+				k.group = kind == Protos.SignalKind.VIRTUAL && k.group < 0 ? group : k.group;
+				String name = Icons.signalName(p, plain);
+				// Recipes would stand between the items they make.
+				boolean apart = kind == Protos.SignalKind.RECIPE;
+				return new Entry(Icons.signal(p, plain), name, apart ? LAST + kind.ordinal() : group, row, Ui.tip(name), q -> then.accept(graded ? p.signal(kind, i, q) : plain));
+			});
 		}
 
-		k.group = k.groups.contains("Signals") ? "Signals" : k.group;
-		return k.withNone("No signal", () -> then.accept(Circuit.NO_SIGNAL));
+		return k.sorted().withNone("No signal", () -> then.accept(Circuit.NO_SIGNAL));
+	}
+
+	/** Where platforms fly. */
+	static Picker place(Protos p, @Nullable String none, IntConsumer then) {
+		Picker k = of(p, "Places", Protos.SignalKind.LOCATION, then);
+		return none == null ? k : k.withNone(none, () -> then.accept(-1));
+	}
+
+	static Picker chunk(Protos p, IntConsumer then) {
+		return of(p, "Asteroid chunks", Protos.SignalKind.CHUNK, then);
+	}
+
+	private static Picker of(Protos p, String title, Protos.SignalKind kind, IntConsumer then) {
+		Picker k = new Picker(title);
+		k.list = true;
+		p.signals.stream().filter(s -> s.kind() == kind && real(s.name())).mapToInt(Protos.SignalProto::index).distinct().forEach(i -> {
+			int signal = p.signal(kind, i, p.baseQuality);
+			String name = Icons.signalName(p, signal);
+			k.entries.add(new Entry(Icons.signal(p, signal), name, 0, 0, Ui.tip(name), q -> then.accept(i)));
+		});
+		return k;
 	}
 
 	/** A signal or a number. */
@@ -170,18 +242,20 @@ final class Picker {
 		Picker k = new Picker(title);
 		k.list = true;
 		k.free = free;
-		new java.util.LinkedHashSet<>(names).forEach(n -> k.add(new Entry(null, n, "", q -> then.accept(n))));
+		new java.util.LinkedHashSet<>(names).forEach(n -> k.entries.add(new Entry(null, n, 0, 0, Ui.tip(n), q -> then.accept(n))));
 		return k;
 	}
 
 	// ---- layout ----
 
-	boolean covers(double x, double y) {
-		return x >= X && x < X + W && y >= Y && y < Y + H;
+	@Override
+	public boolean covers(double x, double y) {
+		return x >= this.left && x < this.left + WIDE && y >= this.top - OUT && y < this.top + this.high + OUT;
 	}
 
 	/** Takes the first of what is listed. */
-	void first() {
+	@Override
+	public void first() {
 		if (!this.shown.isEmpty()) {
 			take(this.shown.getFirst());
 		}
@@ -192,122 +266,182 @@ final class Picker {
 		e.choose.accept(this.quality);
 	}
 
-	void build(Ui ui, Protos p) {
-		this.close = ui::closePicker;
-		String wanted = ui.typed(SEARCH).strip().toLowerCase(Locale.ROOT);
-		Set<String> words = new HashSet<>(List.of(wanted.split(" +")));
-		words.remove("");
-		// A search looks everywhere, whatever group is open.
-		this.shown = new ArrayList<>(this.entries.stream().filter(e -> words.isEmpty() ? e.group.isEmpty() || this.group.isEmpty() || e.group.equals(this.group)
-				: words.stream().allMatch(e.name.toLowerCase(Locale.ROOT)::contains)).toList());
-
-		if (!words.isEmpty()) {
-			// What begins like that comes first, and "none" last.
-			this.shown.sort(Comparator.comparingInt(e -> e == this.none ? 3 : e.name.equalsIgnoreCase(wanted) ? 0 : e.name.toLowerCase(Locale.ROOT).startsWith(wanted) ? 1 : 2));
-		}
-
-		if (this.free != null && !wanted.isEmpty() && this.shown.stream().noneMatch(e -> e.name.equals(ui.typed(SEARCH).strip()))) {
-			String text = ui.typed(SEARCH).strip();
-			this.shown.add(new Entry(null, "Use \"" + text + "\"", "", q -> this.free.accept(text)));
-		}
-
-		ui.add(X, Y, W, H, "", (g, x, y, hot) -> Style.panel(g, x, y, W, H), null, List.of());
-		ui.text(X + 8, Y + 7, this.title, Style.TEXT);
-		ui.button(X + W - 20, Y + 5, 13, "x", "Close", ui::closePicker);
-		int at = Y + 20;
-		ui.field(SEARCH, X + 8, at, W - 16, "", 40, "", s -> {
+	@Override
+	public void build(Ui ui, Protos p) {
+		this.close = ui::close;
+		String typed = ui.typed(SEARCH).strip();
+		List<Integer> groups = sift(typed);
+		boolean above = groups.size() > 1;
+		boolean below = groups.size() > TABS;
+		this.high = Math.min(HIGH, ui.screenHigh - 4 - (above ? OUT : 0) - (below ? OUT : 0));
+		this.left = (ui.screenWide - WIDE) / 2;
+		this.top = (ui.screenHigh - this.high + (above ? OUT : 0) - (below ? OUT : 0)) / 2;
+		ui.paint(0, 0, 0, (g, x, y, hot) -> g.fill(x, y, x + ui.screenWide, y + ui.screenHigh, 0x90101010));
+		plate(ui, groups);
+		int x0 = this.left + 8;
+		ui.field(SEARCH, x0 + 82, this.top + 4, INNER - 98, "", 40, "", s -> {
 		});
 
-		if (wanted.isEmpty()) {
-			ui.text(X + 14, at + 2, "Type to search", Style.DIM);
+		if (typed.isEmpty()) {
+			ui.text(x0 + 86, this.top + 7, "Search...", 0xFF8B8B8B);
 		}
 
-		at += 16;
+		ui.add(x0 + INNER - 13, this.top + 4, 14, 14, "Close", (g, x, y, hot) -> Grey.cross(g, x, y, hot), b -> ui.close(), Ui.tip("Close"));
+		things(ui, x0, this.top + 22, foot(ui, p, x0, this.top + this.high - 8), !typed.isEmpty());
+	}
 
-		if (this.groups.size() > 1) {
-			int gx = X + 8;
+	/** The same as a part of a screen, always in this place; {@code hold} keeps what is searched for. Returns the group that is open. */
+	int part(Ui ui, int left, int top, int high, Map<String, String> hold, Runnable close) {
+		this.left = left;
+		this.top = top;
+		this.high = high;
+		String typed = hold.getOrDefault(SCROLL, "").strip();
+		plate(ui, sift(typed));
+		int x0 = left + 8;
+		ui.search(SCROLL, x0 + 82, top + 4, INNER - 98, hold);
+		ui.add(x0 + INNER - 13, top + 4, 14, 14, "Close", (g, x, y, hot) -> Grey.cross(g, x, y, hot), b -> close.run(), Ui.tip("Close"));
+		things(ui, x0, top + 22, top + high - 8, !typed.isEmpty());
+		return this.group;
+	}
 
-			for (String g : this.groups) {
-				int w = ui.font.width(g) + 8;
-				boolean on = g.equals(this.group);
+	/** Finds what is to be seen; returns the groups there are. */
+	private List<Integer> sift(String typed) {
+		String wanted = typed.toLowerCase(Locale.ROOT);
+		List<Integer> groups = this.entries.stream().map(Entry::group).distinct().toList();
+		this.group = groups.contains(this.group) || groups.isEmpty() ? this.group : groups.getFirst();
+		int open = this.group;
+		// A search looks everywhere, whatever group is open.
+		this.shown = new ArrayList<>(this.entries.stream().filter(e -> wanted.isEmpty() ? e.group == open : List.of(wanted.split(" +")).stream()
+				.allMatch(e.name.toLowerCase(Locale.ROOT)::contains)).toList());
 
-				if (gx + w > X + W - 6) {
-					gx = X + 8;
-					at += 13;
-				}
+		if (!wanted.isEmpty()) {
+			// What begins like that comes first.
+			this.shown.sort(Comparator.comparingInt(e -> e.name.equalsIgnoreCase(wanted) ? 0 : e.name.toLowerCase(Locale.ROOT).startsWith(wanted) ? 1 : 2));
+		}
 
-				ui.add(gx, at, w, 12, g, (out, x, y, hot) -> {
-					Style.plate(out, x, y, w, 12);
-					out.text(ui.font, g, x + 4, y + 2, on || hot ? Style.AMBER : Style.DIM, false);
-				}, b -> this.group = on ? "" : g, List.of());
-				gx += w + 2;
+		if (this.free != null && !wanted.isEmpty() && this.shown.stream().noneMatch(e -> e.name.equals(typed))) {
+			this.shown.add(new Entry(null, "Use \"" + typed + "\"", 0, 0, List.of(), q -> this.free.accept(typed)));
+		}
+
+		return groups;
+	}
+
+	/** The plate with its title, and the tabs around it if there are several. */
+	private void plate(Ui ui, List<Integer> groups) {
+		boolean several = groups.size() > 1;
+
+		for (int i = 0; several && i < Math.min(groups.size(), 2 * TABS); i++) {
+			if (groups.get(i) != this.group) {
+				tab(ui, groups, i, false);
 			}
-
-			at += 15;
 		}
 
-		int bottom = Y + H - 6;
+		ui.add(this.left, this.top, WIDE, this.high, "", (g, x, y, hot) -> Grey.panel(g, x, y, WIDE, this.high), null, List.of());
 
+		if (several) {
+			tab(ui, groups, groups.indexOf(this.group), true);
+		}
+
+		ui.fit(this.left + 8, this.top + 7, 78, this.title, Grey.TEXT);
+	}
+
+	private void tab(Ui ui, List<Integer> groups, int i, boolean open) {
+		boolean below = i >= TABS;
+		Icons.Icon icon = this.entries.stream().filter(e -> e.group == groups.get(i)).findFirst().orElseThrow().icon;
+		int y = below ? this.top + this.high - 4 : this.top - OUT;
+		ui.add(this.left + i % TABS * (Grey.TAB_WIDTH + 1), y, Grey.TAB_WIDTH, Grey.TAB_HEIGHT, "group " + (i + 1), (g, x, at, hot) -> {
+			Grey.tab(g, x, at, i % TABS, open, below);
+			ui.hold(icon, x + 5, at + (below ? 7 : 9), null, 0, 0, 0, false);
+		}, b -> {
+			this.group = groups.get(i);
+			ui.scrollUp(SCROLL);
+		}, Ui.tip(this.groups.getOrDefault(groups.get(i), "Others")));
+	}
+
+	/** What stands under the list; returns where that has to end. */
+	private int foot(Ui ui, Protos p, int x, int bottom) {
 		if (this.number != null) {
-			bottom -= 14;
-			ui.text(X + 8, bottom + 4, "or a number", Style.DIM);
-			ui.field("picker:number", X + 78, bottom + 2, 70, "", 14, "", s -> {
+			bottom -= 16;
+			ui.text(x, bottom + 5, "or a number", Grey.DIM);
+			ui.field("picker:number", x + 70, bottom + 2, 70, "", 14, "", s -> {
 				Long v = Ui.parse(s);
 
 				if (v != null) {
-					ui.closePicker();
+					ui.close();
 					this.number.accept(Math.clamp(v, Integer.MIN_VALUE, Integer.MAX_VALUE));
 				}
 			});
 		}
 
-		if (this.quality >= 0 && p.qualities.size() > 1) {
-			bottom -= 14;
-			int qx = X + 8;
+		List<Integer> grades = this.quality < 0 ? List.of() : IntStream.range(0, p.qualities.size()).boxed().filter(q -> real(p.qualities.get(q).name()))
+				.filter(q -> !p.qualities.get(q).name().contains("unknown")).sorted(Comparator.comparing(q -> p.qualities.get(q).level())).toList();
 
-			for (int i : IntStream.range(0, p.qualities.size()).boxed().sorted(Comparator.comparing(q -> p.qualities.get(q).level())).toList()) {
-				if (qx > X + W - 20) {
-					break;
-				}
-
-				String name = Names.of(Names.Kind.QUALITY, p.qualities.get(i).name()).getString();
-				int id = i;
-
-				if (!real(p.qualities.get(i).name()) || name.toLowerCase(Locale.ROOT).contains("unknown")) {
-					continue;
-				}
-
-				int w = Math.min(ui.font.width(name) + 6, X + W - 8 - qx);
-				ui.add(qx, bottom + 2, w, 12, name, (out, x, y, hot) -> {
-					Style.plate(out, x, y, w, 12);
-					out.text(ui.font, ui.font.plainSubstrByWidth(name, w - 4), x + 3, y + 2, this.quality == id || hot ? Style.AMBER : Style.DIM, false);
-				}, b -> this.quality = id, List.of());
-				qx += w + 1;
-			}
+		if (this.none == null && grades.size() < 2) {
+			return bottom - 2;
 		}
 
-		List<Entry> all = this.shown;
+		bottom -= 18;
 
-		if (all.isEmpty()) {
-			ui.text(X + 8, at + 4, "Nothing is called that", Style.DIM);
-		} else if (this.list) {
-			ui.rows(SCROLL, X + 8, at, W - 14, bottom - at, 12, all.size(), (i, y) -> {
-				Entry e = all.get(i);
-				ui.add(X + 8, y, W - 22, 12, e.name, (g, px, py, hot) -> {
+		if (this.none != null) {
+			ui.button(x, bottom + 2, 80, this.none, "", () -> {
+				this.close.run();
+				this.clear.run();
+			});
+		}
+
+		for (int i = 0; grades.size() > 1 && i < grades.size(); i++) {
+			int q = grades.get(i);
+			ui.button(x + INNER - (grades.size() - i) * 18, bottom, Icons.grade(p, q), q == this.quality, Names.of(Names.Kind.QUALITY, p.qualities.get(q).name()).getString(),
+					() -> this.quality = q);
+		}
+
+		return bottom - 2;
+	}
+
+	private void things(Ui ui, int x, int top, int bottom, boolean mixed) {
+		if (this.shown.isEmpty()) {
+			ui.text(x, top + 4, "Nothing is called that", Grey.DIM);
+			return;
+		}
+
+		if (this.list) {
+			ui.rows(SCROLL, x, top, INNER - 4, bottom - top, 12, this.shown.size(), (i, y) -> {
+				Entry e = this.shown.get(i);
+				ui.add(x, y, INNER - 4, 12, e.name, (g, px, py, hot) -> {
 					if (hot) {
-						g.fill(px, py, px + W - 22, py + 12, 0x40E0A030);
+						g.fill(px, py, px + INNER - 4, py + 12, 0x60FFFFFF);
 					}
 
-					g.text(ui.font, ui.font.plainSubstrByWidth(e.name, W - 28), px + 3, py + 2, Style.TEXT, false);
+					g.text(ui.font, ui.cut(e.name, INNER - 10), px + 3, py + 2, Grey.TEXT, false);
 				}, b -> take(e), List.of());
 			});
-		} else {
-			ui.rows(SCROLL, X + 4, at, W - 8, bottom - at, 18, (all.size() + COLUMNS - 1) / COLUMNS, (row, y) -> {
-				for (int i = row * COLUMNS; i < Math.min(all.size(), (row + 1) * COLUMNS); i++) {
-					Entry e = all.get(i);
-					ui.icon(X + 4 + i % COLUMNS * 18, y, e.icon, null, e.tip, b -> take(e));
-				}
-			});
+			return;
 		}
+
+		// A new kind begins a new row.
+		List<List<Entry>> rows = new ArrayList<>();
+		int kind = -1;
+
+		for (Entry e : this.shown) {
+			if (rows.isEmpty() || rows.getLast().size() == COLUMNS || !mixed && e.row != kind) {
+				rows.add(new ArrayList<>());
+			}
+
+			kind = e.row;
+			rows.getLast().add(e);
+		}
+
+		ui.rows(SCROLL, x, top, INNER, bottom - top, 18, rows.size(), (row, y) -> {
+			for (int i = 0; i < rows.get(row).size(); i++) {
+				Entry e = rows.get(row).get(i);
+
+				if (e.look == null) {
+					ui.icon(x + i * 18, y, e.icon, null, e.tip, b -> take(e));
+				} else {
+					Look look = e.look.get();
+					ui.icon(x + i * 18, y, e.icon, look.count, look.enough, look.tip, e.choose::accept);
+				}
+			}
+		});
 	}
 }

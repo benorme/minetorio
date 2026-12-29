@@ -411,6 +411,8 @@ def gives_off():
 
 
 ELSEWHERE = {"icon": "textures/item", "effects": "textures/block/effect"}      # by which of field/ and where they go
+# Pictures taken in the game, not drawn here: nobody can draw them again from this, so they are let be.
+TAKEN = ("textures/gui/worlds",)
 
 
 def elsewhere(write):
@@ -486,7 +488,7 @@ def main():
     bad = unlike(designs)
     if bad:
         print("not as recorded, see field/README.md: " + ", ".join(bad))
-    own = [ASSETS / sub for sub in ELSEWHERE.values()]
+    own = [ASSETS / sub for sub in ELSEWHERE.values()] + [ASSETS / sub for sub in TAKEN]
     for sub in ("tpmodels", "textures"):
         for old in (ASSETS / sub).rglob("*"):
             if old.is_file() and old.relative_to(ASSETS).as_posix() not in files and old.parent not in own:

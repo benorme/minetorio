@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 40;
+pub const ABI_VERSION: u32 = 47;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -242,7 +242,7 @@ pub const RAIL_OTHER: u8 = 5;
 //   36 clock_rate u16 (speed of its power clock, 0..65535; 65535 = full)
 //   38 force u8
 //   39 n_inventories u8
-//   40 craft_len u64 (time per craft at full power, 1/2^20 tick)
+//   40 craft_len u64 (time per craft, piece dug or unit researched at full power, 1/2^20 tick)
 //   48 draw u64 (electric draw at full power, micro-joules per tick)
 //   56 status u8 (STATUS_*), pad u8[3]
 // then per inventory an INVENTORY head and `n_slots` SLOT records,
@@ -438,6 +438,18 @@ pub const FACT_NEIGHBOURS: u16 = 65;
 pub const FACT_HEAT_OUTPUT: u16 = 66;
 /// The one fluid a pump may move. Its pipes may be for one fluid without it.
 pub const FACT_PUMP_FILTER: u16 = 67;
+/// An arm keeps to its filters.
+pub const FACT_FILTERING: u16 = 68;
+/// What its hand would hold without a limit.
+pub const FACT_HAND_MOST: u16 = 69;
+/// For each kind of ore in a drill's reach which it is, and after it how much of it there is.
+pub const FACT_ORE_KIND: u16 = 70;
+pub const FACT_ORE_KIND_LEFT: u16 = 71;
+/// What a craft or a piece dug adds to `bonus_progress`. Left out where it is nothing.
+pub const FACT_PRODUCTIVITY: u16 = 72;
+/// The tick all this is as of: by the speed and the time since, a picture shows how far
+/// a job is between two answers.
+pub const FACT_TICK: u16 = 73;
 
 pub const PART_CONTROL: u16 = 1;
 pub const PART_COMBINATOR: u16 = 2;
@@ -456,6 +468,24 @@ pub const PART_RESEARCH: u16 = 14;
 pub const PART_BEACON: u16 = 15;
 /// n u32, recipe u16 each: what a player may set here. Left out where there is no choice.
 pub const PART_RECIPES: u16 = 16;
+/// rocket u8 (0 none, 1 being raised, 2 ready), ticks until ready u32, parts u32 of need u32,
+/// automatic bool, item u16 and quality u8 it is to bring (`NONE` for nothing), then
+/// n u32 platforms it can reach: id u32, name string.
+pub const PART_SILO: u16 = 17;
+/// rounds u32, has a target bool, is out of ammunition bool, health and full health u64,
+/// spares all others bool, n u32 first targets u16, n u32 possible targets u16.
+pub const PART_TURRET: u16 = 18;
+/// Of a hub or landing pad. is a hub bool, location u16 (`NONE` on the way), sections as in
+/// `space::SpaceSection`, then what has arrived and found no room: n u32, item and
+/// quality as a `tp_space::Key` u32, count u32.
+pub const PART_DOCK: u16 = 19;
+/// Of the hub of a platform. id u32, name string, state u8 (`tp_space::State`), paused bool,
+/// location u16 (`NONE` on the way), bound for u16, way behind it in 1/2^32 u32, speed i64 in
+/// 1/2^32 distance units a tick, mass u64, thrust u64, current record u32, schedule as
+/// `space::PlatformSchedule` saves it.
+pub const PART_PLATFORM: u16 = 20;
+/// arms u32, of them out u32, takes any bool, n u32 chunks it takes u16.
+pub const PART_COLLECTOR: u16 = 21;
 
 // ---- events (tp_sim::Event): kind u8, fields. No length field: a reader must
 // know every kind, which ABI_VERSION guarantees. ----
@@ -776,6 +806,10 @@ pub const TABLE_FORCES: u32 = 20;
 /// kind), special u8 (`signals::special`; such a row's ids are not used),
 /// colour u32 (0xRRGGBB, all ones for none)
 pub const TABLE_SIGNALS: u32 = 21;
+/// What a player picks from, in the order it is shown; the names are empty.
+/// kind u8 (`SignalKind`), index u16 (in the table of that kind), group u16, row
+/// u16 (both counted over the whole list)
+pub const TABLE_PLACES: u32 = 23;
 /// Row = `spec` of a shot or beam. look u8 (LOOK_*). The names are empty.
 pub const TABLE_SHOTS: u32 = 22;
 /// A bite or a blow: nothing flies.

@@ -4,6 +4,9 @@ set -u
 cd "$(dirname "$0")/.." || exit 2
 mkdir -p out
 read -r kind options <<<"$LINE"
+other=
+# On these the workflow has put Java there, and Gradle fetches the rest.
+case $kind in windows | intel-mac) other=$kind && read -r kind options <<<"$options" ;; esac
 
 setup() {
 	# cloud_setup.sh installs packages only if it is root, so they are put there first.
@@ -14,6 +17,7 @@ setup() {
 
 # What is fetched does not always arrive the first time; what is there already is not fetched again.
 ready() {
+	[ -z "$other" ] || return 0
 	setup || { sleep 20 && setup; } || { sleep 60 && setup; } || {
 		tail -n 60 "$(ls -td "${TMPDIR:-/tmp}"/tp-cloud.* | head -1)"/mod.log
 		echo "THE MACHINE COULD NOT BE SET UP: no test has run"

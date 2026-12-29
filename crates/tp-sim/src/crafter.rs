@@ -153,6 +153,8 @@ pub struct CrafterView {
     pub progress: u32,
     /// Towards the next bonus cycle, basis points.
     pub bonus_progress: u32,
+    /// What each craft adds to that.
+    pub bonus: u32,
     pub cycles: u32,
     /// Time per craft in clock units.
     pub craft_len: u64,
@@ -1098,6 +1100,7 @@ impl World {
             quality: h.recipe_quality,
             progress: if under_way { h.job.progress(clock) } else { 0 },
             bonus_progress: if under_way { h.job.bar(clock, h.bar, h.bonus as u32) } else { h.bar }.clamp(0, BP) as u32,
+            bonus: h.bonus as u32,
             cycles: h.cycles,
             craft_len: h.job.length(),
             clock: h.job.clock,

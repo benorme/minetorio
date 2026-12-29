@@ -4,7 +4,7 @@ use crate::encode::*;
 use crate::layout::*;
 use std::collections::BTreeMap;
 use tp_base::*;
-use tp_sim::proto::{EnergySource, EntityData};
+use tp_sim::proto::{EnergySource, EntityData, BP};
 use tp_sim::surface::TileRect;
 use tp_sim::*;
 
@@ -132,6 +132,9 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
     let mut facts = Facts::default();
     d.force = info.force.0;
     d.energy = energy(&proto.data).map_or(ENERGY_VOID, |s| s.kind);
+    if d.energy == ENERGY_ELECTRIC {
+        d.draw = w.draw_of(id);
+    }
 
     let mut invs: Vec<Inventory> = (0..ROLE_HAND)
         .chain([ROLE_TRASH, ROLE_AMMO, ROLE_CARGO])
@@ -148,13 +151,15 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
         })
         .collect();
 
+    facts.add(FACT_TICK, UNIT_TICKS, w.now() as i64);
+    let mut richer = 0;
     if let Some(c) = w.crafter_view(id) {
+        richer = c.bonus;
         d.recipe = c.recipe.0;
         d.recipe_quality = c.quality.0;
         d.bonus_progress = c.bonus_progress as u16;
         d.cycles = c.cycles;
         d.craft_len = c.craft_len;
-        d.draw = c.draw;
         if d.energy == ENERGY_BURNER {
             facts.big(FACT_FUEL_ENERGY, UNIT_MICROJOULE, c.fuel_energy as u128);
             facts.big(FACT_CRAFT_ENERGY, UNIT_MICROJOULE, c.craft_energy as u128);
@@ -186,6 +191,8 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
                 facts.add(FACT_HAND_LIMIT, UNIT_COUNT, limit as i64);
                 facts.add(FACT_LEAVE_LISTED, UNIT_COUNT, leave as i64);
                 facts.add(FACT_LANES, UNIT_COUNT, lanes as i64);
+                facts.add(FACT_HAND_MOST, UNIT_COUNT, w.arm_most(id).unwrap_or(1) as i64);
+                facts.add(FACT_FILTERING, UNIT_COUNT, w.arm_filtering(id) as i64);
             }
             invs.push(Inventory::view(ROLE_HAND, [pose.held]));
             if *filter_slots > 0 {
@@ -204,8 +211,9 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
         }
         EntityData::Drill { drop, radius, categories, .. } => {
             let v = w.drill_view(id).expect("a drill has a view");
-            d.draw = v.draw;
             d.bonus_progress = v.bonus_progress as u16;
+            d.craft_len = v.dig_len;
+            richer = v.bonus;
             // One that yields only fluid has no drop point.
             if *drop != Pos::default() {
                 let to = turned(*drop, info.dir);
@@ -216,12 +224,22 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
             let span = |c: i32| (c - radius).div_euclid(FX)..=(c + radius - 1).div_euclid(FX);
             let tiles = span(info.pos.y).flat_map(|y| span(info.pos.x).map(move |x| (x, y)));
             let mine = |k: ResourceId| w.protos().resources[k.idx()].categories & categories != 0;
-            let left: u128 = tiles.filter_map(|(x, y)| s.ore(x, y)).filter(|o| mine(o.0)).map(|o| o.1 as u128).sum();
-            facts.big(FACT_ORE_LEFT, UNIT_COUNT, left);
+            let mut left: Vec<(ResourceId, u128)> = vec![];
+            for (kind, n) in tiles.filter_map(|(x, y)| s.ore(x, y)).filter(|o| mine(o.0)) {
+                match left.iter_mut().find(|l| l.0 == kind) {
+                    Some(l) => l.1 += n as u128,
+                    None => left.push((kind, n as u128)),
+                }
+            }
+            left.sort();
+            facts.big(FACT_ORE_LEFT, UNIT_COUNT, left.iter().map(|l| l.1).sum());
+            for (kind, n) in left {
+                facts.add(FACT_ORE_KIND, UNIT_RESOURCE, kind.0 as i64);
+                facts.big(FACT_ORE_KIND_LEFT, UNIT_COUNT, n);
+            }
         }
         EntityData::Lab { .. } => {
-            let v = w.lab_view(id).expect("a lab has a view");
-            d.draw = v.draw;
+            d.craft_len = w.lab_view(id).map_or(0, |v| v.unit_len);
             let now = w.research_progress(info.force);
             facts.add(FACT_RESEARCH, UNIT_TECH, now.map_or(-1, |n| n.0 .0 as i64));
             facts.add(FACT_RESEARCH_PROGRESS, UNIT_FRACTION, now.map_or(0, |n| n.1 as i64));
@@ -275,6 +293,9 @@ pub fn detail(w: &World, e: &Static, info: &EntityInfo) -> Vec<u8> {
         _ => {}
     }
 
+    if richer > 0 {
+        facts.big(FACT_PRODUCTIVITY, UNIT_FRACTION, (richer as u128 * 65536).div_ceil(BP as u128));
+    }
     if let Some(t) = w.heat_temp(id) {
         facts.add(FACT_TEMPERATURE, UNIT_TEMPERATURE, t as i64);
     }

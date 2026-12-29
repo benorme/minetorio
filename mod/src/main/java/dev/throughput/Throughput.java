@@ -320,9 +320,8 @@ public final class Throughput implements ModInitializer {
 
 				// Who has never left has never been here before.
 				if (player.gameMode().isSurvival() && player.getStats().getValue(Stats.CUSTOM.get(Stats.LEAVE_GAME)) == 0 && Sites.grows(player.level())) {
-					player.sendSystemMessage(Component.literal("Ore lies open in this land: /throughput field tells the way to the nearest").withStyle(ChatFormatting.GRAY));
-					player.sendSystemMessage(Component.literal("What a factory needs you make with ").append(Component.keybind("key.throughput.hands"))
-							.append(". There you also see what to do for the next things").withStyle(ChatFormatting.GRAY));
+					// Of ore nobody says anything: it is found with one's eyes and the map, as in the original. The owner's word.
+					player.sendSystemMessage(Component.literal("Press ").append(Component.keybind("key.throughput.hands")).append(" to make machines by hand").withStyle(ChatFormatting.GRAY));
 				}
 			} else if (SimHost.unopened() != null) {
 				player.sendSystemMessage(Component.literal(SimHost.unopened()).withStyle(ChatFormatting.RED));

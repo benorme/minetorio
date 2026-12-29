@@ -335,15 +335,23 @@ impl World {
     fn wire_reach(&self, id: EntityId) -> i32 {
         let info = self.ents.info(id).expect("checked by the caller");
         match self.protos.entities[info.proto.idx()].data {
-            EntityData::Pole { wire_reach, .. } => wire_reach,
+            EntityData::Pole { .. } => self.protos.pole_reach(info.proto, info.quality).0,
             EntityData::Device { reach, .. } => reach,
             _ => tune::CIRCUIT_REACH,
         }
     }
-    /// Whether a player may put a wire of either kind between two entities.
+    /// Whether a wire of either kind may be put between two entities: from the
+    /// middle of one pole to that of another, else between the edges of their
+    /// tiles. Measured for thirteen kinds, at every place; only an inserter is a
+    /// tenth of a tile smaller there than here.
     pub(crate) fn within_reach(&self, a: EntityId, b: EntityId) -> bool {
         let (Some(p), Some(q)) = (self.ents.info(a), self.ents.info(b)) else { return false };
-        let (dx, dy) = ((p.pos.x - q.pos.x) as i64, (p.pos.y - q.pos.y) as i64);
+        let (mut dx, mut dy) = ((p.pos.x - q.pos.x).abs() as i64, (p.pos.y - q.pos.y).abs() as i64);
+        if self.pole_of(a).is_none() || self.pole_of(b).is_none() {
+            let (r, s) = (self.rect(p), self.rect(q));
+            dx = ((r.x0 - s.x0 - s.w).max(s.x0 - r.x0 - r.w).max(0) * FX) as i64;
+            dy = ((r.y0 - s.y0 - s.h).max(s.y0 - r.y0 - r.h).max(0) * FX) as i64;
+        }
         let reach = self.wire_reach(a).min(self.wire_reach(b)) as i64;
         dx * dx + dy * dy <= reach * reach
     }

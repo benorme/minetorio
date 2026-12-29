@@ -969,7 +969,8 @@ impl Prototypes {
             }
         }
         self.by_input.sort_unstable();
-        let supply = |e: &EntityProto| if let EntityData::Pole { supply, .. } = e.data { supply } else { 0 };
+        let best = (0..self.qualities.len()).max_by_key(|&q| self.qualities[q].level).map_or(QualityId(0), |q| QualityId(q as u8));
+        self.max_supply = self.entities.iter().map(|(_, e)| self.reach_of_pole(&e.data, best).1).max().unwrap_or(0);
         // --- circuits ---
         let s = &self.signals;
         let sizes = [
@@ -978,7 +979,6 @@ impl Prototypes {
         ];
         let levels: Vec<u32> = self.qualities.iter().map(|q| q.1.level).collect();
         self.signals.index(sizes, &levels);
-        self.max_supply = self.entities.iter().map(|(_, e)| supply(e)).max().unwrap_or(0);
         let hand = |e: &EntityProto| if let EntityData::Inserter { stack_bonus, .. } = e.data { 1 + stack_bonus } else { 1 };
         self.max_hand = self.entities.iter().map(|(_, e)| hand(e)).max().unwrap_or(1);
         // --- world-fix ---
@@ -1008,6 +1008,18 @@ impl Prototypes {
         let from = self.by_input.partition_point(|e| e.0 < item);
         let mut same = self.by_input[from..].iter().take_while(|e| e.0 == item);
         same.find(|e| self.recipes[e.1.idx()].categories & categories != 0).map(|e| e.1)
+    }
+
+    /// How far a pole's wires reach and, from its middle to each side, the square
+    /// it supplies. Each level of quality adds two tiles to the one and one tile to
+    /// the other. Nothing for what is no pole.
+    pub fn pole_reach(&self, proto: EntityProtoId, quality: QualityId) -> (i32, i32) {
+        self.entities.get(proto.idx()).map_or((0, 0), |e| self.reach_of_pole(&e.data, quality))
+    }
+    fn reach_of_pole(&self, data: &EntityData, quality: QualityId) -> (i32, i32) {
+        let EntityData::Pole { wire_reach, supply } = *data else { return (0, 0) };
+        let level = self.qualities.get(quality.idx()).map_or(0, |q| q.level.min(64) as i32);
+        (wire_reach + 2 * level * FX, supply + level * FX)
     }
 
     /// Largest supply reach of any pole.

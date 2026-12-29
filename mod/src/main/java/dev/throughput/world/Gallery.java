@@ -10,6 +10,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.IntStream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -22,8 +24,8 @@ import net.minecraft.world.level.block.state.BlockState;
  * reviewing art without a core. Computed from the shipped models alone, so the
  * server's blocks and the client's pictures agree without talking.
  *
- * <p>From south to north: ground samples, belts with every item, every model in
- * every shape facing north, then every model turned east, south and west.
+ * <p>From south to north: belts that wind, ground samples, belts with every item, every
+ * model in every shape facing north, then every model turned east, south and west.
  */
 public final class Gallery {
 	public static final ResourceKey<Level> DIMENSION = ResourceKey.create(Registries.DIMENSION, Throughput.id("gallery"));
@@ -31,6 +33,14 @@ public final class Gallery {
 	private static final int MARGIN = 24;
 	public static final int BELT_LENGTH = 44;
 	public static final int BELT_Z = 3;
+	/**
+	 * A line of belt that comes out of the ground and turns north, east and south into a splitter, which sends it back
+	 * underground on one side and round two bends on the other: x, z, which of {@link #WOUND}, shape and direction.
+	 */
+	private static final int[][] WINDING = {{0, 2, 1, 1, 4}, {1, 2, 0, 1, 0}, {1, 1, 0, 0, 0}, {1, 0, 0, 2, 4}, {2, 0, 0, 0, 4}, {3, 0, 0, 2, 8}, {3, 1, 2, 0, 8},
+			{3, 2, 0, 2, 12}, {2, 2, 1, 0, 12}, {4, 2, 0, 1, 4}, {5, 2, 0, 1, 0}, {5, 1, 0, 0, 0}};
+	private static final String[] WOUND = {"transport-belt", "underground-belt", "splitter"};
+	private static final int WINDING_Z = 18;
 
 	/** Text on the ground, in tiles; {@code x} is its centre, {@code z} its north edge. */
 	public record Label(String text, float x, float z, int width) {
@@ -47,6 +57,7 @@ public final class Gallery {
 	public final List<ChunkData.Entity> entities = new ArrayList<>();
 	public final List<Label> labels = new ArrayList<>();
 	private final Map<Long, Integer> covered = new HashMap<>();
+	private final Map<String, BlockPos> windings = new TreeMap<>();
 	private final int north;
 
 	public static synchronized Gallery get() {
@@ -102,6 +113,23 @@ public final class Gallery {
 
 		int z = rows(turned, rows(upright, 0) - 2);
 		this.north = z - MARGIN;
+		List<String> tiers = this.protos.stream().map(Protos.EntityProto::name).filter(n -> n.endsWith(WOUND[0])).toList();
+
+		for (int i = 0; i < tiers.size(); i++) {
+			int x = i * 9 - tiers.size() * 9 / 2;
+			this.windings.put(tiers.get(i), new BlockPos(x, 0, WINDING_Z));
+
+			for (int[] w : WINDING) {
+				String name = tiers.get(i).replace(WOUND[0], WOUND[w[2]]);
+				int proto = IntStream.range(0, this.protos.size()).filter(k -> this.protos.get(k).name().equals(name)).findFirst().orElseThrow();
+				place(new Exhibit(proto, w[3], w[4]), x + w[0], WINDING_Z + w[1]);
+			}
+		}
+	}
+
+	/** Belts that wind, by name, and the tile at the north-west corner of each: three deep, six wide. */
+	public Map<String, BlockPos> windings() {
+		return this.windings;
 	}
 
 	/** Packs exhibits into rows going north from {@code z}; returns the last row's edge. */

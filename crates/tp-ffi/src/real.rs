@@ -435,6 +435,12 @@ impl Core for Real {
                     w.u32(if v.is_colour { v.colour } else { u32::MAX });
                 })
             }
+            TABLE_PLACES => table(p.signals.places.iter().map(|at| (p.signals.groups.get(at.group as usize).map_or("", |g| g), at)), |w, _, at| {
+                w.u8(at.kind);
+                w.u16(at.index);
+                w.u16(at.group);
+                w.u16(at.row);
+            }),
             TABLE_SHOTS => table(p.combat.shots.iter().map(|s| ("", s.look)), |w, _, look| w.u8(look)),
             TABLE_FLUIDS => table(rows(&p.fluids), |w, _, f| {
                 let milli = |t: f64| f2i(t * 1000.0).clamp(i32::MIN as i64, i32::MAX as i64) as i32;

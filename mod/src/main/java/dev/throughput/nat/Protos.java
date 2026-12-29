@@ -119,6 +119,13 @@ public final class Protos {
 	public record SignalProto(String name, SignalKind kind, int index, int special, int colour) {
 	}
 
+	/**
+	 * Where something stands in the lists a player picks from, which are in this order; groups and rows are counted over all of it.
+	 * {@code name} is the group's.
+	 */
+	public record Place(String name, SignalKind kind, int index, int group, int row) {
+	}
+
 	public final List<TileProto> tiles;
 	public final List<ItemProto> items;
 	public final List<EntityProto> entities;
@@ -131,6 +138,7 @@ public final class Protos {
 	public final List<ForceProto> forces;
 	/** By signal id divided by the number of qualities. Empty if the core does not list them. */
 	public final List<SignalProto> signals;
+	public final List<Place> places;
 	/** Of each kind of shot, what it is to look like, a {@code Layout.LOOK_*}. */
 	public final List<Integer> looks;
 	/** Qualities from the lowest level up: the remainder of a signal id. */
@@ -159,6 +167,7 @@ public final class Protos {
 		this.forces = rows(w.protoTable(Layout.TABLE_FORCES), (n, s) -> new ForceProto(n, (u8(s, 0) & 1) != 0));
 		this.signals = rows(w.protoTable(Layout.TABLE_SIGNALS), (n, s) -> new SignalProto(n, SignalKind.values()[u8(s, 0)], id16(s, 1), u8(s, 3),
 				s.get(Layout.I32, 4)));
+		this.places = rows(w.protoTable(Layout.TABLE_PLACES), (n, s) -> new Place(n, SignalKind.values()[u8(s, 0)], id16(s, 1), id16(s, 3), id16(s, 5)));
 		this.looks = rows(w.protoTable(Layout.TABLE_SHOTS), (n, s) -> u8(s, 0));
 		this.ranked = IntStream.range(0, this.qualities.size()).boxed().sorted(Comparator.comparing(q -> this.qualities.get(q).level())).toList();
 

@@ -10,6 +10,7 @@ import dev.throughput.nat.Frame;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
+import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.Seen;
 import dev.throughput.nat.SectionFrame;
@@ -27,6 +28,7 @@ import dev.throughput.world.Terrain;
 import dev.throughput.world.Tiles;
 import dev.throughput.world.Volume;
 import dev.throughput.world.WorldSync;
+import dev.throughput.world.SimMenu;
 import java.io.IOException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
@@ -1065,8 +1067,19 @@ public final class SimHost implements AutoCloseable {
 					Layout.AC_SET_SPLITTER, Layout.AC_SET_INSERTER, Layout.AC_WIRE_SIGNAL, Layout.AC_WIRE_COPPER, Layout.AC_SET_CONTROL,
 					Layout.AC_SET_COMBINATOR, Layout.AC_SET_DEVICE, Layout.AC_SET_FILTERING, Layout.AC_SET_PUMP_FILTER, Layout.AC_SET_REQUESTS,
 					Layout.AC_SET_REQUEST_RULES, Layout.AC_SET_STORAGE_FILTER, Layout.AC_MARK_DECONSTRUCT, Layout.AC_SET_STOP,
-					Layout.AC_SET_SCHEDULE, Layout.AC_SET_TRAIN_MANUAL, Layout.AC_SEND_TRAIN, Layout.AC_PART_TRAIN, Layout.AC_JOIN_TRAIN -> {
+					Layout.AC_SET_SCHEDULE, Layout.AC_SET_TRAIN_MANUAL, Layout.AC_SEND_TRAIN, Layout.AC_PART_TRAIN, Layout.AC_JOIN_TRAIN,
+					Layout.AC_SET_PRIORITY, Layout.AC_LAUNCH_ROCKET, Layout.AC_SET_SILO,
+					Layout.AC_SET_SPACE_REQUESTS, Layout.AC_SET_COLLECTOR -> {
 				if (mayTouch(player, b.getInt())) {
+					send(player, action);
+				}
+			}
+			case Layout.AC_SET_PLATFORM_SCHEDULE, Layout.AC_SET_PLATFORM_PAUSED, Layout.AC_SEND_PLATFORM -> {
+				// They name the platform, and are given at its hub.
+				EntityDetail hub = player.containerMenu instanceof SimMenu m && mayTouch(player, m.entity) ? entity(m.entity) : null;
+				Part.Ship ship = hub == null ? null : hub.part(Part.SHIP);
+
+				if (ship != null && ship.id() == b.getInt()) {
 					send(player, action);
 				}
 			}
@@ -1452,7 +1465,7 @@ public final class SimHost implements AutoCloseable {
 	}
 
 	/** The number of the force a player belongs to. */
-	int force(ServerPlayer player) {
+	public int force(ServerPlayer player) {
 		return forceOf(player);
 	}
 

@@ -3,12 +3,13 @@
 #
 #     scripts/try.sh <commit> <line>...
 #     scripts/try.sh land/belts-carry "game -Ponly=PlacingClientTest" "java" "rust -p tp-sim -p tp-ffi"
+#     scripts/try.sh land/belts-carry "windows java" "intel-mac rust"
 #
 # Logs and pictures land in local/try/<name>/<line's number>/. Ends with 0 if all passed. The commit becomes public.
 # Not there: the owner's factory, Factorio, a graphics chip. So no real save, no measuring of time.
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
-[ $# -ge 2 ] || { sed -n '2,8p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,9p' "$0"; exit 2; }
 # Looked up where the caller stands, so that HEAD is theirs. All checkouts share one store.
 commit=$(git rev-parse --verify "$1^{commit}") || exit 2
 shift

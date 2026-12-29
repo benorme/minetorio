@@ -30,6 +30,12 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 	/** The recipes a player may set here, researched ones only. Missing where a machine finds its own. */
 	public static final Part<List<Integer>> RECIPES = new Part<>(Layout.PART_RECIPES, in -> in.list(Bytes.In::u16));
 
+	public static final Part<Silo> SILO = new Part<>(Layout.PART_SILO, Silo::read);
+	public static final Part<Turret> TURRET = new Part<>(Layout.PART_TURRET, Turret::read);
+	public static final Part<Dock> DOCK = new Part<>(Layout.PART_DOCK, Dock::read);
+	public static final Part<Ship> SHIP = new Part<>(Layout.PART_PLATFORM, Ship::read);
+	public static final Part<Collector> COLLECTOR = new Part<>(Layout.PART_COLLECTOR, Collector::read);
+
 	/** {@code works} is false while its condition holds it. */
 	public record Control(boolean works, Circuit.Control settings) {
 		static Control read(Bytes.In in) {
@@ -149,6 +155,60 @@ public record Part<T>(int tag, Function<Bytes.In, T> read) {
 	public record Research(int current, List<Integer> queue, List<TechState> techs) {
 		static Research read(Bytes.In in) {
 			return new Research(in.id16(), in.list(Bytes.In::u16), in.list(TechState::read));
+		}
+	}
+
+	/** {@code item} is what an automatic one is to bring, -1 for nothing; {@code overhead} are the platforms it can reach. */
+	public record Silo(int rocket, int readyIn, int parts, int need, boolean automatic, int item, int quality, List<Platform> overhead) {
+		public static final int RAISING = 1;
+		public static final int READY = 2;
+
+		static Silo read(Bytes.In in) {
+			return new Silo(in.u8(), in.i32(), in.i32(), in.i32(), in.bool(), in.id16(), in.u8(), in.list(i -> new Platform(i.i32(), i.string())));
+		}
+	}
+
+	public record Platform(int id, String name) {
+	}
+
+	/** {@code first} are the things it shoots at before all others, or with {@code only} the only ones; {@code foes} what can be named there. */
+	public record Turret(int rounds, boolean aims, boolean empty, long health, long full, boolean only, List<Integer> first, List<Integer> foes) {
+		static Turret read(Bytes.In in) {
+			return new Turret(in.i32(), in.bool(), in.bool(), in.i64(), in.i64(), in.bool(), in.list(Bytes.In::u16), in.list(Bytes.In::u16));
+		}
+	}
+
+	/** Of a hub or landing pad. {@code place} is where it is, -1 on the way; {@code waiting} has arrived and found no room. */
+	public record Dock(boolean hub, int place, List<Requests.Section> sections, List<Requests.Filter> waiting) {
+		static Dock read(Bytes.In in) {
+			return new Dock(in.bool(), in.id16(), in.list(Requests.Section::readDock), in.list(i -> {
+				int key = i.i32();
+				return new Requests.Filter(key & 0xFFFF, key >> 16 & 0xFF, i.i32(), Requests.NO_MAX);
+			}));
+		}
+	}
+
+	/**
+	 * The platform a hub is of. {@code place} is where it is, -1 on the way {@code ahead}, of which {@code done} in 1/2^32 is
+	 * behind it; {@code speed} in 1/2^32 of a distance unit a tick; {@code current} is a row of its orders.
+	 */
+	public record Ship(int id, String name, int state, boolean paused, int place, int ahead, long done, long speed, long mass, long thrust, int current,
+			Schedule schedule) {
+		public static final List<String> STATES = List.of("Waiting", "About to leave", "On its way", "Paused", "No orders", "No way there", "No thrust",
+				"Not built yet", "Asked for", "Coming up");
+		public static final int NO_WAY = 5;
+		public static final int NO_THRUST = 6;
+
+		static Ship read(Bytes.In in) {
+			return new Ship(in.i32(), in.string(), in.u8(), in.bool(), in.id16(), in.id16(), Integer.toUnsignedLong(in.i32()), in.i64(), in.i64(), in.i64(), in.i32(),
+					Schedule.readPlatform(in));
+		}
+	}
+
+	/** {@code chunks} are those it takes, unless it takes {@code any}. */
+	public record Collector(int arms, int out, boolean any, List<Integer> chunks) {
+		static Collector read(Bytes.In in) {
+			return new Collector(in.i32(), in.i32(), in.bool(), in.list(Bytes.In::u16));
 		}
 	}
 

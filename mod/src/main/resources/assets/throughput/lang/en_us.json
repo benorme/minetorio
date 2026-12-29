@@ -97,6 +97,7 @@
 	"screen.throughput.toolbar.row": "Row %s",
 	"screen.throughput.toolbar.row.take": "Click to take it in hand",
 	"screen.throughput.toolbar.row.above": "Right click to show it above",
+	"key.throughput.research": "Research",
 	"key.throughput.small_map": "Show or hide the small map",
 	"key.throughput.free_mouse": "Free the mouse",
 	"key.throughput.statistics.others": "Shift + %s opens Other Players",

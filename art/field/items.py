@@ -53,10 +53,10 @@ BEND = {0: "straight", 1: "fed from the west only: a curve", 2: "fed from the ea
 ITEM_Y = {"item_y": "height at which items lie"}
 SCROLL = "The strips scroll with belt speed; a stopped belt takes the `stopped` texture."
 for key, era, design, caption in (
-        ("transport-belt", EARLY, "bw-field", "Quarry belt on riveted steel channel; one mark across the rail top"),
-        ("fast-transport-belt", MIDDLE, "fp-belt-tiers", "Welded mine conveyor; galvanised cap, two cream marks, one broad skid"),
-        ("express-transport-belt", LATE, "bw-field", "Quarry belt in a sealed rail; three marks across its top"),
-        ("turbo-transport-belt", LATE, "fp-belt-tiers", "Linear-motor conveyor; finned motors hung outside a steel hull")):
+        ("transport-belt", EARLY, "fp-belt-bends", "Quarry belt on riveted steel channel; one mark across the rail top"),
+        ("fast-transport-belt", MIDDLE, "fp-belt-bends", "Welded mine conveyor; galvanised cap, two cream marks, one broad skid"),
+        ("express-transport-belt", LATE, "fp-belt-bends", "Quarry belt in a sealed rail; three marks across its top"),
+        ("turbo-transport-belt", LATE, "fp-belt-bends", "Linear-motor conveyor; finned motors hung outside a steel hull")):
     item(key, "belts", (1, 1), era, design, caption, tiles=True, shapes=BEND, attach=ITEM_Y, notes=SCROLL)
 for key, era, caption in (
         ("underground-belt", EARLY, "Riveted drift portal: striped lip goes in, motor on top comes out"),

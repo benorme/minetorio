@@ -558,6 +558,24 @@ one read.
 **Several networks.** A member covered by poles of `k` networks is divided equally between them,
 to the micro-joule. Its clock is the mean of theirs, kept once per set of networks and class.
 
+**Wires that make themselves** (`tp-sim/src/power.rs`). A new pole looks at the poles in reach,
+the shorter of the two reaches counting, from the nearest outwards. It leaves out one that has
+five wires, and one that is wired to a pole it has chosen already; it stops at five. Of two
+equally far away the one in the upper cell of 2 x 2 tiles comes first, then the one further left,
+in one cell the newer. `World::wires_for` answers this for a pole that is not there yet.
+When a pole goes, those it was wired to are taken in pairs, the closest pair first, and wired if
+they are in reach of each other, not wired yet, not both wired to a third, and neither has five
+wires; copper, red and green each for themselves. This is done before the pole is taken off, so
+the network stays the one it is. Nothing but a pole leaves such wires behind. Both rules were read
+off recordings of the real game and are held against them (`tp-import/tests/poles.rs`): 7,350 new
+poles and 2,660 removals the same wire for wire; with combinators and switches 2,119 of 2,128,
+the rest being ties between two sides of one of them. A level of quality gives a pole two tiles of
+wire and one tile of area to each side. Wires reach from middle to middle between poles, else from
+edge to edge of the tiles.
+
+**Who is supplied.** Whoever has a part of its tiles inside the square round the middle of a pole;
+touching it is not enough. The same as in the game in all of 73,648 recorded placements.
+
 **Re-homing.** After a merge, split or pole change the world puts every affected consumer on the
 clock it belongs on and shifts its jobs by the difference between the two clocks. It works from
 the clock table, not from `Power::drain_rehomed`, which reports only members whose clock *value*
@@ -575,6 +593,10 @@ surface runs its electric machines on the world clock, without a network.
 
 - All generators have the same priority (`tp-sim/src/power.rs`, `add_generator(1)`), so the
   crate's tiers are unused.
+- Agricultural towers, fusion reactors and their generators, lightning rods and collectors, and
+  railgun turrets take no part in a network.
+- The game joins the two sides of a switch if both hung on a pole that goes; here they stay apart.
+- A pole cannot be put in the place of another, which in the game keeps the wires.
 
 **Meters.** A network adds up what it wanted, got, could have given, stored and gave, exactly,
 with a change in constant time and nothing to do while it rests. A member may carry a *tag*, its
@@ -634,7 +656,7 @@ from `charted.jsonl`; a bundle without it counts all its land as seen by the sid
 asks for any of this. Sides that are friends do not share it yet; `Seen::of` is where they would. In an ordinary world
 nothing is told: the core knows no land there, and a map has to take it from Minecraft.
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 50), the prototype
+**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 51), the prototype
 tables, every hashed field, pending actions and undrained events, and a hash of all of it.
 `load` refuses any other version; there is no migration, so re-import. Bump the version on any
 change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
@@ -649,7 +671,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 40)
+## 12. C ABI (`tp-ffi`, version 47)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -979,6 +1001,10 @@ opened last counts. From then on every new world, of either kind, begins by them
 - *What is known.* Nothing in a Survival world. In a Creative one every technology that opens something (`TechProto::opens`),
   whether the file knows it or not, and none that only makes things faster or richer: all can be built, and runs at its plain
   speed. The copy of a save knows exactly what the save does.
+  The original's own `research_all_technologies` gives bonuses too, one level of each technology that has no last one. Measured in 2.1.28
+  on a new side: mining +30 %, laboratories +250 % speed and +10 % productivity, robots +370 % speed and 3 more to carry, hands of
+  ordinary arms 3 and of bulk arms 11 more, belts 3 more to a stack, 10 % on 18 recipes. Ours leaves those out on purpose; the
+  cheat console and the map editor were not tried.
 - *Without rules* no core runs. The first time on a computer the player is told what to do, and `/throughput` says it
   again. That command is open to everybody and tells in a few lines what one can do here. The owner of a world may
   `start` and `open` without cheats as long as nothing has been built. `SimHost.file` says in plain words why a name is
@@ -1014,7 +1040,7 @@ water, woods, cliffs, rocks and nests made up by the core (§24), nothing built.
 - *Digging by hand* (`Dig`, `BlockStateMixin`): ore lies on the ground, so one digs at the ground under it; a bare hand has a piece in two
   seconds, a pickaxe is quicker, whatever block the ground is made of. The core has it counted (`SetOre`); the ground stays until the
   tile is used up. Not uranium or oil, and not in Creative. So it is in every land of the core's own, imported ones too.
-- *Finding ore* is as in Minecraft's own hills: `/throughput field` and `Sites.fields` answer here too, from the same generator that
+- *Finding ore* is left to the eye and the map, as in the original: nobody is told of it unasked. `Sites.fields` answers here as in Minecraft's own hills, from the same generator that
   the core opens the land with (`FactoryLand`). What lies in a lake is left out, and so is, on the way to the nearest, what is mined out.
 
 **Machines in an ordinary world.** A factory needs no world of its own.
@@ -1056,11 +1082,12 @@ water, woods, cliffs, rocks and nests made up by the core (§24), nothing built.
   share of the usual yield, and `Lode` looks further down only where there is no field. From then on the core counts; a
   tile used up (`OreGone`, which says what ore it was) becomes the bare ground, or when its chunk loads next (`Spent`). Uranium and oil take a drill.
 - *Wells of oil* lie in a ring of gravel, on which no tree grows: there is room for a pumpjack, and one sees them from above.
-- *Finding one.* `/throughput field` tells everybody how far and in which direction the nearest iron, copper, coal and stone lie, past
+- *Finding one* is left to the eye and the map, as in the original: no message names ore, its direction or how far it is. `/throughput field`,
+  which only a development environment has, tells our tests where the nearest iron, copper, coal and stone lie, past
   those that are mined out as far as loaded land shows it. Uranium and oil take cheats: they are to be found. Land nobody has
   asked about takes some milliseconds a field to look into, so that is done on a background thread. `Sites.fields` gives the
   fields of an area with kind, middle, size and amount, for a map; which of them somebody has been near is for the map to know.
-  Who comes into such land in Survival for the first time is told of the command in one line.
+  Who comes into such land in Survival for the first time is told in one line which key makes machines by hand.
 - *Digging a field by hand* (`Dig`) puts a piece into the bag and takes one unit from the tile; the block stays, and with the last unit
   the whole tile becomes bare ground. If the core has the tile, it counts (`SetOre`). If not, the blocks do, without anything
   saved: a tile goes down a step with the chance of one in the units between the two steps, so on the whole it gives
@@ -1116,10 +1143,25 @@ thread that draws waits for the core: entity details are fetched by a reader thr
 somebody looks at, statistics are published by the tick thread, and chunk reads happen on
 meshing threads or in the background.
 
-**Screens.** `SimScreen` does the work every machine screen shares (slots, clicks, drags,
-tooltips) and shows the sim as it is. Nothing moves until the sim has moved it. Chests and
-crafters have screens of their own; every other class gets `MachineScreen`, built from status,
-inventories and facts. A new screen is one more case in `SimScreens`.
+**Screens.** All machines have one frame, `SimScreen`: what the player carries on a plate at the
+left, the machine at its right, or below each other where the window is narrow. At the top of the
+machine's plate stand its name, small buttons for its other pages and the cross; below them the
+state as a dot and a word, the same as in the line one sees when looking at it (`Interaction.hud`),
+and a live picture of the machine (`MachinePicture`, drawn as in the world). A screen only lays
+out what is special (`main`, with `Ui`): the frame measures it, grows with the window, makes the
+picture smaller, and scrolls what is still too much. An inventory a screen forgets is put below
+the rest, so that no slot can vanish; `ScreensClientTest` holds the slots on the screen of one
+machine of each kind against the core's (`tp-cli showroom` builds that field). The look is
+Minecraft's: `Grey` draws plates, slots and buttons. `Facts` turns facts into words; the core's
+numbers for networks, tracks and places are never shown.
+
+A screen shows the sim as it is, and nothing moves until the sim has moved it. A setting is sent
+as an action made from the newest answer of the core, one at a time (`edit`, `change`), and
+`SimHost.push` lets through what the player may touch. Every class without a screen of its own
+gets `MachineScreen`, built from status, inventories and facts; a new one is one more case in
+`SimScreens`. Requests are laid out by `Wanted`, for chests and hubs, orders by `OrdersPage`,
+for trains and platforms, and whatever is chosen from a list by `Picker`, with the groups and rows
+of the prototypes (`TABLE_PLACES`) and the names of the player's own export.
 
 **The toolbar** is Minecraft's own and part of the bag; ours are only wishes laid over it (`docs/TOOLBAR.md`).
 A player has ten rows of nine places, kept with them on the server (`Rows`) and sent to nobody else; the server
@@ -1141,6 +1183,8 @@ window's pixels. Beside it Minecraft's own marks of effects move to the left. It
   from the start beside another mod with such a map. In a very small window only the buttons are left.
 - *Buttons* (`Buttons`) stand below it in one ordered list. A button presses its key, and one whose key does not exist is left out.
   The order is from memory of the original, not checked.
+- *Research* (`ResearchScreen`, on Y, for T is the game's chat) is the page a lab has on a plate of its own, from anywhere. A strip below the
+  map (`Strip`) says what is being researched and how far it is, asked for once a second, and leads there too.
 - `FreeMouse`, on the key left of the 1, frees the mouse for map and buttons while the game goes on; the wheel then brings the map closer.
 - *Ore of ordinary worlds* needs nothing of its own: fields are blocks at the surface with a colour on maps, so they show where the
   game has loaded them and nobody learns of others.

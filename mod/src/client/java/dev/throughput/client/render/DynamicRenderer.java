@@ -2192,6 +2192,27 @@ public final class DynamicRenderer {
 		to[at + 13] = tint;
 	}
 
+	/** How a thing looks at this moment: each part's transform, 12 numbers to a part, for the thing standing at nought. */
+	record Look(BakedTpModel model, int shape, boolean works, boolean powered, float[] parts) {
+	}
+
+	/** As it is seen in the world, or at rest if it is not in view. */
+	Look look(ChunkData.Entity e, BakedTpModel model) {
+		Live l = null;
+
+		for (Chunk c : this.chunks.values()) {
+			l = l == null ? c.live.get(e.id()) : l;
+		}
+
+		if (l == null || l.model != model) {
+			l = new Live(e, model, Layout.CLASS_INERT, 0, null);
+			l.works = true;
+		}
+
+		pose(model, l, 0, 0, 0, model.turns(e.dir()));
+		return new Look(model, l.shape, l.works, l.power != 0, Arrays.copyOf(this.world, model.model.parts().size() * 12));
+	}
+
 	/** Finds where an arm holds its item; false if it has no hand. */
 	private boolean hand(Live l) {
 		TpModel.Hand h = l.model.model.hand();

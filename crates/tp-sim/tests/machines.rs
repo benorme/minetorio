@@ -584,6 +584,25 @@ fn drill_productivity_comes_from_research() {
     assert_eq!(d.count(bin, role::MAIN, "murk-lump") as u64, made(&d, "murk-lump"));
 }
 
+/// What the bar of a drill shows that finds no room for a piece: nothing yet of the next
+/// one, and it stays so. In the original it is one tick.
+#[test]
+fn a_drill_without_room_stands_at_the_start() {
+    let mut d = Driver::new(t::protos());
+    d.build("auger-coal", 0, 1);
+    d.build("bin", 1, 0);
+    d.ore(0, 1, 3, 3, 1000);
+    d.run(1);
+    let (auger, bin) = (d.at(1, 2), d.at(1, 0));
+    d.act(ActionKind::SetBar { entity: bin, role: role::MAIN, bar: 0 });
+    d.put(auger, role::FUEL, "peat-brick", 5);
+    d.run(500);
+    let v = d.world.drill_view(auger).unwrap();
+    assert_eq!((v.state, v.dig_len, v.progress), (DrillState::OutputFull, 120 << 20, 0));
+    d.run(500);
+    assert_eq!((d.world.drill_view(auger), d.count(bin, role::MAIN, "murk-lump")), (Some(v), 0));
+}
+
 #[test]
 fn coal_drills_burn_and_ask_for_fuel() {
     let mut d = Driver::new(t::protos());

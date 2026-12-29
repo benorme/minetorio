@@ -10,6 +10,7 @@ mod circuit;
 // --- importer ---
 mod shared;
 
+use crate::control::WireEnd;
 use crate::entity::{Class, EntityInfo};
 use crate::job::{ClockId, Clocks};
 use crate::proto::*;
@@ -18,6 +19,7 @@ use crate::tune;
 use crate::world::World;
 use std::collections::BTreeMap;
 use tp_base::*;
+use tp_circuit::Wire;
 use tp_power::{MemberId, NetId, PoleId, Power};
 
 /// Consumer classes by [`crate::extras::priority`].
@@ -189,10 +191,7 @@ impl World {
 
     fn pole_reach(&self, id: EntityId) -> (i32, i32) {
         let info = self.ents.info(id).expect("a pole");
-        match self.protos.entities[info.proto.idx()].data {
-            EntityData::Pole { wire_reach, supply } => (wire_reach, supply),
-            _ => (0, 0),
-        }
+        self.protos.pole_reach(info.proto, info.quality)
     }
     pub(crate) fn pole_of(&self, id: EntityId) -> Option<PoleId> {
         match self.ents.locate(id)? {
@@ -274,8 +273,9 @@ impl World {
         self.drop_reported_jumps();
     }
 
-    /// What a machine draws in its present state.
-    fn draw_of(&self, id: EntityId) -> u64 {
+    /// What a machine draws in its present state at full satisfaction, idle part
+    /// included, in micro-joules per tick.
+    pub fn draw_of(&self, id: EntityId) -> u64 {
         match self.ents.locate(id) {
             Some((Class::Crafter, i)) => self.crafter_draw(i),
             Some((Class::Inserter, i)) => self.inserter_draw(i),
@@ -402,30 +402,88 @@ impl World {
         v
     }
 
-    /// Wire a new pole to the nearest pole in reach of each network it is not
-    /// in yet.
+    /// Wire a new pole to those round it.
     pub(crate) fn auto_wire(&mut self, id: EntityId) {
         let info = *self.ents.info(id).expect("a pole");
-        let (reach, _) = self.pole_reach(id);
-        let r = TileRect::footprint(info.pos, (1, 1)).grown(reach / FX + 1);
-        let mut near: Vec<(i64, EntityId)> = vec![];
-        for e in self.surfaces[info.surface.idx()].poles_near(r) {
-            let d = self.wire_length(id, e);
-            if e != id && d <= sq(reach.min(self.pole_reach(e).0)) {
-                near.push((d, e));
+        let pole = self.pole_of(id).expect("a pole");
+        for e in self.wires_for(info.surface, info.pos, info.proto, info.quality, id) {
+            let other = self.pole_of(e).expect("a pole");
+            self.grid.net.connect(pole, other);
+            self.sync_net(self.grid.net.network_of(pole));
+        }
+    }
+
+    /// The poles that one of this kind gets a wire to if it is put down here. Not
+    /// `but`, which is the new one itself once it stands.
+    ///
+    /// From the nearest outwards, leaving out one that has its fill of wires and
+    /// one that is wired to a pole already chosen. Of two equally far away the one
+    /// in the earlier cell of 2 x 2 tiles comes first, row by row, and in one cell
+    /// the newer one. Held against the game's own choice for some 6,800 poles.
+    pub fn wires_for(&self, surface: SurfaceId, pos: Pos, proto: EntityProtoId, quality: QualityId, but: EntityId) -> Vec<EntityId> {
+        let (reach, _) = self.protos.pole_reach(proto, quality);
+        let r = TileRect::footprint(pos, (1, 1)).grown(reach / FX + 1);
+        let mut near = vec![];
+        for e in self.surfaces[surface.idx()].poles_near(r) {
+            let at = self.ents.info(e).expect("listed pole").pos;
+            let d = sq(at.x - pos.x) + sq(at.y - pos.y);
+            if e != but && d <= sq(reach.min(self.pole_reach(e).0)) {
+                near.push((d, at.y.div_euclid(2 * FX), at.x.div_euclid(2 * FX), std::cmp::Reverse(e)));
             }
         }
         near.sort_unstable();
-        let pole = self.pole_of(id).expect("a pole");
-        let mut wires = 0;
-        for (_, e) in near {
+        let (net, mut got) = (&self.grid.net, Vec::<EntityId>::with_capacity(tune::AUTO_WIRES));
+        for (.., std::cmp::Reverse(e)) in near {
             let other = self.pole_of(e).expect("a pole");
-            if wires < tune::AUTO_WIRES && self.grid.net.network_of(pole) != self.grid.net.network_of(other) {
-                self.grid.net.connect(pole, other);
-                self.sync_net(self.grid.net.network_of(pole));
-                wires += 1;
+            if net.wires(other).count() < tune::AUTO_WIRES && !net.wires(other).any(|p| got.contains(&self.grid.pole_owner[p.idx()])) {
+                got.push(e);
+                if got.len() == tune::AUTO_WIRES {
+                    break;
+                }
             }
         }
+        got
+    }
+
+    /// A pole is about to go: wire those it was wired to with each other, so that
+    /// what ran through it still does, copper, red and green alike. Pair by pair,
+    /// the closest first: two within reach of each other that are neither wired
+    /// already nor both to a third, and neither has its fill. This is what the game
+    /// does, whether a pole is mined, taken by a robot or shot, and for poles only.
+    /// It also joins the two sides of one switch if both hung on the pole; ours
+    /// cannot, as that wire is what a closed switch is.
+    ///
+    /// Before the pole is taken off, so a network stays the one it is where it can.
+    pub(crate) fn bridge(&mut self, id: EntityId) {
+        let lines: Vec<_> = self.wire_ends(id).chain(self.copper_ends(id)).filter(|w| w.b.0 != id).collect();
+        for colour in [None, Some(Wire::Red), Some(Wire::Green)] {
+            let mut ends: Vec<WireEnd> = lines.iter().filter(|w| w.colour == colour).map(|w| w.b).collect();
+            ends.sort_unstable();
+            ends.dedup();
+            let mut pairs = vec![];
+            for (i, &a) in ends.iter().enumerate() {
+                let others = ends[i + 1..].iter().filter(|b| b.0 != a.0 || colour.is_some());
+                pairs.extend(others.map(|&b| (self.wire_length(a.0, b.0), a, b)));
+            }
+            pairs.sort_unstable();
+            for (_, a, b) in pairs {
+                let (of_a, of_b) = (self.wires_at(a, colour, id), self.wires_at(b, colour, id));
+                let full = of_a.len().max(of_b.len()) >= tune::AUTO_WIRES;
+                if full || of_a.contains(&b) || of_a.iter().any(|e| of_b.contains(e)) {
+                    continue;
+                }
+                match colour {
+                    None => drop(self.copper_wire(a, b, true, true)),
+                    Some(c) => drop(self.signal_wire(a, b, c, true, true)),
+                }
+            }
+        }
+    }
+
+    /// The other ends of the wires of one colour at an end, but for those at `but`.
+    fn wires_at(&self, end: WireEnd, colour: Option<Wire>, but: EntityId) -> Vec<WireEnd> {
+        let all = self.wire_ends(end.0).chain(self.copper_ends(end.0));
+        all.filter(|w| w.a == end && w.colour == colour && w.b.0 != but).map(|w| w.b).collect()
     }
 
     /// Whatever has a wire to this entity, copper or not.

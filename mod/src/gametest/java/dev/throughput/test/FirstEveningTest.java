@@ -533,10 +533,10 @@ public final class FirstEveningTest implements FabricClientGameTest {
 		String label = recipeLabel(name);
 		int before = has(name);
 		hands();
-		until("one can make " + label, 10, () -> this.context.computeOnClient(mc -> ((HandScreen) mc.gui.screen()).buttonCentre(label)) != null);
+		turnsTo(label);
 
 		for (int i = 0; i < clicks; i++) {
-			click(this.context.computeOnClient(mc -> ((HandScreen) mc.gui.screen()).buttonCentre(label)), InputConstants.MOUSE_BUTTON_LEFT);
+			click(button(label), InputConstants.MOUSE_BUTTON_LEFT);
 		}
 
 		until(label + " is made " + clicks + " times", 30 + clicks * 20, () -> has(name) >= before + clicks && this.context.computeOnClient(mc -> Hands.now().jobs().isEmpty()));
@@ -1164,6 +1164,7 @@ public final class FirstEveningTest implements FabricClientGameTest {
 		click(button("Choose"), InputConstants.MOUSE_BUTTON_LEFT);
 		this.context.waitTicks(4);
 		shot("assembler-choose");
+		turnsTo(recipeLabel("automation-science-pack"));
 		click(button(recipeLabel("automation-science-pack")), InputConstants.MOUSE_BUTTON_LEFT);
 		this.context.waitTicks(10);
 		quick("copper-plate");
@@ -1177,6 +1178,18 @@ public final class FirstEveningTest implements FabricClientGameTest {
 	}
 
 	private double[] button(String name) {
-		return this.context.computeOnClient(mc -> mc.gui.screen() instanceof SimScreen s ? s.buttonCentre(name) : null);
+		return this.context.computeOnClient(mc -> mc.gui.screen() instanceof SimScreen s ? s.buttonCentre(name)
+				: mc.gui.screen() instanceof HandScreen h ? h.buttonCentre(name) : null);
+	}
+
+	/** Through the groups of recipes, until this one is there. */
+	private void turnsTo(String recipe) {
+		until("the recipes are there", 10, () -> button("group 1") != null || button(recipe) != null);
+
+		for (int i = 1; button(recipe) == null && button("group " + i) != null; i++) {
+			click(button("group " + i), InputConstants.MOUSE_BUTTON_LEFT);
+		}
+
+		check(button(recipe) != null, "one can make " + recipe);
 	}
 }

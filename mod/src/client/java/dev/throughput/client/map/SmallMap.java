@@ -5,6 +5,7 @@ import dev.throughput.Throughput;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.SimClient;
 import dev.throughput.client.ThroughputClient;
+import dev.throughput.client.screen.ResearchScreen;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.Seen;
@@ -208,6 +209,7 @@ public final class SmallMap {
 			sim = any;
 		}
 
+		Strip.tick(ThroughputClient.any());
 		now++;
 		int cx = Scale.chunk(mc.player.getBlockX());
 		int cz = Scale.chunk(mc.player.getBlockZ());
@@ -464,11 +466,37 @@ public final class SmallMap {
 	/** Where the buttons begin. */
 	private static int under(int height) {
 		int side = side(height);
-		return side == 0 ? MARGIN : side + 2 * MARGIN;
+		return side == 0 ? MARGIN : side + 2 * MARGIN + (Strip.shown() ? Strip.HIGH + 1 : 0);
+	}
+
+	/** Whether the mouse is on the strip below the map. */
+	private static boolean strip(double x, double y) {
+		Minecraft mc = Minecraft.getInstance();
+		int side = side(mc.getWindow().getGuiScaledHeight());
+		int left = mc.getWindow().getGuiScaledWidth() - MARGIN - side;
+		int top = side + MARGIN + 3;
+		return side > 0 && Strip.shown() && x >= left - 2 && x < left + side + 2 && y >= top && y < top + Strip.HIGH;
 	}
 
 	static boolean click(Minecraft mc, double x, double y) {
+		if (strip(x, y)) {
+			Buttons.press(mc, ResearchScreen.KEY);
+			return true;
+		}
+
 		return Buttons.click(mc, x, y, mc.getWindow().getGuiScaledWidth() - MARGIN, under(mc.getWindow().getGuiScaledHeight()));
+	}
+
+	/** For tests: what the strip below the map says is being researched. */
+	public static @Nullable String research() {
+		return Strip.says();
+	}
+
+	/** For tests: the middle of that strip in the interface's units. */
+	public static int[] researchAt() {
+		Minecraft mc = Minecraft.getInstance();
+		int side = side(mc.getWindow().getGuiScaledHeight());
+		return new int[] {mc.getWindow().getGuiScaledWidth() - MARGIN - side / 2, side + MARGIN + 3 + Strip.HIGH / 2};
 	}
 
 	/** For tests: the middle of a button in the interface's units. */
@@ -526,6 +554,11 @@ public final class SmallMap {
 
 		int left = g.guiWidth() - MARGIN - side;
 		int top = MARGIN;
+
+		if (Strip.shown()) {
+			Strip.draw(g, left, top + side + 3, side, mc.gui.screen() instanceof FreeMouse && strip(g.mouseX(), g.mouseY()));
+		}
+
 		float u = (float) (Mth.positiveModulo(x, MapTexture.DOTS) / MapTexture.DOTS);
 		float v = (float) (Mth.positiveModulo(z, MapTexture.DOTS) / MapTexture.DOTS);
 		float wide = (float) (half / MapTexture.DOTS);

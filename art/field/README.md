@@ -103,6 +103,10 @@ them, so make those modules with it and not from the command line.
 If `--check` says an item is no longer the version that was recorded, both this set and
 the approved files moved together: `--replace` it only if the owner approved that. `--accept` refuses, and records nothing.
 
+The bends of the four belts were changed here and not in an exploration folder (743). Their design is called
+`fp-belt-bends`: as long as `local/art-directions` has no folder of that name, the record alone is what they are held to.
+`joints.py --check` measures whether belts close at their bends.
+
 Shared code (`painters.py`, `shapes.py`, `kit/`, `palette.py`) touches every item: run the
 whole check after a change there. It uses about 90 seconds of processor time, in three
 processes; on a busy machine it takes some minutes.

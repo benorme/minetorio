@@ -152,6 +152,11 @@ test {
 	useJUnitPlatform()
 	jvmArgs '--enable-native-access=ALL-UNNAMED'
 
+	// Windows deletes no library that is loaded, and the tests unpack the core into a folder of their own.
+	if (nativeOs == 'windows') {
+		systemProperty 'junit.jupiter.tempdir.cleanup.mode.default', 'never'
+	}
+
 	// ExportTest with a real Factorio says how long each step takes.
 	if (System.getenv('TP_FACTORIO') != null) {
 		testLogging.showStandardStreams = true
@@ -257,6 +262,15 @@ if (project.hasProperty('art')) {
 if (project.hasProperty('screens')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.screens=${project.property('screens')}"
+		vmArg '-Dthroughput.test.only=ScreensClientTest'
+		vmArg '-Xmx6G'
+	}
+}
+
+// `-Pmenus=<tp-cli showroom .tps>[,<factory .tps>]` looks for every slot of every machine, and takes pictures of the menus.
+if (project.hasProperty('menus')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.menus=${project.property('menus')}"
 		vmArg '-Dthroughput.test.only=ScreensClientTest'
 		vmArg '-Xmx6G'
 	}

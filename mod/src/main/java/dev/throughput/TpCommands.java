@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.CommandPermissionLevels;
@@ -41,6 +42,10 @@ final class TpCommands {
 	private static final Predicate<CommandSourceStack> CHEATS = Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS);
 
 	static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+		if (FabricLoader.getInstance().isDevelopmentEnvironment()) {
+			dispatcher.register(Commands.literal("throughput").then(field()));
+		}
+
 		dispatcher.register(Commands.literal("throughput").executes(c -> {
 			about().forEach(line -> c.getSource().sendSuccess(() -> line, false));
 			return 1;
@@ -55,7 +60,6 @@ final class TpCommands {
 							return out.buildFuture();
 						}))
 						.executes(c -> goTo(c.getSource(), StringArgument.getString(c, "surface")))))
-				.then(field())
 				.then(Commands.literal("gallery").requires(CHEATS).executes(c -> gallery(c.getSource())))
 				.then(Commands.literal("stats").executes(c -> stats(c.getSource()))));
 	}
@@ -106,11 +110,11 @@ final class TpCommands {
 				+ "a key of its own, see Controls) or by machines."));
 		out.add(line("Take one in hand and use it on level ground. R turns it. "
 				+ (plain() ? "This world is Minecraft's own: machines take the raw iron, raw copper and coal you dig. " + ELSEWHERE : "Drills stand on the ore that lies open in the land.")));
-		out.add(line("Commands: " + (plain() ? "" : "/throughput field tells the way to the nearest ore, ") + "/throughput stats what the factory does, /throughput goto <place> leads to a place of an opened factory."));
+		out.add(line("Commands: /throughput stats what the factory does, /throughput goto <place> leads to a place of an opened factory."));
 		return out;
 	}
 
-	/** The way to the nearest ore. That of the four a world begins with is told to everybody; oil and uranium are to be found, as in the original. */
+	/** The way to the nearest ore, for our own tests: whoever plays finds it with their eyes and the map, and is not offered this. Oil and uranium take cheats there too. */
 	private static LiteralArgumentBuilder<CommandSourceStack> field() {
 		LiteralArgumentBuilder<CommandSourceStack> all = Commands.literal("field").executes(c -> way(c.getSource(), START));
 

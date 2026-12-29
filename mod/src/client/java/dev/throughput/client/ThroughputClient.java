@@ -6,10 +6,12 @@ import dev.throughput.client.map.SmallMap;
 import dev.throughput.client.render.Distance;
 import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.client.render.GalleryLabels;
+import dev.throughput.client.render.MachinePicture;
 import dev.throughput.client.render.Models;
 import dev.throughput.client.render.PartModel;
 import dev.throughput.client.render.SimItemModel;
 import dev.throughput.client.saves.Saves;
+import dev.throughput.client.screen.ResearchScreen;
 import dev.throughput.client.screen.SimScreens;
 import dev.throughput.mixin.CreativeModeTabsAccessor;
 import dev.throughput.nat.ChunkData;
@@ -174,10 +176,12 @@ public final class ThroughputClient implements ClientModInitializer {
 		LevelRenderEvents.COLLECT_SUBMITS.register(GalleryLabels::submit);
 		Interaction.register();
 		SmallMap.register();
+		ResearchScreen.register();
 		Hands.register();
 		Bar.register();
 		AltView.register();
 		SimScreens.register();
+		MachinePicture.register();
 		SimHost.onUnsaved(why -> Minecraft.getInstance().execute(() -> SystemToast.addOrUpdate(Minecraft.getInstance().gui.toastManager(), UNSAVED,
 				Component.literal("The factory was not saved"), Component.literal("Reason: " + why + ". Its last good save is kept."))));
 	}

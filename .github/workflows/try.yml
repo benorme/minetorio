@@ -2,6 +2,7 @@
 #     game <gradle options>    the game without a screen, `runClientGameTest`
 #     java [gradle options]    the mod's unit tests
 #     rust [cargo options]     the core's tests
+# `windows` or `intel-mac` before `java` or `rust` takes such a machine instead of Linux.
 # The log and the pictures come back as refs/results/<name>/<line>, which no clone fetches by itself.
 name: try
 on:
@@ -20,15 +21,25 @@ jobs:
         run: echo "lines=$(jq -cRn '[inputs | select(length > 0)] | to_entries' .github/try)" >>"$GITHUB_OUTPUT"
   run:
     needs: plan
-    runs-on: ubuntu-24.04
+    runs-on: ${{ startsWith(matrix.line.value, 'windows ') && 'windows-2025' || startsWith(matrix.line.value, 'intel-mac ') && 'macos-15-intel' || 'ubuntu-24.04' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         line: ${{ fromJSON(needs.plan.outputs.lines) }}
     name: ${{ matrix.line.value }}
+    defaults:
+      run:
+        shell: bash
     steps:
+      # Windows would write other ends of lines, in the scripts too.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
+      - if: startsWith(matrix.line.value, 'windows ') || startsWith(matrix.line.value, 'intel-mac ')
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
       - name: Run it
         env:
           LINE: ${{ matrix.line.value }}

@@ -18,12 +18,6 @@ import net.minecraft.world.item.ItemStack;
  * screen draws them from the sim and changes them with actions.
  */
 public final class SimMenu extends AbstractContainerMenu {
-	/** Size of every machine screen, so the inventory is always in one place. */
-	public static final int WIDTH = 236;
-	public static final int HEIGHT = 236;
-	public static final int INVENTORY_X = 38;
-	public static final int INVENTORY_Y = 150;
-
 	/** What the screen is of. The class is told at once, so the right screen opens before any detail arrives. */
 	public record Target(int entity, int entityClass) {
 		public static final StreamCodec<ByteBuf, Target> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Target::entity, ByteBufCodecs.VAR_INT,
@@ -37,7 +31,8 @@ public final class SimMenu extends AbstractContainerMenu {
 		super(Throughput.MENU, containerId);
 		this.entity = target.entity;
 		this.entityClass = target.entityClass;
-		addStandardInventorySlots(inventory, INVENTORY_X, INVENTORY_Y);
+		// Counted from the corner of the first; the screen says where that is.
+		addStandardInventorySlots(inventory, 1, 1);
 	}
 
 	/** Shift-click sends a stack into the machine. The client waits for the server. */

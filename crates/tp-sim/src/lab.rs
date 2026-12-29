@@ -69,6 +69,8 @@ pub struct LabView {
     pub tech: TechId,
     /// Current unit, in 1/65536.
     pub progress: u32,
+    /// Time for a unit in clock units.
+    pub unit_len: u64,
     pub clock: ClockId,
     pub draw: u64,
 }
@@ -306,7 +308,7 @@ impl World {
         let state = [NoResearch, WaitPacks, Working][h.state as usize % 3];
         let clock = h.job.clock;
         let progress = if state == Working { h.job.progress(self.clocks.value(clock)) } else { 0 };
-        Some(LabView { state, tech: h.tech, progress, clock, draw: self.lab_draw(i) })
+        Some(LabView { state, tech: h.tech, progress, unit_len: h.job.length(), clock, draw: self.lab_draw(i) })
     }
 
     pub(crate) fn lab_set_beacon(&mut self, i: usize, e: Effects) {

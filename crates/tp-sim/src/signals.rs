@@ -62,6 +62,19 @@ state_struct! {
     }
 }
 
+state_struct! {
+    /// Where something stands in the lists a player picks from: groups are
+    /// numbered in the order they are shown, rows likewise over all groups.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Place {
+        /// A [`SignalKind`], and the index in the table of that kind.
+        pub kind: u8,
+        pub index: u16,
+        pub group: u16,
+        pub row: u16,
+    }
+}
+
 /// Signal data in [`Prototypes`].
 #[derive(Clone, Debug, Default)]
 pub struct SignalProtos {
@@ -70,6 +83,10 @@ pub struct SignalProtos {
     /// `(kind, index)` in display order. What is not listed comes after, by
     /// kind and index.
     pub order: Vec<(u8, u16)>,
+    /// Virtual signals, items, fluids and recipes, as they are shown.
+    pub places: Vec<Place>,
+    /// What each group is called in the prototypes, by its number.
+    pub groups: Vec<String>,
     // Derived by `Prototypes::index`.
     /// Base of each prototype, by kind.
     base: [Vec<u32>; 8],
@@ -83,17 +100,23 @@ impl Snap for SignalProtos {
     fn put(&self, w: &mut Writer) {
         self.virtuals.put(w);
         self.order.put(w);
+        self.places.put(w);
+        self.groups.put(w);
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         Ok(SignalProtos {
             virtuals: Snap::get(r)?,
             order: Snap::get(r)?,
+            places: Snap::get(r)?,
+            groups: Snap::get(r)?,
             ..Default::default()
         })
     }
     fn feed(&self, h: &mut Hasher64) {
         self.virtuals.feed(h);
         self.order.feed(h);
+        self.places.feed(h);
+        self.groups.feed(h);
     }
 }
 

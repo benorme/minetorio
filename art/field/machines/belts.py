@@ -10,9 +10,36 @@ from shapes import hcyl, vcyl
 
 # ==== transport-belt, express-transport-belt ==== from bw-field/conveyors.py
 # Conveyors: a quarry belt on steel channel. Black rubber at every tier; the
-# rail alone changes. The bend is a real curved rail in four chords.
+# rail alone changes. The bend is a real curved rail in short straight pieces.
 
 LO, HI, TOP, R = 5, 27, 10, 32
+CHORDS = 8                                          # the outer rail in a bend: so many straight pieces, 6 px long each
+SAG = 30 * (math.cos(math.pi / 4 / CHORDS) - 1)     # their corners, not their middles, are as far out as the straight rail
+
+
+POST = ((0, 0, 5, 3), (0, 3, 3, 5))                 # the inner post of a bend: two boxes that meet, x0 z0 x1 z1
+
+
+LEVEL = Paint(lambda f: [add(f, x, y, .25) for y in range(f.h) for x in range(f.w)] and None)     # `finish` lifts the tops of what is not turned by so much
+
+
+def chords(code):
+    """The pieces of the outer rail in the bend `code`: (i, turn, across, flip). `across(a, b)` is where a stretch of a piece's
+    length lies in x, counted from -3 to 3; `flip(paint)` turns a drawing round on the mirrored bend, so that both bends
+    begin on the side the belt comes from."""
+    left = code == 1
+    for i in range(CHORDS):
+        a = (i + .5) * 90 / CHORDS
+        # Turned about here it comes to the same as turned about the tile's corner and then moved in by SAG.
+        x, z = SAG / 2 / math.tan(math.radians(a / 2)), -SAG / 2
+        yield (i, ("y", a if left else -a, (x if left else R - x, 0, z)), (lambda a, b: (a, b)) if left else (lambda a, b: (R - b, R - a)),
+               (lambda q: q) if left else (lambda q: q + Paint(lambda f: [row.reverse() for row in f.px] and None)))
+
+
+def ends(i, code, first, last):
+    """Which upright ends of the piece i stand free, when a run of pieces goes from `first` to `last`; the others meet."""
+    a, b = ("west", "east") if code == 1 else ("east", "west")
+    return (a,) * (i == first) + (b,) * (i == last)
 
 
 def rubber(pitch):
@@ -37,7 +64,7 @@ def rubber(pitch):
 
 def conveyor(name, tier):
     m = Model(name, (1, 1), "belt", res=32, contact=0)
-    belt.strips(m, rubber(16 if tier == 1 else 8), LO, HI)
+    belt.strips(m, rubber(16 if tier == 1 else 8), LO, HI, under=1.5)
     belt.surface(m, TOP, LO, HI)
     late = tier == 3
     web = brushed(-1.4, "h") if late else fill("char", 0)
@@ -85,19 +112,20 @@ def conveyor(name, tier):
     def bend(m, code):
         p = m.part("rails")
         mir = (lambda a, b: (a, b)) if code == 1 else (lambda a, b: (R - b, R - a))
-        s = 1 if code == 1 else -1
-        for i, a in enumerate((11.25, 33.75, 56.25, 78.75)):
-            lo, hi = (-5 if i == 0 else -6), (5 if i == 3 else 6)
-            x0, x1 = mir(lo, hi)
-            rot = ("y", s * a, (0 if code == 1 else R, 0, 0))
-            p.box((x0, y0, 27), (x1, y1, 30), web, south=web + Paint(side), rot=rot, only=("south", "north"), up=lip).facet = "lr"
-            x0, x1 = mir(lo, hi)
-            p.box((x0, 12, 26), (x1, 13, 30), fill("char", .5), up=fill("char", .5) + shade(0, 0, 12, 1, 1.2), rot=rot).facet = "lr"
-            if i in (0, 3):
-                p.box((mir(-2, 2)[0], 0, 26), (mir(-2, 2)[1], 3, 30), fill("iron", .2), rot=rot)
-        for (ax, az), h in (((5, 3), 13), ((3, 5), 13)):
-            x0, x1 = mir(0, ax)
-            p.box((x0, 0, 0), (x1, h, az), web, up=fill("char", .5))
+        for i, rot, across, flip in chords(code):
+            x0, x1 = across(-3, 3)
+            p.box((x0, y0, 27), (x1, 15 if late else y1, 30), web, south=web + Paint(side), rot=rot, only=("south", "north") + ("up",) * late,
+                  up=lip + LEVEL).facet = "tb"
+            if late:
+                continue
+            p.box((x0, 12, 27), (x1, 13, 31), fill("char", .5), up=fill("char", .5) + shade(0, 0, 6, 1, 1.2) + LEVEL, rot=rot,
+                  only=("south", "north", "up")).facet = "tb"
+            if i in (0, CHORDS - 1):                            # a foot by either end
+                x0, x1 = across(-2, 2)
+                p.box((x0, 0, 27), (x1, 3, 30), fill("iron", .2), rot=rot)
+        for a, z0, b, z1 in POST:
+            x0, x1 = mir(a, b)
+            p.box((x0, 0, z0), (x1, 15 if late else 13, z1), web, up=lip if late else fill("char", .5)).facet = "lrtb"
         x0, x1 = mir(5, 27)
         p.box((x0, 1, 0), (x1, TOP, 1), fill("rubber", -1.5), only=("north",))
         x0, x1 = mir(0, 1)
@@ -158,14 +186,14 @@ def patch(along, at, n, m, d):
 
 
 def bends(m, draw):
-    """Calls draw(part, mirror, i, turn, side) for the four chords of each bend, and once with i None."""
+    """Calls draw(part, mirror, piece, code) for the pieces of each bend, see `chords`, and once with None."""
     for code in (1, 2):
         def one(m, code):
             p = m.part("rails")
             mir = (lambda a, b: (a, b)) if code == 1 else (lambda a, b: (R - b, R - a))
-            for i, a in enumerate((11.25, 33.75, 56.25, 78.75)):
-                draw(p, mir, i, ("y", (1 if code == 1 else -1) * a, (0 if code == 1 else R, 0, 0)), code)
-            draw(p, mir, None, None, code)
+            for piece in chords(code):
+                draw(p, mir, piece, code)
+            draw(p, mir, None, code)
             x0, x1 = mir(5, 27)                                 # the ends of the belt's own body
             p.box((x0, 1, 0), (x1, TOP, 1), fill("rubber", -1.5), only=("north",))
             x0, x1 = mir(0, 1)
@@ -176,7 +204,7 @@ def bends(m, draw):
 # ---- 2: welded stringer ------------------------------------------------------------
 def fast():
     m = Model(FAST, (1, 1), "belt", res=32, contact=0)
-    belt.strips(m, rubber_fast(2), LO, HI)
+    belt.strips(m, rubber_fast(2), LO, HI, under=1.5)
     belt.surface(m, TOP, LO, HI)
     cap = Paint(lambda f: [f.set(x, y, T("galv", -.5 + (.7 if x == 0 else -.5 if x == 2 else 0))) for y in range(f.h) for x in range(f.w)])
     cap_x = Paint(lambda f: [f.set(x, y, T("galv", -.5 + (-.5 if y == 0 else .7 if y == 2 else 0))) for y in range(f.h) for x in range(f.w)])
@@ -201,22 +229,27 @@ def fast():
             p.box((o, 2, z), (o + 1, 13, z + 2), flange)
     p.box((1, 0, 7), (31, 3, 25), pan, up=pan)
 
-    def draw(p, mir, i, rot, code):
-        if i is None:                                           # inner post, and the flanges to the next length
-            for a, b in ((5, 3), (3, 5)):
-                x0, x1 = mir(0, a)
-                p.box((x0, 0, 0), (x1, 14, b), side, up=fill("galv", -.5))
+    # Two marks across the cap, one of them where two pieces meet, so that both show the same there.
+    near = patch("x", 1, 5, "ink", 1) + patch("x", 5, 1, "stencil", 1)
+    far = patch("x", 0, 5, "ink", 1) + patch("x", 0, 1, "stencil", 1) + patch("x", 2, 2, "stencil", 1)
+
+    def draw(p, mir, piece, code):
+        if piece is None:                                       # inner post, and the flanges to the next length
+            for a, z0, b, z1 in POST:
+                x0, x1 = mir(a, b)
+                p.box((x0, 0, z0), (x1, 14, z1), side, up=fill("galv", -.5)).facet = "lrtb"
             for lo, hi in (((30, 0), (31, 2)), ((0, 30), (2, 31))):
                 x0, x1 = mir(lo[0], hi[0])
                 p.box((x0, 2, lo[1]), (x1, 13, hi[1]), flange)
             return
-        x0, x1 = mir(-5 if i == 0 else -6, 5 if i == 3 else 6)
-        top = cap_x + (marks("x", 4) if i in (0, 3) else painters.NOTHING)
-        face = side + (bars(2, 3, 4, 2, 5, 2, "stencil", .4) if i in (1, 2) else painters.NOTHING)
-        p.box((x0, 2, 27), (x1, 14, 30), side, south=face, up=top, rot=rot, only=("south", "north", "up")).facet = "lrtb"
-        if i in (1, 2):
-            x0, x1 = mir(-5, 5)
-            p.box((x0, 0, 25), (x1, 3, 31), pan, rot=rot, only=("south", "up", "east", "west"))
+        i, rot, across, flip = piece
+        x0, x1 = across(-3, 3)
+        top = cap_x + LEVEL + flip({0: near, 1: far, CHORDS - 2: near, CHORDS - 1: far}.get(i, painters.NOTHING))
+        face = side + flip({2: bars(1, 3, 4, 2, 5, 2, "stencil", .4), 3: bars(1, 1, 4, 2, 5, 2, "stencil", .4)}.get(i, painters.NOTHING))
+        b = p.box((x0, 2, 27), (x1, 14, 30), side, south=face, up=top, rot=rot, only=("south", "north", "up"))
+        b.facet, b.laid = "tb", True
+        if 2 <= i < CHORDS - 2:
+            p.box((x0, 0, 25), (x1, 3, 31), pan, rot=rot, only=("south", "up") + ends(i, code, 2, CHORDS - 3))
     bends(m, draw)
     return m
 
@@ -224,7 +257,7 @@ def fast():
 # ---- 4: linear motor ---------------------------------------------------------------
 def turbo():
     m = Model(TURBO, (1, 1), "belt", res=32, contact=0)
-    belt.strips(m, rubber_fast(4), LO, HI)
+    belt.strips(m, rubber_fast(4), LO, HI, under=1.5)
     belt.surface(m, TOP, LO, HI)
     lip = brushed(.1, "v")
 
@@ -252,16 +285,19 @@ def turbo():
         for z in (1, 21):
             p.box((o, 5, z), (o + 2, 11, z + 10), fins, up=fins_z)
 
-    def draw(p, mir, i, rot, code):
-        if i is None:
-            for a, b in ((5, 3), (3, 5)):
-                x0, x1 = mir(0, a)
-                p.box((x0, 0, 0), (x1, 15, b), side, up=brushed(.1, "h"))
+    def draw(p, mir, piece, code):
+        if piece is None:
+            for a, z0, b, z1 in POST:
+                x0, x1 = mir(a, b)
+                p.box((x0, 0, z0), (x1, 15, z1), side, up=brushed(.1, "h")).facet = "lrtb"
             return
-        x0, x1 = mir(-5 if i == 0 else -6, 5 if i == 3 else 6)
-        p.box((x0, 0, 27), (x1, 15, 30), side, up=brushed(.1, "h") + (ticks(4, "x", 1, "ink", 0) if i in (0, 3) else painters.NOTHING), rot=rot, only=("south", "north", "up")).facet = "lrtb"
-        x0, x1 = mir(-4, 4)
-        p.box((x0, 5, 30), (x1, 11, 31), fins, up=fins, rot=rot, only=("south", "up", "east", "west"))
+        i, rot, across, flip = piece
+        x0, x1 = across(-3, 3)
+        end = i in (0, 1, CHORDS - 2, CHORDS - 1)
+        p.box((x0, 0, 27), (x1, 15, 30), side, up=brushed(.1, "h") + LEVEL + (flip(ticks(2, "x", 1, "ink", 0)) if end else painters.NOTHING),
+              rot=rot, only=("south", "north", "up")).facet = "tb"
+        x0, x1 = across(-1, 3) if i % 2 == 0 else across(-3, 1)     # a stator hangs over the joint of two pieces
+        p.box((x0, 5, 30), (x1, 11, 32), fins, up=fins + LEVEL, rot=rot, only=("south", "up") + ends(i, code, i // 2 * 2, i // 2 * 2 + 1))
     bends(m, draw)
     return m
 

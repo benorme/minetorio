@@ -41,6 +41,12 @@ const COMMANDS: &[Command] = &[
         run: world::import,
     },
     Command {
+        name: "showroom",
+        args: "<bundle> <out.tps>",
+        about: "a flat field with one of everything that has a screen, for tests",
+        run: world::showroom,
+    },
+    Command {
         name: "check-world",
         args: "<bundle> [--surface NAME]",
         about: "build a world and test it: against the bundle, for replay, saving and lost items",

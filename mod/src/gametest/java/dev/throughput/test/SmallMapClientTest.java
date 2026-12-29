@@ -1,16 +1,20 @@
 package dev.throughput.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.SimClient;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.map.FreeMouse;
 import dev.throughput.client.map.SmallMap;
+import dev.throughput.client.screen.ResearchScreen;
 import dev.throughput.client.screen.SimScreen;
 import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.nat.Land;
 import dev.throughput.nat.Layout;
+import dev.throughput.nat.Part;
+import dev.throughput.nat.Protos;
 import dev.throughput.nat.Seen;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.SimHost;
@@ -26,16 +30,19 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -110,6 +117,7 @@ public final class SmallMapClientTest implements FabricClientGameTest {
 			open(unpacked("yard.tps"));
 			yard();
 			moments();
+			research();
 		}
 
 		String real = System.getProperty("throughput.test.map");
@@ -304,6 +312,82 @@ public final class SmallMapClientTest implements FabricClientGameTest {
 		check(held == this.context.computeOnClient(mc -> mc.mouseHandler.isMouseGrabbed()), "the mouse is the game's after dying");
 		check(shown() > 0, "whoever comes back has the map again");
 		shot("moment-back");
+	}
+
+	/** The button, the strip below the map and the key all lead to the technologies, and what one chooses there is researched. */
+	private void research() {
+		open(Path.of("../../../src/test/resources/line.tps").toAbsolutePath().normalize().toString());
+		go(12, 12, 9);
+		int before = current();
+		// What the world before had is still there for a moment.
+		this.context.waitFor(mc -> SmallMap.research() != null && SmallMap.research().isEmpty() == before < 0, 200);
+		shot("research-strip-before");
+		mouse(mc -> SmallMap.button(1));
+		this.context.waitFor(mc -> mc.gui.screen() instanceof ResearchScreen, 40);
+		this.context.waitTicks(20);
+		shot("research");
+		String[] open = this.game.getServer().computeOnServer(s -> {
+			SimHost h = SimHost.active();
+			Part.Research r = h.force(h.force(s.getPlayerList().getPlayers().getFirst())).research();
+			List<Protos.TechProto> techs = h.protos().techs;
+			int t = IntStream.range(0, techs.size()).filter(i -> i != r.current() && r.techs().get(i).units() > 0 && r.techs().get(i).level() == 0
+					&& techs.get(i).needs().stream().allMatch(n -> r.techs().get(n).level() > 0)).findFirst().orElseThrow(() -> new AssertionError("nothing to research: " + r));
+			return new String[] {Integer.toString(t), Names.of(Names.Kind.TECHNOLOGY, techs.get(t).name()).getString()};
+		});
+		press(open[1]);
+		press("Research now");
+		this.context.waitFor(mc -> open[1].equals(SmallMap.research()) || SmallMap.research().startsWith(open[1] + ","), 200);
+		check(current() == Integer.parseInt(open[0]), "the core researches it");
+		shot("research-chosen");
+		this.context.getInput().pressKey(ResearchScreen.KEY);
+		this.context.waitTicks(2);
+		check(this.context.computeOnClient(mc -> mc.gui.screen() == null), "the same key closes it");
+		shot("research-strip");
+		mouse(mc -> SmallMap.researchAt());
+		this.context.waitFor(mc -> mc.gui.screen() instanceof ResearchScreen, 40);
+		this.context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		this.context.waitTicks(2);
+		this.context.getInput().pressKey(ResearchScreen.KEY);
+		this.context.waitFor(mc -> mc.gui.screen() instanceof ResearchScreen, 40);
+		this.context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		this.context.waitTicks(2);
+	}
+
+	/** Of the player's own side, which has another number in every world. */
+	private int current() {
+		return this.game.getServer().computeOnServer(s -> {
+			SimHost h = SimHost.active();
+			return h.force(h.force(s.getPlayerList().getPlayers().getFirst())).research().current();
+		});
+	}
+
+	/** Frees the mouse and clicks there. */
+	private void mouse(Function<Minecraft, int[]> where) {
+		this.context.getInput().pressKey(FreeMouse.KEY);
+		this.context.waitTicks(2);
+		click(this.context.computeOnClient(mc -> {
+			int[] at = where.apply(mc);
+			return new double[] {at[0], at[1]};
+		}));
+	}
+
+	private void press(String name) {
+		double[] at = this.context.computeOnClient(mc -> ((ResearchScreen) mc.gui.screen()).buttonCentre(name));
+
+		if (at == null) {
+			shot("without-" + name.toLowerCase(Locale.ROOT).replace(' ', '-'));
+		}
+
+		check(at != null, "there is no " + name);
+		click(at);
+	}
+
+	private void click(double[] at) {
+		double scale = this.context.computeOnClient(mc -> (double) mc.getWindow().getGuiScale());
+		this.context.getInput().setCursorPos(at[0] * scale, at[1] * scale);
+		this.context.waitTicks(2);
+		this.context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		this.context.waitTicks(3);
 	}
 
 	/** North of the bench of the yard, looking at it. */

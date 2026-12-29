@@ -8,17 +8,17 @@
    "status": "approved",
    "n": 1,
    "sheet": "sheet-01",
-   "design": "bw-field",
-   "said": "accepted (2026-12-27)"
+   "design": "fp-belt-bends",
+   "said": "accepted (2026-12-27); 743, its bends made round and closed: \"Belts have my OK\" (2026-12-28)"
   },
   {
    "key": "fast-transport-belt",
    "family": "Belts",
    "status": "approved",
-   "design": "fp-belt-tiers",
+   "design": "fp-belt-bends",
    "n": 46,
    "sheet": "sheet-07",
-   "said": "46-51 accepted (2026-12-28)"
+   "said": "46-51 accepted (2026-12-28); 743, its bends made round and closed: \"Belts have my OK\" (2026-12-28)"
   },
   {
    "key": "express-transport-belt",
@@ -26,17 +26,17 @@
    "status": "approved",
    "n": 2,
    "sheet": "sheet-01",
-   "design": "bw-field",
-   "said": "accepted (2026-12-27)"
+   "design": "fp-belt-bends",
+   "said": "accepted (2026-12-27); 743, its bends made round and closed: \"Belts have my OK\" (2026-12-28)"
   },
   {
    "key": "turbo-transport-belt",
    "family": "Belts",
    "status": "approved",
-   "design": "fp-belt-tiers",
+   "design": "fp-belt-bends",
    "n": 47,
    "sheet": "sheet-07",
-   "said": "46-51 accepted (2026-12-28)"
+   "said": "46-51 accepted (2026-12-28); 743, its bends made round and closed: \"Belts have my OK\" (2026-12-28)"
   },
   {
    "key": "underground-belt",

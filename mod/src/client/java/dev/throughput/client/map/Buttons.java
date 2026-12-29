@@ -1,5 +1,6 @@
 package dev.throughput.client.map;
 
+import dev.throughput.client.screen.ResearchScreen;
 import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.mixin.client.KeyMappingAccessor;
 import java.util.List;
@@ -24,7 +25,8 @@ final class Buttons {
 	}
 
 	/** From left to right. The original's order as far as we remember it, not checked. */
-	private static final List<Button> ALL = List.of(new Button("key.throughput.statistics", Items.WRITABLE_BOOK, StatisticsScreen::answered));
+	private static final List<Button> ALL = List.of(new Button("key.throughput.statistics", Items.WRITABLE_BOOK, StatisticsScreen::answered),
+			new Button("key.throughput.research", Items.EXPERIENCE_BOTTLE, ResearchScreen::possible));
 	static final int SIZE = 20;
 	private static final int GAP = 2;
 
@@ -83,10 +85,13 @@ final class Buttons {
 			return false;
 		}
 
-		KeyMapping key = Objects.requireNonNull(there().get(i).mapping());
+		press(mc, Objects.requireNonNull(there().get(i).mapping()));
+		return true;
+	}
+
+	static void press(Minecraft mc, KeyMapping key) {
 		mc.gui.setScreen(null);
 		KeyMappingAccessor clicks = (KeyMappingAccessor) key;
 		clicks.setClickCount(clicks.getClickCount() + 1);
-		return true;
 	}
 }

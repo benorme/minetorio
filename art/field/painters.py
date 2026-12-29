@@ -577,6 +577,7 @@ def finish(f, d, pos, model, box):
     occ = _solid(model, box)
     facet = getattr(box, "facet", False)
     clean = getattr(box, "clean", False) or era == LATE
+    laid = d == "up" and box.rot and getattr(box, "laid", False)    # turned pieces that meet in one plane: their grain is that of the place
     # a turned face is lit by its nearest direction; correct it to its true angle
     turn = 0
     if box.rot:
@@ -636,7 +637,10 @@ def finish(f, d, pos, model, box):
                 continue
             m, k = t
             x, y, z = pos(i, j)
-            if box.rot:
+            if laid:
+                gu, _, gv = spin((x + .5, y, z + .5), box.rot)
+                gy = 99
+            elif box.rot:
                 gu, gv, gy = i, j, 99 if not facet else y
             else:
                 gu, gv, gy = (x, z, 99) if not side else (z if d in ("east", "west") else x, y, y)
@@ -646,7 +650,7 @@ def finish(f, d, pos, model, box):
                 amp = .1 if clean else .75 if m in ("concrete", "iron") and not tiles else .6
                 if m not in SMOOTH:
                     k += amp * 1.6 * ((noise(gu, gv, 8, sd % 5, 4) if tiles else noise(gu, gv, 11, sd)) - .5)
-                    k += (0 if clean else .18) * (h01(gu, gv, sd + 1) - .5)
+                    k += 0 if clean or laid else .18 * (h01(gu, gv, sd + 1) - .5)
             if d == "up" and not box.rot:
                 k += .25
             elif d == "down":

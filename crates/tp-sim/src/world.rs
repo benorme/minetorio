@@ -25,7 +25,7 @@ use std::sync::Arc;
 use tp_base::*;
 
 /// Bump on any change to saved fields or to the tick order.
-pub const SNAPSHOT_VERSION: u32 = 50;
+pub const SNAPSHOT_VERSION: u32 = 51;
 const MAGIC: u32 = u32::from_le_bytes(*b"TPSW");
 /// Largest coordinate that can be built on, in position units.
 pub(crate) const EDGE: u32 = 1 << 30;
@@ -1173,6 +1173,9 @@ impl World {
         self.set_mirrored(id, false);
         self.disconnect_member(id);
         let (ends, corner) = (self.wired_to(id), self.corner(id));
+        if class == Class::Pole {
+            self.bridge(id);
+        }
         self.circuit_remove(id); // --- circuits ---
         match class {
             Class::Device => self.remove_switch_poles(i),

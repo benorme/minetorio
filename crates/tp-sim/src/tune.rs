@@ -54,7 +54,8 @@ pub const LAB_TARGET: u32 = 2;
 pub const DRILL_STAY: u8 = 10;
 /// VERIFY: an input loader takes items this close to its end, in units.
 pub const LOADER_REACH: i32 = 0;
-/// VERIFY: most wires a newly built pole makes by itself.
+/// Most wires a newly built pole makes by itself, and as many as a pole may
+/// have before new ones leave it out. By hand it may be given more.
 pub const AUTO_WIRES: usize = 5;
 /// VERIFY: distance of a lane from its belt's centre line, in units. Display
 /// only; it matches the measured curve lengths.

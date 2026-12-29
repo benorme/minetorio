@@ -11,7 +11,8 @@ import math
 from .paint import solid
 
 
-def strips(m, texel, lo=1, hi=15, curves=("west", "east")):
+def strips(m, texel, lo=1, hi=15, curves=("west", "east"), under=0):
+    """`under`: how much further a curve is drawn on both sides, under the rails: its edge is made of whole texels, theirs is not."""
     R = m.res
 
     def draw(curve):
@@ -22,7 +23,7 @@ def strips(m, texel, lo=1, hi=15, curves=("west", "east")):
                     if curve:
                         a, b = (x if curve == "west" else R - 1 - x) + .5, z + .5
                         r = math.hypot(a, b)
-                        if not lo <= r < hi:
+                        if not lo - under <= r < hi + under:
                             continue
                         # Both leave at z=0. The bend's centre is on the left hand
                         # of a belt from the west, the right hand of one from the east.

@@ -26,7 +26,7 @@ It holds:
   with 42 recyclers waiting for room and 215 without anything to recycle, and in ours it is the same 42 and 215. What
   is made there falls in the first seconds, a last craft or two per machine.
 - **Ore fields** in ordinary worlds (`crates/tp-land`): four kinds near the start, uranium and oil further out; dug by hand a
-  piece at a time or by drills, used up for good. Only in land not yet explored. `/throughput field` tells the way.
+  piece at a time or by drills, used up for good. Only in land not yet explored. Nothing tells where it lies: one finds it with eyes and map.
 - **The small map** in a corner of the screen, with marks for what runs short; the **toolbar** with ten rows; **survival** from bare
   hands (making the first machines on key H); **copying a Factorio save** by buttons, to its end or not at all.
 - **Statistics**: items by quality, fluids, buildings, pollution, kills, electricity by network and science, each over eight

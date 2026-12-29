@@ -124,10 +124,12 @@ fn what_is_wrong_is_said_with_its_place() {
 fn a_missing_file_is_named() {
     for file in ["raw/manifest.json", "raw/trains.jsonl", "raw/destructibles.json", "out/data-raw-dump.json", ENTITIES] {
         let raw = Raw::new("missing");
-        std::fs::remove_file(raw.0.join(file)).unwrap();
+        // With the strokes that this computer puts between folders.
+        let path = file.split('/').fold(raw.0.clone(), |p, part| p.join(part));
+        std::fs::remove_file(&path).unwrap();
         match raw.run() {
             Err(e @ ExportError::Io { .. }) => {
-                assert!(e.to_string().starts_with(raw.0.join(file).to_str().unwrap()), "{e}");
+                assert!(e.to_string().starts_with(path.to_str().unwrap()), "{e}");
                 let ExportError::Io { error, .. } = e else { unreachable!() };
                 assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
             }

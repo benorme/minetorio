@@ -533,7 +533,7 @@ impl Core for World {
                 w.u8(u8::MAX);
             }),
             TABLE_FORCES => table([("stub-force", ())].into_iter(), |w, _, ()| w.u8(1)),
-            TABLE_FLUIDS | TABLE_RECIPES | TABLE_RESOURCES | TABLE_TECHS => table(std::iter::empty::<(&str, ())>(), |_, _, ()| {}),
+            TABLE_FLUIDS | TABLE_RECIPES | TABLE_RESOURCES | TABLE_TECHS | TABLE_PLACES => table(std::iter::empty::<(&str, ())>(), |_, _, ()| {}),
             _ => return None,
         })
     }

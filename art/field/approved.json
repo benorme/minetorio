@@ -1,8 +1,8 @@
 {
- "transport-belt": {"design": "bw-field", "hash": "198cf26c93e03543"},
- "fast-transport-belt": {"design": "fp-belt-tiers", "hash": "a5700e2ae560885e"},
- "express-transport-belt": {"design": "bw-field", "hash": "8f6f1c29b3149edb"},
- "turbo-transport-belt": {"design": "fp-belt-tiers", "hash": "74818ff173b10253"},
+ "transport-belt": {"design": "fp-belt-bends", "hash": "51b1b6abf3feb524"},
+ "fast-transport-belt": {"design": "fp-belt-bends", "hash": "6398f0c0e5b3a17b"},
+ "express-transport-belt": {"design": "fp-belt-bends", "hash": "ebea967ac7be8e01"},
+ "turbo-transport-belt": {"design": "fp-belt-bends", "hash": "555c0d01fe72704e"},
  "underground-belt": {"design": "fp-underground-belts", "hash": "97f47b014e59554a"},
  "fast-underground-belt": {"design": "fp-underground-belts", "hash": "013c454d359e48c5"},
  "express-underground-belt": {"design": "fp-underground-belts", "hash": "7cac34cf6aeb05d5"},

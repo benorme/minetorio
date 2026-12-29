@@ -5,17 +5,15 @@ import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.SimMenu;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Locale;
+import java.util.stream.IntStream;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 
-/**
- * Works for anything: its status, every inventory it has on the left, and every
- * fact the core reports on the right.
- */
+/** Works for anything: how far it is, every inventory it has, and every fact the core reports. */
 class MachineScreen extends SimScreen {
-	private static final int COLUMNS = 4;
+	/** What the statistics of its network show better. */
+	private static final int[] POWER = {Layout.FACT_NET_SATISFACTION, Layout.FACT_NET_DEMAND, Layout.FACT_NET_SUPPLY, Layout.FACT_NET_STORED, Layout.FACT_NET_CAPACITY};
 
 	MachineScreen(SimMenu menu, Inventory inventory, Component title) {
 		super(menu, inventory, title);
@@ -23,58 +21,60 @@ class MachineScreen extends SimScreen {
 
 	@Override
 	protected void main(Ui ui, EntityDetail d, Protos p) {
-		head(ui, d);
-		int y = TOP + 28;
-		inventories(ui, d, y);
-		boolean slots = d.inventories().stream().anyMatch(i -> !i.slots().isEmpty());
-		facts(ui, d, p, slots ? LEFT + 84 : LEFT, y, slots ? INNER - 84 : INNER, BOTTOM - y);
-
-		if (d.facts().isEmpty() && !slots) {
-			ui.text(LEFT, y, "Nothing to put in or take out", Style.DIM);
-		}
+		runs(ui, d, facts(ui, d, p, blocks(d.inventories(), progress(ui, d, 0))));
 	}
 
-	/** Its status, its energy and how far it is. */
-	static void head(Ui ui, EntityDetail d) {
-		ui.text(LEFT, TOP, Facts.status(d), Style.stateColor(d));
-		ui.text(LEFT, TOP + 11, energy(d), Style.DIM);
-
-		if (d.progress() > 0) {
-			ui.bar(LEFT + 126, TOP, INNER - 126, 7, d.progress() / 65535.0, 0xFFB07A24);
+	/** How far it is with what it does. The bar of a machine that has jobs stays between two of them, or all below would jump. */
+	static int progress(Ui ui, EntityDetail d, int y) {
+		if (d.progress() == 0 && d.craftLen() == 0) {
+			return y;
 		}
+
+		ui.bar(0, y, INNER, 9, Running.of(d, Running::job), Grey.DONE);
+		return y + 14;
 	}
 
-	/** Stacks the inventories; what does not fit is left to the facts to mention. */
-	void inventories(Ui ui, EntityDetail d, int y) {
-		for (EntityDetail.Inventory inv : d.inventories()) {
-			int rows = Math.min(2, (inv.slots().size() + COLUMNS - 1) / COLUMNS);
+	/** What its productivity has gathered for something free, and how much each job adds. */
+	static int bonus(Ui ui, EntityDetail d, int y) {
+		long each = d.fact(Layout.FACT_PRODUCTIVITY, 0);
 
-			if (rows > 0 && y + 9 + rows * 18 <= BOTTOM + 4) {
-				ui.text(LEFT, y, inventoryName(inv), Style.DIM);
-				grid(inv, LEFT, y + 9, COLUMNS, 0, 2);
-				y += 11 + rows * 18;
+		if (each == 0 && d.bonusProgress() == 0) {
+			return y;
+		}
+
+		String more = each == 0 ? "" : String.format(Locale.ROOT, "+%.0f%%", each * 100 / 65536.0);
+		int wide = more.isEmpty() ? 0 : ui.font.width(more) + 4;
+		ui.text(0, y, "Bonus", Grey.DIM);
+		ui.bar(40, y, INNER - 40 - wide, 8, Running.of(d, Running::bonus), Grey.BONUS);
+		ui.right(INNER, y, more, Grey.DIM);
+		return y + 12;
+	}
+
+	/** What it runs on. */
+	static int runs(Ui ui, EntityDetail d, int y) {
+		Facts.Line energy = energy(d);
+
+		if (energy.label().isEmpty()) {
+			return y;
+		}
+
+		ui.fact(0, y + 1, INNER, energy.label(), energy.value());
+		return y + 11;
+	}
+
+	/** A line for each fact but those {@code without}, or two where the value does not fit beside its label. */
+	static int facts(Ui ui, EntityDetail d, Protos p, int y, int... without) {
+		for (Facts.Line l : Facts.lines(d, ThroughputClient.sim(), p, IntStream.concat(IntStream.of(POWER), IntStream.of(without)).toArray())) {
+			boolean fits = ui.font.width(l.label()) + 6 + ui.font.width(l.value()) <= INNER;
+			ui.fact(0, y + 1, INNER, l.label(), fits ? l.value() : "");
+			y += 10;
+
+			if (!fits) {
+				ui.fact(0, y + 1, INNER, "", l.value());
+				y += 10;
 			}
 		}
+
+		return y;
 	}
-
-	/** Every fact, a value on a line of its own where it does not fit beside its label. */
-	static void facts(Ui ui, EntityDetail d, Protos p, int x, int y, int w, int h, int... without) {
-		List<Facts.Line> lines = new ArrayList<>();
-
-		for (Facts.Line l : Facts.lines(d, ThroughputClient.sim(), p, without)) {
-			if (ui.font.width(l.label()) + 6 + ui.font.width(l.value()) <= w - 6) {
-				lines.add(l);
-			} else {
-				lines.add(new Facts.Line(l.label(), ""));
-				lines.add(new Facts.Line("", l.value()));
-			}
-		}
-
-		int room = lines.size() * 10 > h ? w - 7 : w;
-		ui.rows("facts", x, y, w, h, 10, lines.size(), (i, at) -> ui.fact(x, at, room, lines.get(i).label(), lines.get(i).value()));
-	}
-
-	/** The facts the power page shows better. */
-	static final int[] POWER = {Layout.FACT_NETWORK, Layout.FACT_NET_SATISFACTION, Layout.FACT_NET_DEMAND, Layout.FACT_NET_SUPPLY,
-			Layout.FACT_NET_STORED, Layout.FACT_NET_CAPACITY};
 }
