@@ -495,7 +495,7 @@ impl Snapshot for Heat {
     }
 
     fn load(r: &mut Reader<'_>) -> Result<Self, SnapError> {
-        if r.u8()? != VERSION {
+        if r.u8()? > VERSION {
             return Err(SnapError::Invalid("heat version"));
         }
         let mut h = Heat::default();

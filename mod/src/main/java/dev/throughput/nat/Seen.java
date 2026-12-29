@@ -34,6 +34,20 @@ public final class Seen {
 		return rows != null && (rows[Math.floorMod(cz, Layout.SEEN_REGION)] >>> Math.floorMod(cx, Layout.SEEN_REGION) & 1) == 1;
 	}
 
+	public interface Each {
+		void at(int cx, int cz);
+	}
+
+	public void forEach(Each f) {
+		this.regions.forEach((k, rows) -> {
+			for (int i = 0; i < rows.length * Integer.SIZE; i++) {
+				if ((rows[i / Integer.SIZE] >>> i % Integer.SIZE & 1) == 1) {
+					f.at((int) (k >> 32) * Layout.SEEN_REGION + i % Integer.SIZE, (int) (long) k * Layout.SEEN_REGION + i / Integer.SIZE);
+				}
+			}
+		});
+	}
+
 	public int count() {
 		return this.regions.values().stream().flatMapToInt(java.util.Arrays::stream).map(Integer::bitCount).sum();
 	}

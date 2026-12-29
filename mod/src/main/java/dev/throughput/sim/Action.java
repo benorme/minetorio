@@ -32,7 +32,7 @@ public record Action(byte kind, byte[] payload) {
 	public boolean allowedForPlayers() {
 		return switch (this.kind) {
 		case Layout.AC_CREATE_SURFACE, Layout.AC_SET_TILES, Layout.AC_SET_DAY, Layout.AC_SET_ORE, Layout.AC_SET_OBSTACLES,
-				Layout.AC_OPEN_SURFACE, Layout.AC_OPEN_LAND, Layout.AC_OPEN_CHUNKS, Layout.AC_SEE -> false;
+				Layout.AC_OPEN_SURFACE, Layout.AC_OPEN_LAND, Layout.AC_OPEN_CHUNKS, Layout.AC_SEE, Layout.AC_GATHER -> false;
 		default -> true;
 		};
 	}
@@ -136,6 +136,11 @@ public record Action(byte kind, byte[] payload) {
 	/** Told by the server for a player who has made something by hand; {@code surface} -1 for none. */
 	public static Action handmade(int surface, int recipe, int quality, int times) {
 		return new Action(Layout.AC_HANDMADE, buf(9).putShort((short) surface).putShort((short) recipe).put((byte) quality).putInt(times).array());
+	}
+
+	/** The player this is sent for gets all that lies on belts within {@code reach} of a place, all in 1/256 tile. */
+	public static Action gather(int surface, int x, int z, int reach) {
+		return new Action(Layout.AC_GATHER, buf(14).putShort((short) surface).putInt(x).putInt(z).putInt(reach).array());
 	}
 
 	/** {@code length} in ticks, {@code strength} in 1/65536, the rest in 1/2^24 day. */

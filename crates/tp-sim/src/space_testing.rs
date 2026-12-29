@@ -104,7 +104,7 @@ pub fn protos() -> Prototypes {
     let mut entities = rows(&p.entities);
     entities.extend(rows(&robots.entities).into_iter().filter(|e| e.0.starts_with("zz-")));
     for (name, w, fluid_boxes, data) in new {
-        entities.push((name.into(), EntityProto { w, h: w, kind: KindId::NONE, turns: true, solid: true, mask: 1, mined: vec![(id("ash"), 1)], fluid_boxes, data }));
+        entities.push((name.into(), EntityProto { w, h: w, kind: KindId::NONE, turns: true, solid: true, mask: 1, mined: vec![Product::plain(id("ash"), 1)], fluid_boxes, data }));
     }
     p.entities = Table::new(entities).expect("unique names");
     // Robots go by the entity their item places.

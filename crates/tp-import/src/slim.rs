@@ -23,7 +23,7 @@ const KEYS: &[&str] = &[
     "dying_trigger_effect", "dynamic_recipe_overload_factor", "effect", "effect_receiver", "effectivity", "effects",
     "enabled", "energy_consumption", "energy_per_move", "energy_per_movement", "energy_per_rotation",
     "energy_per_sector", "energy_per_tick", "energy_required", "energy_source", "energy_usage",
-    "energy_usage_per_tick", "extension_speed", "filter_count", "fixed_recipe", "fluid", "fluid_box", "fluid_boxes",
+    "energy_usage_per_tick", "extension_speed", "filter_count", "fixed_recipe", "flags", "fluid", "fluid_box", "fluid_boxes",
     "fluid_source_offset", "fluid_usage_per_tick", "fly_condition", "friction_force", "from",
     "fuel_acceleration_multiplier", "fuel_categories", "fuel_category", "fuel_fluid_box", "fuel_top_speed_multiplier",
     "fuel_value", "gravity_pull", "group", "heat_buffer", "heat_capacity", "hidden", "infinite",

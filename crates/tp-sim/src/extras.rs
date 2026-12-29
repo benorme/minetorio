@@ -25,7 +25,7 @@ pub mod priority {
     pub const TERTIARY: u8 = 2;
 }
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct StoreProto {
         /// Micro-joules, and the most it takes per tick.
@@ -36,7 +36,7 @@ state_struct! {
     }
 }
 
-state_struct! {
+rule_struct! {
     /// Filled by the importer. All may stay empty.
     #[derive(Clone, Debug, Default)]
     pub struct Extras {

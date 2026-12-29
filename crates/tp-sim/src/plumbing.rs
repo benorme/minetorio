@@ -38,7 +38,7 @@ ids!(NodeId, TapId, PumpId, FlowId, HeatId);
 
 // --- prototypes -------------------------------------------------------------
 
-state_struct! {
+rule_struct! {
     /// A heat buffer: of a reactor, a heat exchanger or a heat pipe.
     #[derive(Clone, Debug, Default)]
     pub struct HeatProto {
@@ -55,7 +55,7 @@ state_struct! {
     }
 }
 
-state_struct! {
+rule_struct! {
     /// What fluids and heat need to know beyond the entity prototypes.
     #[derive(Clone, Debug, Default)]
     pub struct Plumbing {

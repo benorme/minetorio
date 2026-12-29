@@ -1,6 +1,7 @@
 package dev.throughput.nat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -245,6 +246,7 @@ class GoldenWireTest {
 				Map.entry(75, Action.joinTrain(ENTITY)),
 				Map.entry(80, Action.dropResearch(1, 0x1D1E)),
 				Map.entry(81, Action.handmade(SURFACE, 0x1F20, 2, 0x292A)),
+				Map.entry(82, Action.gather(SURFACE, X, Z, 0x1B1C)),
 				Map.entry(90, Action.setPriority(ENTITY, List.of(0x090A, 0x2F30), true)),
 				Map.entry(102, Action.setPlatformSchedule(7, flight, 1)),
 				Map.entry(103, Action.setPlatformPaused(7, true)),
@@ -439,6 +441,8 @@ class GoldenWireTest {
 	void playersMayNotShapeTheWorld() {
 		assertEquals(ACTIONS.size() - 8, ACTIONS.stream().filter(Action::allowedForPlayers).count());
 		assertTrue(ACTIONS.stream().filter(Action::allowedForPlayers).allMatch(a -> a.payload().length <= Action.MAX_PAYLOAD));
+		// The server says for whom and where; a player's own game would say wherever it likes.
+		assertFalse(Action.gather(SURFACE, X, Z, 256).allowedForPlayers());
 	}
 
 	@Test

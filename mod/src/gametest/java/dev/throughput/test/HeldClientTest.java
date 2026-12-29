@@ -1,5 +1,6 @@
 package dev.throughput.test;
 
+import dev.throughput.CreativeTab;
 import dev.throughput.Throughput;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.render.HeldModel;
@@ -26,7 +27,6 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.CreativeModeTab;
 
 /**
@@ -266,7 +266,7 @@ public final class HeldClientTest implements FabricClientGameTest {
 		context.getInput().pressKey(o -> o.keyInventory);
 		context.waitForScreen(CreativeModeInventoryScreen.class);
 		int n = context.computeOnClient(mc -> {
-			CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.getValue(Throughput.id("items"));
+			CreativeModeTab tab = CreativeTab.tabs().stream().max(java.util.Comparator.comparingInt(t -> t.getDisplayItems().size())).orElseThrow();
 			((FabricCreativeModeInventoryScreen) mc.gui.screen()).setSelectedTab(tab);
 			return tab.getDisplayItems().size();
 		});

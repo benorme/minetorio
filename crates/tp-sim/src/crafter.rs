@@ -729,17 +729,10 @@ impl World {
             let mut rng = next_rng(*seed, draws);
             let shared = rng.next_u32() as u64;
             for (k, p) in r.products.iter().enumerate() {
-                if !(p.shared_lo..p.shared_hi).contains(&shared) || rng.next_u32() as u64 >= p.chance {
+                let Some(mut n) = p.draw(shared, &mut rng) else {
                     put(k, p, h.recipe_quality, 0);
                     continue;
-                }
-                let mut n = p.min;
-                if p.max > p.min {
-                    n += rng.below(p.max - p.min + 1);
-                }
-                if p.extra > 0 && (rng.next_u32() as u64) < p.extra {
-                    n += 1;
-                }
+                };
                 if bonus {
                     n = n.saturating_sub(p.no_bonus);
                 }

@@ -1,5 +1,6 @@
 use super::*;
-use std::path::PathBuf;
+use crate::older_tests as older;
+use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -509,6 +510,7 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_SEE, ActionKind::See { surface, force: ForceId(1), cx: -6, cy: 7, reach: 2 }),
         (AC_DROP_RESEARCH, ActionKind::DropResearch { force: ForceId(1), tech: TechId(0x1D1E) }),
         (AC_HANDMADE, ActionKind::Handmade { surface, recipe: RecipeId(0x1F20), quality: QualityId(2), times: 0x292A }),
+        (AC_GATHER, ActionKind::Gather { surface, pos, reach: 0x1B1C }),
         // --- combat ---
         (AC_SET_PRIORITY, ActionKind::SetPriority { entity: e, targets: vec![proto, EntityProtoId(0x2F30)], only: true }),
         (AC_SET_REBUILD, ActionKind::SetRebuild { force: ForceId(1), on: true }),
@@ -632,14 +634,29 @@ fn golden_wire_file_round_trips_every_kind() {
     assert_eq!(golden, text, "the wire format changed: bless, then fix GoldenWireTest.java");
 }
 
-/// Open a checked-in snapshot, writing it first with `make` when blessing.
+/// Open a checked-in snapshot, writing it first with `make` when blessing. The same scene as
+/// older forms stored it has to come out the same.
 fn fixture(name: &str, make: impl Fn() -> W) -> W {
     let file = resource(name);
-    if blessing() {
-        assert_eq!(make().save(file.to_str().unwrap()), OK);
-    }
+    let bytes = || {
+        let to = Temp::new(name);
+        assert_eq!(make().save(to.str()), OK);
+        std::fs::read(&to.0).unwrap()
+    };
+    checked_in(&file, bytes);
     open_with(tp_world_load, file.to_str().unwrap())
         .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()))
+}
+
+/// Writes a checked-in world when blessing, here and among the samples of today's form.
+fn checked_in(file: &Path, make: impl Fn() -> Vec<u8>) {
+    let name = file.file_name().unwrap().to_str().unwrap();
+    if blessing() {
+        let bytes = make();
+        std::fs::write(file, &bytes).unwrap();
+        older::keep(name, &bytes);
+    }
+    older::agree(name, &make());
 }
 
 /// The snapshot `RealWorldTest.java` opens. Its contents are asserted here and
@@ -694,7 +711,7 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     ents.push(("stone-wall".into(), wall));
     ents.sort_by(|a, b| a.0.cmp(&b.0));
     let mut items = rows(&p.items);
-    let built = ["bench-mid", "claw", "crate", "kiln", "slatway", "stone-wall", "trough", "vault"];
+    let built = ["auger", "bench-mid", "claw", "claw-long", "crate", "kiln", "mast", "slat-dive", "slatway", "stone-wall", "trough", "vault"];
     for name in built {
         let at = ents.iter().position(|e| e.0 == name).unwrap();
         items.push((format!("yard-{name}"), ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
@@ -704,13 +721,30 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     // By name, as only the sorted table knows its ids.
     for name in built {
         let item = p.item(&format!("yard-{name}")).unwrap();
-        assert!(p.entities.edit(name, |e| e.mined = vec![(item, 1)]));
+        assert!(p.entities.edit(name, |e| e.mined = vec![tp_sim::proto::Product::plain(item, 1)]));
     }
     let wall = p.entity("stone-wall").unwrap();
     p.extra.joins.insert(wall, 1);
     let mut recipes = rows(&p.recipes);
     recipes.iter_mut().for_each(|(n, r)| r.by_hand = n == "press-ratchet");
     p.recipes = Table::new(recipes).unwrap();
+    // The lists a player picks from: what stands in no row there is hidden.
+    let lists = [
+        ("hauling", &[&["yard-slatway", "yard-claw"][..], &["yard-vault", "yard-crate", "yard-trough"]][..]),
+        ("making", &[&["yard-kiln", "yard-bench-mid"], &["tuner-swift", "tuner-yield", "tuner-fine"], &["yard-stone-wall"]]),
+        ("wares", &[&["plate-blank", "murk-lump", "ratchet", "peat-brick", "ash"]]),
+    ];
+    let mut row = 0;
+    for (group, (name, stands)) in lists.into_iter().enumerate() {
+        p.signals.groups.push(name.into());
+        for items in stands {
+            for name in *items {
+                let index = p.item(name).unwrap().0;
+                p.signals.places.push(tp_sim::signals::Place { kind: tp_sim::signals::SignalKind::Item as u8, index, group: group as u16, row });
+            }
+            row += 1;
+        }
+    }
     p.index();
     p
 }
@@ -765,7 +799,7 @@ fn what_has_no_direction_stands_one_way() {
 #[test]
 fn game_test_fixture_is_current() {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mod/src/gametest/resources/yard.tps");
-    if blessing() {
+    checked_in(&file, || {
         let mut w = tp_sim::testing::builder(Arc::new(yard_protos()), 7).finish();
         let mut seq = 0;
         let mut act = |w: &mut World, kind| {
@@ -814,9 +848,8 @@ fn game_test_fixture_is_current() {
             }
         }
         (0..90).for_each(|_| w.tick());
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, w.save()).unwrap();
-    }
+        w.save()
+    });
     let w = open_with(tp_world_load, file.to_str().unwrap())
         .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()));
     assert_eq!(unsafe { tp_now(w.0) }, 90);
@@ -861,7 +894,7 @@ const DUG: [&str; 4] = ["iron-ore", "copper-ore", "coal", "stone"];
 #[test]
 fn land_test_fixture_is_current() {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mod/src/gametest/resources/land.tps");
-    if blessing() {
+    checked_in(&file, || {
         use tp_sim::proto::{ItemProto, Product, Table};
         let mut p = tp_sim::testing_land::protos();
         let mut items: Vec<(String, ItemProto)> = p.items.iter().map(|(n, i)| (n.into(), i.clone())).collect();
@@ -877,8 +910,8 @@ fn land_test_fixture_is_current() {
             assert!(p.resources.edit(name, |ore| ore.products = vec![one]));
         }
         p.index();
-        std::fs::write(&file, tp_sim::testing::builder(Arc::new(p), 7).finish().save()).unwrap();
-    }
+        tp_sim::testing::builder(Arc::new(p), 7).finish().save()
+    });
     let w = open_with(tp_world_load, file.to_str().unwrap())
         .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()));
     w.push(0, HOST, 1, ActionKind::OpenLand { name: "land".into(), land: tp_land::Settings::usual(1) });
@@ -1276,26 +1309,42 @@ fn tables_have_every_row() {
         }
     }
     assert_eq!(w.query(|w, b, n| unsafe { tp_proto_table(w, 99, b, n) }), Err(E_ARG));
-    // What bears what is the last field of a tile, and before a belt's speed and the arrow in an entity.
-    let tail = |kind, len: usize| {
+    // The fields of a row, after its name.
+    let rows = |kind| {
         let (t, mut o, mut out) = (w.table(kind), 4, vec![]);
         while o < t.len() {
-            o += 2 + u16_at(&t, o) as usize;
-            out.push(t[o - len..o].to_vec());
+            let end = o + 2 + u16_at(&t, o) as usize;
+            out.push(t[o + 4 + u16_at(&t, o + 2) as usize..end].to_vec());
+            o = end;
         }
         out
     };
-    let masks = |kind, len| tail(kind, len).iter().map(|r| u64_at(r, 0)).collect::<Vec<_>>();
-    assert_eq!(masks(TABLE_TILES, 8), p.tiles.iter().map(|t| t.1.mask).collect::<Vec<_>>());
-    assert_eq!(masks(TABLE_ENTITIES, 11), p.entities.iter().map(|e| e.1.mask).collect::<Vec<_>>());
-    assert!(masks(TABLE_TILES, 8).iter().any(|m| *m != 0) && masks(TABLE_ENTITIES, 11).iter().any(|m| *m != 0));
-    let arrows: Vec<u8> = tail(TABLE_ENTITIES, 1).iter().map(|r| r[0]).collect();
-    assert_eq!(arrows, p.entities.iter().map(|e| e.1.points().map_or(0xFF, |d| d.0)).collect::<Vec<_>>());
-    let arrow = |name| arrows[p.entity(name).unwrap().idx()];
-    assert_eq!((arrow("slatway"), arrow("claw"), arrow("crate")), (0, 8, 0xFF));
-    let speeds: Vec<u32> = tail(TABLE_ENTITIES, 3).iter().map(|r| u16_at(r, 0) as u32).collect();
+    let (tiles, ents) = (rows(TABLE_TILES), rows(TABLE_ENTITIES));
+    let masks = |rows: &[Vec<u8>], o| rows.iter().map(|r| u64_at(r, o)).collect::<Vec<_>>();
+    assert_eq!(masks(&tiles, 1), p.tiles.iter().map(|t| t.1.mask).collect::<Vec<_>>());
+    assert_eq!(masks(&ents, 18), p.entities.iter().map(|e| e.1.mask).collect::<Vec<_>>());
+    assert!(masks(&tiles, 1).iter().any(|m| *m != 0) && masks(&ents, 18).iter().any(|m| *m != 0));
+    let row = |name| &ents[p.entity(name).unwrap().idx()];
+    assert_eq!(ents.iter().map(|r| r[28]).collect::<Vec<_>>(), p.entities.iter().map(|e| e.1.points().map_or(0xFF, |d| d.0)).collect::<Vec<_>>());
+    assert_eq!((row("slatway")[28], row("claw")[28], row("crate")[28]), (0, 8, 0xFF));
+    let speeds: Vec<u32> = ents.iter().map(|r| u16_at(r, 26) as u32).collect();
     let belts = p.entities.iter().map(|e| if let tp_sim::proto::EntityData::Belt { speed, .. } = e.1.data { speed } else { 0 });
     assert_eq!(speeds, belts.collect::<Vec<_>>());
+    // What reaches beyond it: from where to where an arm swings, how far a belt dives, and whom a mast supplies.
+    let around = |name| {
+        let r = row(name);
+        let side = |o| u16_at(r, o) as i16 as i32;
+        let areas: Vec<_> = (0..r[39] as usize).map(|i| (r[40 + i * 9], u32_at(r, 41 + i * 9), u32_at(r, 45 + i * 9))).collect();
+        assert_eq!(r.len(), 40 + areas.len() * 9);
+        ([side(29), side(31), side(33), side(35)], (r[37], r[38]), areas)
+    };
+    assert_eq!(around("claw-long"), ([0, -2 * FX, 0, 2 * FX + FX / 5], (0, 0), vec![]));
+    assert_eq!(around("slat-dive"), ([0; 4], (5, 0), vec![]));
+    assert_eq!(around("mast"), ([0; 4], (0, 0), vec![(AREA_POWER, 7 * FX as u32 / 2, 0)]));
+    let wired = |name| row(name)[3] & PF_WIRED != 0;
+    assert!(["claw", "auger", "sunplate", "cell", "dynamo"].into_iter().all(wired) && !["mast", "crate", "slatway", "auger-coal"].into_iter().any(wired));
+    let dig = around("auger").2;
+    assert!(dig.len() == 1 && dig[0].0 == AREA_DIG && dig[0].1 >= 3 * FX as u32 / 2, "{dig:?}");
     assert!(speeds.contains(&8));
 }
 

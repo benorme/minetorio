@@ -141,7 +141,7 @@ impl Snapshot for BeltNet {
 
     fn load(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let version = r.u16()?;
-        ensure(version == VERSION, "belt version")?;
+        ensure(version <= VERSION, "belt version")?;
         let mut net = BeltNet { now: r.u64()?, cap: r.u32()?, version: r.u32()?, ..Default::default() };
         let n_lines = r.u32()?;
         for i in 0..n_lines {

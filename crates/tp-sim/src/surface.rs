@@ -131,7 +131,7 @@ impl Snap for Chunk {
 /// `Day::phase` and its marks count in 1/2^24 day.
 pub const DAY_ONE: u32 = 1 << 24;
 
-state_struct! {
+rule_struct! {
     /// The sun. Full from the start of the day to `dusk`, fading to nothing at
     /// `evening`, dark until `morning`, and full again from `dawn`.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]

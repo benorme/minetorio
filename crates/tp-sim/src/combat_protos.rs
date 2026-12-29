@@ -6,6 +6,7 @@
 //! by their place in the lists here. All may stay empty: then nothing pollutes
 //! and nothing can be hurt.
 
+use crate::older::{Names, Rules, Taking};
 use crate::proto::{EntityData, EntityProto, Table};
 use crate::snap::Snap;
 use std::collections::BTreeMap;
@@ -31,7 +32,7 @@ macro_rules! spec {
 spec!(Settings, Tuning, BodySpec, ShotSpec, PatchSpec, AmmoSpec, TurretSpec, CreatureSpec, NestSpec);
 spec!(BodySpecId, AmmoSpecId, TurretSpecId);
 
-state_struct! {
+rule_struct! {
     /// What is left where something died.
     #[derive(Clone, Debug, Default)]
     pub struct Remains {
@@ -41,7 +42,7 @@ state_struct! {
         pub contents: bool,
     }
 }
-state_struct! {
+rule_struct! {
     /// An item construction robots repair things with.
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct Kit {
@@ -91,8 +92,9 @@ pub struct CombatProtos {
 }
 
 macro_rules! columns {
-    ($m:ident) => {
+    ($m:ident!($($to:tt)*)) => {
         $m!(
+            ($($to)*)
             settings, tuning, bodies, shots, patches, ammo, turrets, creatures, nests, remains, body_of, ammo_of,
             fluid_ammo, emission, tile_absorbs, tree_absorbs, walk_mask, nest_mask, kits, artillery
         )
@@ -100,18 +102,28 @@ macro_rules! columns {
 }
 impl Snap for CombatProtos {
     fn put(&self, w: &mut Writer) {
-        macro_rules! put { ($($f:ident),*) => { $(Snap::put(&self.$f, w);)* } }
-        columns!(put);
+        columns!(put_columns!(self, w, Snap));
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let mut s = CombatProtos::default();
-        macro_rules! get { ($($f:ident),*) => { $(s.$f = Snap::get(r)?;)* } }
-        columns!(get);
+        columns!(get_columns!(s, r, Snap));
         Ok(s)
     }
     fn feed(&self, h: &mut Hasher64) {
-        macro_rules! feed { ($($f:ident),*) => { $(Snap::feed(&self.$f, h);)* } }
-        columns!(feed);
+        columns!(feed_columns!(self, h, Snap));
+    }
+}
+
+impl Rules for CombatProtos {
+    /// The specs refer to each other by their places.
+    const BY_NAME: bool = false;
+    fn rename(&mut self, _: &Names) -> bool {
+        true
+    }
+    fn take(&mut self, new: &Self, of: &Taking, paired: bool) {
+        if of.same {
+            columns!(take_columns!(self, new, of, paired));
+        }
     }
 }
 

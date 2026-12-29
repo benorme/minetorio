@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.throughput.nat.Layout;
+import java.util.Arrays;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -32,7 +33,7 @@ final class MapTexture implements AutoCloseable {
 
 	boolean holds(int cx, int cz) {
 		int slot = slot(cx, cz);
-		return this.filled[slot] && this.holds[slot] == SmallMap.key(cx, cz);
+		return this.filled[slot] && this.holds[slot] == Chart.key(cx, cz);
 	}
 
 	/** Null for land nobody has seen. */
@@ -42,9 +43,14 @@ final class MapTexture implements AutoCloseable {
 		}
 
 		int slot = slot(cx, cz);
-		this.holds[slot] = SmallMap.key(cx, cz);
+		this.holds[slot] = Chart.key(cx, cz);
 		this.filled[slot] = true;
 		this.patch.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), this.texture, 0, 0, slot % CHUNKS * Layout.CHUNK, slot / CHUNKS * Layout.CHUNK);
+	}
+
+	/** Another world: nothing of it is there yet. */
+	void clear() {
+		Arrays.fill(this.filled, false);
 	}
 
 	GpuTextureView view() {

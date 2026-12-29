@@ -58,8 +58,48 @@ public final class NativeWorld implements AutoCloseable {
 		return open(path, true);
 	}
 
+	/** A stored world of any form that opens. What the rules of an older one lack have the values that the core states for them. */
 	public static NativeWorld load(Path path) throws IOException {
 		return open(path.toString(), false);
+	}
+
+	/** The form of a stored world if it is older than today's, else 0. An error says why it does not open. */
+	public static int form(Path path) throws IOException {
+		if (lib == null) {
+			throw new IOException("The native core is not loaded");
+		}
+
+		try (Arena arena = Arena.ofConfined()) {
+			MemorySegment p = utf8(arena, path.toString());
+			return opened(lib.worldForm(p, (int) p.byteSize()));
+		}
+	}
+
+	/** As {@link #load(Path)}, but what the rules of an older world lack is taken from those of {@code rules}, by name. */
+	public static NativeWorld load(Path path, @Nullable NativeWorld rules) throws IOException {
+		if (rules == null) {
+			return load(path);
+		}
+
+		try (Arena arena = Arena.ofConfined()) {
+			MemorySegment p = utf8(arena, path.toString());
+			MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
+			opened(rules.call(w -> lib.worldOpen(p, (int) p.byteSize(), w, out)));
+			return new NativeWorld(out.get(ValueLayout.ADDRESS, 0));
+		}
+	}
+
+	private static int opened(int rc) throws IOException {
+		if (rc < 0) {
+			throw new IOException("The core could not open the factory: " + lib.lastError());
+		}
+
+		return rc;
+	}
+
+	/** What was done to a world of an older form when it was opened: lines for the log. */
+	public String told() {
+		return new String(query(4096, (w, buf, cap) -> lib.worldTold(w, buf, cap)).toArray(ValueLayout.JAVA_BYTE), StandardCharsets.UTF_8);
 	}
 
 	/** A new world with the prototypes of this one and nothing built. With {@code open} all can be built in it, at its plain speed; else nothing is known. */
@@ -84,12 +124,7 @@ public final class NativeWorld implements AutoCloseable {
 			MemorySegment p = utf8(arena, path);
 			MemorySegment out = arena.allocate(ValueLayout.ADDRESS);
 			int len = (int) p.byteSize();
-			int rc = bundle ? lib.worldFromBundle(p, len, out) : lib.worldLoad(p, len, out);
-
-			if (rc < 0) {
-				throw new IOException("The core could not open the factory: " + lib.lastError());
-			}
-
+			opened(bundle ? lib.worldFromBundle(p, len, out) : lib.worldLoad(p, len, out));
 			return new NativeWorld(out.get(ValueLayout.ADDRESS, 0));
 		}
 	}

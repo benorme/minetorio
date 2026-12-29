@@ -165,6 +165,19 @@ if python3 "$helper" rules "$root" "$logs/rules.row" >"$logs/rules.log" 2>&1; th
 else
 	row "determinism rules" FAIL "the checker broke: $(reason "$logs/rules.log")"
 fi
+stored_worlds
+}
+# What the forms on main stored stands for the worlds of players: it is added to, never changed.
+stored_worlds() {
+	local base changed
+	if ! base=$(git merge-base origin/main HEAD 2>/dev/null) ||
+		! changed=$(git diff --name-only --no-renames --diff-filter=a "$base" -- crates/tp-ffi/older); then
+		row "stored worlds" WARN "cannot compare with origin/main"
+	elif [ -n "$changed" ]; then
+		row "stored worlds" FAIL "changed, though on main: $(printf '%s' "$changed" | tr '\n' ' ' | cut -c1-300); see docs/DESIGN.md, Older worlds"
+	else
+		row "stored worlds" PASS "$(find crates/tp-ffi/older -name '*.tps' | wc -l | tr -d ' ') of $(find crates/tp-ffi/older -mindepth 1 -type d | wc -l | tr -d ' ') forms, those on main unchanged"
+	fi
 }
 
 # ---- 3. the real save ------------------------------------------------------

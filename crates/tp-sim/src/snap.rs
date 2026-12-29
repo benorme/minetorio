@@ -230,17 +230,18 @@ impl<K: Snap + Ord + Sync, V: Snap + Sync> Snap for BTreeMap<K, V> {
     }
 }
 
-/// Struct with [`Snap`] plus the `tp_base` traits derived from its fields.
+/// Struct with [`Snap`] plus the `tp_base` traits derived from its fields. What a field is in
+/// a file of an older form stands behind its type: see [`tp_base::stored`].
 #[macro_export]
 macro_rules! state_struct {
     ($(#[$m:meta])* $v:vis struct $n:ident {
-        $($(#[$fm:meta])* $fv:vis $f:ident : $t:ty),* $(,)?
+        $($(#[$fm:meta])* $fv:vis $f:ident : $t:ty $([$($note:tt)*])*),* $(,)?
     }) => {
         $(#[$m])* $v struct $n { $($(#[$fm])* $fv $f: $t),* }
         impl $crate::snap::Snap for $n {
             fn put(&self, w: &mut tp_base::Writer) { $($crate::snap::Snap::put(&self.$f, w);)* }
             fn get(r: &mut tp_base::Reader<'_>) -> Result<Self, tp_base::SnapError> {
-                Ok($n { $($f: $crate::snap::Snap::get(r)?),* })
+                Ok($n { $($f: tp_base::stored!(r, $crate::snap::Snap, $t, $([$($note)*])*)),* })
             }
             fn feed(&self, h: &mut tp_base::Hasher64) { $($crate::snap::Snap::feed(&self.$f, h);)* }
         }
@@ -248,11 +249,11 @@ macro_rules! state_struct {
     };
 }
 
-/// Enum with a `u8` tag per variant: `0 => Name { field: Type }`.
+/// Enum with a `u8` tag per variant: `0 => Name { field: Type }`, with notes as above.
 #[macro_export]
 macro_rules! state_enum {
     ($(#[$m:meta])* $v:vis enum $n:ident {
-        $($(#[$vm:meta])* $tag:literal => $var:ident { $($f:ident : $t:ty),* $(,)? }),* $(,)?
+        $($(#[$vm:meta])* $tag:literal => $var:ident { $($f:ident : $t:ty $([$($note:tt)*])*),* $(,)? }),* $(,)?
     }) => {
         $(#[$m])* $v enum $n { $($(#[$vm])* $var { $($f: $t),* }),* }
         impl $crate::snap::Snap for $n {
@@ -264,7 +265,7 @@ macro_rules! state_enum {
             }
             fn get(r: &mut tp_base::Reader<'_>) -> Result<Self, tp_base::SnapError> {
                 match r.u8()? {
-                    $($tag => Ok($n::$var { $($f: $crate::snap::Snap::get(r)?),* }),)*
+                    $($tag => Ok($n::$var { $($f: tp_base::stored!(r, $crate::snap::Snap, $t, $([$($note)*])*)),* }),)*
                     _ => Err(tp_base::SnapError::Invalid(stringify!($n))),
                 }
             }
@@ -276,6 +277,52 @@ macro_rules! state_enum {
             }
         }
         $crate::base_traits!($n);
+    };
+}
+
+/// A [`state_struct!`] of the prototype tables. In an older world its new fields are taken
+/// from the rules kept on the computer: see `older.rs`.
+#[macro_export]
+macro_rules! rule_struct {
+    ($(#[$m:meta])* $v:vis struct $n:ident {
+        $($(#[$fm:meta])* $fv:vis $f:ident : $t:ty $([$($note:tt)*])*),* $(,)?
+    }) => {
+        $crate::state_struct! {
+            $(#[$m])* $v struct $n { $($(#[$fm])* $fv $f: $t $([$($note)*])*),* }
+        }
+        impl $crate::older::Rules for $n {
+            const BY_NAME: bool = true $(&& <$t as $crate::older::Rules>::BY_NAME)*;
+            fn rename(&mut self, n: &$crate::older::Names) -> bool {
+                true $(& $crate::older::Rules::rename(&mut self.$f, n))*
+            }
+            fn take(&mut self, new: &Self, of: &$crate::older::Taking, paired: bool) {
+                $($crate::take_noted!(&mut self.$f, &new.$f, of, paired, concat!(stringify!($n), ".", stringify!($f)), $([$($note)*])*);)*
+            }
+        }
+    };
+}
+
+/// A [`state_enum!`] of the prototype tables.
+#[macro_export]
+macro_rules! rule_enum {
+    ($(#[$m:meta])* $v:vis enum $n:ident {
+        $($(#[$vm:meta])* $tag:literal => $var:ident { $($f:ident : $t:ty $([$($note:tt)*])*),* $(,)? }),* $(,)?
+    }) => {
+        $crate::state_enum! {
+            $(#[$m])* $v enum $n { $($(#[$vm])* $tag => $var { $($f: $t $([$($note)*])*),* }),* }
+        }
+        impl $crate::older::Rules for $n {
+            const BY_NAME: bool = true $($(&& <$t as $crate::older::Rules>::BY_NAME)*)*;
+            fn rename(&mut self, n: &$crate::older::Names) -> bool {
+                match self { $($n::$var { $($f),* } => true $(& $crate::older::Rules::rename($f, n))*),* }
+            }
+            fn take(&mut self, new: &Self, of: &$crate::older::Taking, paired: bool) {
+                let _ = (new, of, paired);
+                $($(if let ($n::$var { $f: mine, .. }, $n::$var { $f: theirs, .. }) = (&mut *self, new) {
+                    $crate::take_noted!(mine, theirs, of, paired, concat!(stringify!($n), ".", stringify!($var), ".", stringify!($f)), $([$($note)*])*);
+                })*)*
+            }
+        }
     };
 }
 

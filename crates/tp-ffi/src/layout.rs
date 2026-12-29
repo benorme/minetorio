@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 47;
+pub const ABI_VERSION: u32 = 50;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -691,6 +691,8 @@ pub const AC_JOIN_TRAIN: u8 = 75;
 /// gives way to the next in the queue
 pub const AC_DROP_RESEARCH: u8 = 80;
 pub const AC_HANDMADE: u8 = 81;
+/// surface u16, x i32, y i32, reach u32 (1/256 tile): the player gets what lies on belts there
+pub const AC_GATHER: u8 = 82;
 // --- combat ---
 /// entity u32, n u32, n target protos u16, only u8 (bool)
 pub const AC_SET_PRIORITY: u8 = 90;
@@ -779,7 +781,15 @@ pub const TABLE_ITEMS: u32 = 1;
 /// PUMP_GROUND for a pump that draws from the ground, RAIL_* for track, LET_GO for a robot, else 0),
 /// filter_slots u16, mask u64 (the ground it cannot stand on, see TABLE_TILES),
 /// speed u16 (of a belt, 1/256 tile a tick, else 0), points u8 (where an arrow on
-/// one that faces north points, in sixteenths; 255 = it has no front)
+/// one that faces north points, in sixteenths; 255 = it has no front),
+/// from_x i16, from_z i16, to_x i16, to_z i16 (1/256 tile from the middle of one
+/// that faces north: where an arm takes from and where it puts down, else 0),
+/// under u8 (tiles to the other end of what goes on under the ground, at most;
+/// 0 = it does not), under_way u8 (which way that is for one that faces north, in
+/// sixteenths; of an exit it is the other way), n_areas u8, then per area
+/// kind u8 (AREA_*), reach u32 (1/256 tile: half a side of the square round its
+/// middle, or for AREA_RANGE the radius), least u32 (what is nearer than this is
+/// out of a turret's range, else 0)
 pub const TABLE_ENTITIES: u32 = 2;
 /// Row index is the surface id. spawn_x i32, spawn_z i32 (tiles), day_phase u32
 /// (time of day at tick 0 in 1/2^24, from noon), day_length u32 (ticks, 0 if
@@ -849,6 +859,15 @@ pub const PUMP_GROUND: u8 = 1;
 /// `variant` of a robot: it is built by letting go of it, and then stands nowhere.
 pub const LET_GO: u8 = 1;
 
+/// What something does all round it: a pole gives power, a roboport's robots carry and
+/// build, a beacon hands on its modules, a turret shoots, a drill digs.
+pub const AREA_POWER: u8 = 0;
+pub const AREA_CARRY: u8 = 1;
+pub const AREA_BUILD: u8 = 2;
+pub const AREA_BEACON: u8 = 3;
+pub const AREA_RANGE: u8 = 4;
+pub const AREA_DIG: u8 = 5;
+
 pub const PF_BELT: u8 = 1;
 pub const PF_ARM: u8 = 2;
 /// May appear in a frame's `Anim` records.
@@ -857,6 +876,8 @@ pub const PF_ANIMATED: u8 = 4;
 pub const PF_FACES: u8 = 8;
 /// It has a direction at all. Without this it stands one way only, whichever is asked for.
 pub const PF_TURNS: u8 = 16;
+/// It belongs in the supply area of a pole: it takes electricity or gives some.
+pub const PF_WIRED: u8 = 32;
 
 pub const IF_FUEL: u8 = 1;
 pub const IF_MODULE: u8 = 2;

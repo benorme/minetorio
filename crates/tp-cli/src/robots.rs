@@ -28,7 +28,7 @@ pub fn holdings(w: &World, add: &mut impl FnMut(ItemId, i64)) {
     // One built from a ghost is an item less.
     for (_, i) in w.entities().iter() {
         if let Some(m) = w.protos().entities[i.proto.idx()].mined.first() {
-            add(m.0, m.1 as i64);
+            add(m.item, m.min as i64);
         }
     }
     w.loose_items().for_each(|l| add(l.stack.item, l.stack.count as i64));

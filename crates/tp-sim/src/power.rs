@@ -200,6 +200,12 @@ impl World {
         }
     }
 
+    /// Whether a pole's supply area means anything to it: it takes electricity or gives some.
+    pub fn is_wired(data: &EntityData) -> bool {
+        use EntityData::*;
+        World::is_electric(data) || matches!(data, Solar { .. } | Accumulator { .. } | Generator { .. })
+    }
+
     /// Whether this entity takes electricity, as its prototype says.
     pub(crate) fn is_electric(data: &EntityData) -> bool {
         use EntityData::*;

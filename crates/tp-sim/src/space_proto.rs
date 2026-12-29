@@ -14,7 +14,7 @@ use tp_space::{KindId as AsteroidKind, LocationSpec, RouteSpec, Space};
 
 foreign!(tp_space::Tuning, tp_space::Kind, LocationSpec, RouteSpec);
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Debug)]
     pub struct AsteroidProto {
         /// `NONE` for those that are no chunks.
@@ -33,7 +33,7 @@ state_struct! {
         pub kind: tp_space::Kind,
     }
 }
-state_struct! {
+rule_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SiloProto {
         /// Rocket parts a rocket takes.
@@ -47,7 +47,7 @@ state_struct! {
         pub logistic: bool,
     }
 }
-state_struct! {
+rule_struct! {
     /// Storage that takes pods: `EntityData::Chest` prototypes only.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DockProto {
@@ -58,7 +58,7 @@ state_struct! {
         pub weight: u32,
     }
 }
-state_struct! {
+rule_struct! {
     /// Tiles whose centre lies in a box, relative to an entity facing north.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct GroundRule {
@@ -68,7 +68,7 @@ state_struct! {
         pub solid: bool,
     }
 }
-state_struct! {
+rule_struct! {
     /// What the first rocket brings to a new platform.
     #[derive(Clone, Debug, Default)]
     pub struct Starter {
@@ -79,7 +79,7 @@ state_struct! {
         pub items: Vec<(ItemId, u32)>,
     }
 }
-state_struct! {
+rule_struct! {
     /// How a thruster runs at one level of its tanks.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ThrustPoint {
@@ -91,7 +91,7 @@ state_struct! {
         pub effectivity: u32,
     }
 }
-state_struct! {
+rule_struct! {
     /// Lengths in 1/256 tile, power in micro-joules per tick.
     #[derive(Clone, Debug, Default)]
     pub struct CollectorProto {
@@ -113,7 +113,7 @@ state_struct! {
     }
 }
 
-state_struct! {
+rule_struct! {
     #[derive(Clone, Debug)]
     pub struct SpaceProtos {
         /// Thrust is in kilonewtons as the game shows it, mass in its unit of

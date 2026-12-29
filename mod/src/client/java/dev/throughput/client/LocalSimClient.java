@@ -152,6 +152,11 @@ final class LocalSimClient implements SimClient {
 	}
 
 	@Override
+	public Statics bare(int surface, int cx, int cz) {
+		return statics(this.host.bare(surface, cx, cz));
+	}
+
+	@Override
 	public @Nullable Marks marks(int surface, int cx, int cz, long known) {
 		return this.host.marks(surface, cx, cz, known);
 	}

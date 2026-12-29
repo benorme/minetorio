@@ -620,6 +620,13 @@ public record TpModel(int w, int h, List<Part> parts, @Nullable Hand hand, float
 		return placed(this.parts, this.pose);
 	}
 
+	/** The same, but with this value of one driver. */
+	Matrix4f[] posed(Driver driver, float value) {
+		float[] drivers = this.pose.clone();
+		drivers[driver.ordinal()] = value;
+		return placed(this.parts, drivers);
+	}
+
 	interface Seen {
 		/** @param pos the face's corners where the part has them, in units from the corner of the footprint */
 		void face(Part part, Quad q, float[] pos);

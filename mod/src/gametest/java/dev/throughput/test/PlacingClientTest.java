@@ -9,7 +9,11 @@ import dev.throughput.client.Placing;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.screen.SimScreen;
 import dev.throughput.nat.ChunkData;
+import dev.throughput.nat.EntityDetail;
+import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
+import dev.throughput.sim.Action;
+import dev.throughput.sim.Exchange;
 import dev.throughput.sim.SimEvent;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Scale;
@@ -22,12 +26,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.stream.IntStream;
 import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
@@ -35,8 +44,10 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Options;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
@@ -54,6 +65,7 @@ public final class PlacingClientTest implements FabricClientGameTest {
 	private static final String WALL = "yard-stone-wall";
 	private static final int NORTH = 0;
 	private static final int EAST = 4;
+	private static final int WEST = 12;
 
 	private ClientGameTestContext context;
 	private TestSingleplayerContext game;
@@ -102,23 +114,55 @@ public final class PlacingClientTest implements FabricClientGameTest {
 			context.waitFor(mc -> Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null);
 			Consumer<SimEvent> count = e -> this.refused.addAndGet(e instanceof SimEvent.Rejected ? 1 : 0);
 			g.getServer().runOnServer(s -> SimHost.active().addListener(count));
-			backwards();
-			quickly();
-			corner();
-			runsOut();
-			next();
-			once();
-			walls();
-			bright();
-			close();
-			menu();
-			truth();
-			keys();
-			picking();
-			nextStack();
-			otherThing();
-			pickingWithRows();
-			badGround();
+			// One that fails does not keep the others from being tried: a run of all of it takes minutes.
+			Map<String, Runnable> scenes = new LinkedHashMap<>();
+			scenes.put("backwards", this::backwards);
+			scenes.put("quickly", this::quickly);
+			scenes.put("corner", this::corner);
+			scenes.put("runsOut", this::runsOut);
+			scenes.put("next", this::next);
+			scenes.put("once", this::once);
+			scenes.put("walls", this::walls);
+			scenes.put("bright", this::bright);
+			scenes.put("close", this::close);
+			scenes.put("menu", this::menu);
+			scenes.put("truth", this::truth);
+			scenes.put("keys", this::keys);
+			scenes.put("picking", this::picking);
+			scenes.put("nextStack", this::nextStack);
+			scenes.put("otherThing", this::otherThing);
+			scenes.put("pickingWithRows", this::pickingWithRows);
+			scenes.put("ontoNobody", this::ontoNobody);
+			scenes.put("fades", this::fades);
+			scenes.put("arms", this::arms);
+			scenes.put("areas", this::areas);
+			scenes.put("under", this::under);
+			scenes.put("gathers", this::gathers);
+			scenes.put("badGround", this::badGround);
+			Map<String, Throwable> failed = new LinkedHashMap<>();
+			scenes.forEach((name, scene) -> {
+				try {
+					scene.run();
+				} catch (AssertionError e) {
+					Throughput.LOG.error("PLACING {} failed", name, e);
+					failed.put(name, e);
+					shot("failed-" + name);
+					List.<Function<Options, KeyMapping>>of(o -> o.keyUse, o -> o.keyAttack, o -> o.keyDown, o -> o.keyUp, o -> o.keySprint, o -> o.keyPickItem).forEach(this.input::releaseKey);
+					context.runOnClient(mc -> {
+						if (mc.gui.screen() != null) {
+							mc.gui.screen().onClose();
+						}
+					});
+					command("clear @a");
+					this.context.waitTicks(10);
+				}
+			});
+			context.runOnClient(mc -> {
+				// Between tests the keys are put back, but not what the game looks a pressed key up in: the next test's presses would go nowhere.
+				List.of(mc.options.keySwapOffhand, mc.options.keyPickItem, mc.options.keyRepeatRecipeOrTrade).forEach(k -> k.setKey(k.getDefaultKey()));
+				KeyMapping.resetMapping();
+			});
+			check(failed.isEmpty(), "failed: " + failed);
 		}
 	}
 
@@ -404,6 +448,250 @@ public final class PlacingClientTest implements FabricClientGameTest {
 			look(x, 62.5, x, 58.5);
 			check(!tile(ghost()).equals(first), item + ": where the first one stands there is no room");
 		}
+	}
+
+	/** Builds one with a click and leaves the hand empty. */
+	private ChunkData.Entity built(String item, double x, double z, double fromX, double fromZ) {
+		hold(item, 1);
+		look(fromX, fromZ, x, z);
+		Placing.Ghost g = ghost();
+		check(g != null && g.clear(), item + " goes to " + tile(g));
+		this.input.pressKey(o -> o.keyUse);
+		settle();
+		ChunkData.Entity e = on(g.x() >> 8, g.z() >> 8);
+		check(e != null, item + " stands at " + tile(g));
+		command("clear @a");
+		this.context.waitTicks(4);
+		return e;
+	}
+
+	/** The tester's fault 39: with a second machine in hand a click on the first, from close by, built that where one stood. */
+	private void ontoNobody() {
+		ChunkData.Entity bench = built("yard-bench-mid", -40.5, 38.5, -40.5, 43.5);
+		double x = bench.x() / 256.0;
+		double edge = bench.z() / 256.0 + 1.5;
+		hold("yard-bench-mid", 5);
+		// Where one has just built, a second click builds nothing until one has looked elsewhere.
+		look(x + 8, edge + 4.5, x + 8, edge);
+		check(ghost() != null && ghost().clear(), "elsewhere it can stand: " + tile(ghost()));
+		look(x, edge + 0.7, x, 1, edge);
+		same("against its side, where one stands oneself, nothing is offered", "none", tile(ghost()));
+		this.input.pressKey(o -> o.keyUse);
+		settle();
+		check(this.context.computeOnClient(mc -> mc.gui.screen() != null), "so the click opens it");
+		this.context.runOnClient(mc -> mc.gui.screen().onClose());
+		this.context.waitFor(mc -> mc.gui.screen() == null);
+		same("and builds nothing", 5, inHand());
+		check(on(bench.x() >> 8, (int) edge) == null, "nothing stands where one stood");
+		look(x, edge + 4.5, x, 1, edge);
+		check(ghost() != null && ghost().clear(), "from further off there is room between: " + tile(ghost()));
+
+		// Straight down before one's feet: a crate would stand in one's legs.
+		hold(CRATE, 5);
+		look(-30.5, 40.5, -30.5, 40.4);
+		check(ghost() != null && !ghost().clear(), "no crate where one stands: " + tile(ghost()));
+		this.input.pressKey(o -> o.keyUse);
+		settle();
+		same("a click there builds none", 5, inHand());
+		check(message().contains("standing there"), "and one is told why, not: " + message());
+		hold(BELT, 5);
+		look(-30.5, 40.5, -30.5, 40.4);
+		check(ghost() != null && ghost().clear(), "but a belt is in nobody's way");
+	}
+
+	private float presence() {
+		return this.context.computeOnClient(mc -> Interaction.presence());
+	}
+
+	/** The tester's fault 42: what is in hand hides neither what one digs nor where one goes. */
+	private void fades() {
+		hold("yard-bench-mid", 5);
+		look(-20.5, 45.5, -20.5, 42.5);
+		this.context.waitTicks(30);
+		same("whoever looks for a place sees all of it", 1f, presence());
+		shot("shape-stands");
+		this.input.holdKey(o -> o.keyAttack);
+		this.context.waitTicks(4);
+		same("who digs sees what is dug", 0f, presence());
+		shot("shape-digs");
+		this.input.releaseKey(o -> o.keyAttack);
+		this.context.waitTicks(4);
+		same("nor does it come back between two blows", 0f, presence());
+		this.context.waitTicks(30);
+		same("but after", 1f, presence());
+		this.input.holdKey(o -> o.keyDown);
+		this.context.waitTicks(10);
+		float walks = presence();
+		check(walks > 0.2 && walks < 0.6, "faint while one walks, not " + walks);
+		shot("shape-walks");
+		this.input.releaseKey(o -> o.keyDown);
+		hold(CRATE, 5);
+		look(-20.5, 45.5, -20.5, 42.5);
+		this.context.waitTicks(30);
+		this.input.holdKey(o -> o.keyDown);
+		this.context.waitTicks(10);
+		same("something small is in nobody's way", 1f, presence());
+		this.input.releaseKey(o -> o.keyDown);
+		look(-20.5, 45.5, -20.5, 42.5);
+		this.input.holdKey(o -> o.keySprint);
+		this.input.holdKey(o -> o.keyUp);
+		this.context.waitTicks(12);
+		check(this.context.computeOnClient(mc -> mc.player.isSprinting()), "one runs");
+		same("who runs sees where they go", 0f, presence());
+		this.input.releaseKey(o -> o.keyUp);
+		this.input.releaseKey(o -> o.keySprint);
+	}
+
+	/** Where an arm takes from and puts down, in hand and when one looks at one that stands. For pictures. */
+	private void arms() {
+		built(CRATE, -8.5, 38.5, -8.5, 41.5);
+		hold(ARM, 5);
+		look(-8.5, 43, -8.5, 39.5);
+		shot("arm-in-hand");
+		look(-5, 41, -8.5, 39.5);
+		shot("arm-in-hand-side");
+		command("clear @a");
+		built(ARM, -8.5, 39.5, -8.5, 43);
+		look(-5, 41, -8.5, 1, 39.5);
+		check(this.context.computeOnClient(mc -> Interaction.target()) != null, "one looks at the arm");
+		shot("arm-stands");
+		hold("yard-claw-long", 5);
+		look(2.5, 43, 2.5, 39.5);
+		shot("arm-long-in-hand");
+	}
+
+	private int[] shown() {
+		this.context.waitTicks(4);
+		return this.context.computeOnClient(mc -> Interaction.areas());
+	}
+
+	/** What the poles that stand supply is shown to whoever has a pole in hand or something that needs one, and to nobody else. */
+	private void areas() {
+		int[] none = new int[6];
+		look(20.5, 44.5, 20.5, 40.5);
+		check(Arrays.equals(none, shown()), "nothing with an empty hand");
+		hold("yard-mast", 5);
+		int before = shown()[Layout.AREA_POWER];
+		ChunkData.Entity mast = built("yard-mast", 20.5, 40.5, 20.5, 44.5);
+		check(Arrays.equals(none, shown()), "nor once it stands and the hand is empty");
+		shot("pole-stands");
+		hold("yard-mast", 5);
+		look(23.5, 44.5, 23.5, 40.5);
+		same("a pole of seven by seven tiles", before + 49, shown()[Layout.AREA_POWER]);
+		shot("pole-in-hand");
+		built("yard-mast", 23.5, 40.5, 23.5, 44.5);
+		hold("yard-bench-mid", 5);
+		look(26.5, 46.5, 26.5, 42.5);
+		same("what two supply is counted once", before + 49 + 3 * 7, shown()[Layout.AREA_POWER]);
+		shot("pole-for-a-machine");
+		hold(CRATE, 5);
+		check(Arrays.equals(none, shown()), "a crate needs none");
+		look(20.5, 44, 20.5, 1, 40.5);
+		check(mast != null, "it stands");
+	}
+
+	/** The way under the ground, for pictures; which ends belong together has a test of its own. */
+	private void under() {
+		hold("yard-slat-dive", 5);
+		look(40.5, 27.5, 40.5, 24.5);
+
+		for (int i = 0; i < 3 && ghost().dir() != NORTH; i++) {
+			this.input.pressKey(Interaction.ROTATE);
+			this.context.waitTicks(2);
+		}
+
+		same("its other end is to be in line", NORTH, ghost().dir());
+		built("yard-slat-dive", 40.5, 24.5, 40.5, 27.5);
+		hold("yard-slat-dive", 5);
+
+		for (int far = 1; far <= 6; far++) {
+			look(41.8, 27 - far, 40.5, 24.5 - far);
+			shot("under-" + far);
+		}
+	}
+
+	private static final String PLATE = "plate-blank";
+
+	/** Plates in the bag, and on the ground round the player. */
+	private String plates() {
+		return this.game.getServer().computeOnServer(s -> {
+			ServerPlayer p = s.getPlayerList().getPlayers().getFirst();
+			int bag = IntStream.range(0, p.getInventory().getContainerSize()).mapToObj(p.getInventory()::getItem).filter(i -> PLATE.equals(Exchange.name(i))).mapToInt(ItemStack::getCount).sum();
+			int ground = p.level().getEntitiesOfClass(ItemEntity.class, p.getBoundingBox().inflate(60)).stream().filter(e -> PLATE.equals(Exchange.name(e.getItem()))).mapToInt(e -> e.getItem().getCount()).sum();
+			return bag + " in the bag, " + ground + " on the ground";
+		});
+	}
+
+	/** The owner's wish 38: a tap of the key picks, and held down it gathers from belts and the ground, also while one walks; nothing is lost or doubled. */
+	private void gathers() {
+		int row = 60;
+		// A crate, an arm that burns coal and lays on a belt what is in it, and thirty tiles of that. As robots build it: nobody asks.
+		this.game.getServer().runOnServer(s -> {
+			SimHost h = SimHost.active();
+			BiConsumer<String, int[]> put = (name, at) -> h.tell(Action.build(0, IntStream.range(0, h.protos().entities.size()).filter(i -> h.protos().entity(i).name().equals(name))
+					.findFirst().orElseThrow(), at[0] * 256 + 128, row * 256 + 128, at[1], h.protos().baseQuality, 255));
+			put.accept("crate", new int[] {-62, NORTH});
+			put.accept("claw-coal", new int[] {-61, WEST});
+
+			for (int x = -60; x < -30; x++) {
+				put.accept("slatway", new int[] {x, EAST});
+			}
+		});
+		settle();
+		check(on(-62, row) != null && on(-61, row) != null && on(-60, row) != null && on(-31, row) != null, "a crate, an arm and a row of belts");
+		this.game.getServer().runOnServer(s -> {
+			SimHost h = SimHost.active();
+			h.tell(Action.putStack(h.at(0, -61, row).id(), Layout.ROLE_FUEL, Layout.ANY_SLOT, h.protos().itemId("peat-brick"), h.protos().baseQuality, 12));
+			h.tell(Action.putStack(h.at(0, -62, row).id(), Layout.ROLE_MAIN, Layout.ANY_SLOT, h.protos().itemId(PLATE), h.protos().baseQuality, 40));
+		});
+		command("clear @a");
+
+		// What was thrown away: within an arm's length it is gathered, the rest stays.
+		look(-20.5, row + 0.5, -16.5, row + 0.5);
+		String item = "execute as @a at @s run summon minecraft:item ~%s ~ ~%s {Item:{id:\"throughput:item\",count:3,components:{\"throughput:sim_item\":\"" + PLATE + "\"}},PickupDelay:0,NoGravity:1b}";
+		command(String.format(Locale.ROOT, item, "1.9", "0.3"));
+		command(String.format(Locale.ROOT, item, "0", "9"));
+		this.context.waitTicks(10);
+		same("nothing comes by itself", "0 in the bag, 6 on the ground", plates());
+		this.input.holdKey(o -> o.keyPickItem);
+		this.context.waitTicks(12);
+		same("what lies near is gathered", "3 in the bag, 3 on the ground", plates());
+		this.input.releaseKey(o -> o.keyPickItem);
+		this.context.waitTicks(4);
+
+		// To and fro along the belt with the key held down, until all has come out of the crate and off the belt, and once more.
+		look(-61, row + 1.2, -50, row + 0.5);
+		this.input.holdKey(o -> o.keyPickItem);
+		boolean all = false;
+
+		for (int pass = 0; pass < 30 && !all; pass++) {
+			all = plates().startsWith("43");
+
+			for (double x = -60; x < -29; x += 1.5) {
+				look(x, row + 0.5, x + 5, row + 0.5);
+				this.context.waitTicks(4);
+				check(this.context.computeOnClient(mc -> mc.gui.screen() == null), "nothing opens");
+
+				if (pass == 1 && x == -45) {
+					shot("gathers");
+				}
+			}
+
+			Throughput.LOG.info("PLACING gathers, pass {}: {}, {} left in the crate", pass, plates(), left(-62, row));
+		}
+
+		this.input.releaseKey(o -> o.keyPickItem);
+		settle();
+		same("all that lay on the belts, each once", "43 in the bag, 3 on the ground", plates());
+		look(-45.5, row + 3.5, -45.5, 0.2, row + 0.5);
+		pick();
+		same("a tap on a belt picks nothing one has not, and gathers nothing", "43 in the bag, 3 on the ground", plates());
+	}
+
+	/** Pieces in what stands on a tile. */
+	private int left(int x, int z) {
+		return this.game.getServer().computeOnServer(s -> SimHost.active().entity(SimHost.active().at(0, x, z).id()).inventory(Layout.ROLE_MAIN).slots().stream()
+				.mapToInt(EntityDetail.Slot::count).sum());
 	}
 
 	/** Without moving, to a place on the ground, in tiles. */

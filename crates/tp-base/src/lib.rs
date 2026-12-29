@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod bits;
+pub mod form;
 mod rate;
 pub use bits::Bits;
 pub use rate::Rate;
@@ -306,6 +307,7 @@ pub enum SnapError {
 pub struct Reader<'a> {
     buf: &'a [u8],
     pos: usize,
+    form: u32,
 }
 
 macro_rules! get {
@@ -322,8 +324,18 @@ macro_rules! get {
 }
 
 impl<'a> Reader<'a> {
+    /// Of today's form.
     pub fn new(buf: &'a [u8]) -> Self {
-        Reader { buf, pos: 0 }
+        Self::of_form(buf, form::NEWEST)
+    }
+    /// Of the form a file says it has; see [`form`].
+    pub fn of_form(buf: &'a [u8], form: u32) -> Self {
+        Reader { buf, pos: 0, form }
+    }
+    /// The form of the world that is read.
+    #[inline]
+    pub fn form(&self) -> u32 {
+        self.form
     }
     pub fn take(&mut self, n: usize) -> Result<&'a [u8], SnapError> {
         let end = self.pos.checked_add(n).ok_or(SnapError::Truncated)?;

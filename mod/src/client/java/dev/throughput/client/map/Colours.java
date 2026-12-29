@@ -26,6 +26,7 @@ final class Colours {
 	/** The crown of a tree. */
 	static final byte TREE = 2;
 	private static final int[] TABLE = new int[256];
+	private static final boolean[] BUILT = new boolean[256];
 	private static final Map<Integer, Byte> KNOWN = new HashMap<>();
 	private static final boolean[] LANDS = new boolean[256];
 	/** For the colour of an ore, that of the rim of its field. */
@@ -101,7 +102,9 @@ final class Colours {
 	/** Lighter than it is, the more so the darker: machines are dark, and a map is small. */
 	static byte machine(Look look) {
 		int most = Math.max(1, Math.max(look.tone() >> 16 & 255, Math.max(look.tone() >> 8 & 255, look.tone() & 255)));
-		return of(times(look.tone(), (float) Math.sqrt(255.0 / most)));
+		byte dot = of(times(look.tone(), (float) Math.sqrt(255.0 / most)));
+		BUILT[dot & 255] = true;
+		return dot;
 	}
 
 	/** Of a tile of ore or a well, before {@link #drawn}. */
@@ -205,6 +208,11 @@ final class Colours {
 	/** Of a rock, a cliff or a ruin, which lies back with the land. */
 	static byte wild(Look look) {
 		return of(look.tone());
+	}
+
+	/** Of many tiles in one dot: what was built counts three times as much as the land it stands on, or a belt would be gone from far away, and a well too; ore twice. */
+	static int weight(byte dot) {
+		return BUILT[dot & 255] || RINGS[dot & 255] != 0 ? 3 : RIMS[dot & 255] != 0 ? 2 : 1;
 	}
 
 	private static byte land(int rgb) {

@@ -2,7 +2,7 @@
 //! boxes of a field and the like are derived and rebuilt.
 
 use crate::*;
-use tp_base::{Hasher64, Reader, SnapError, Snapshot, StateHash, Writer};
+use tp_base::{feed_columns, get_columns, put_columns, take_specs, Hasher64, Reader, SnapError, Snapshot, StateHash, Writer};
 
 pub(crate) trait Field: Sized {
     fn put(&self, w: &mut Writer);
@@ -197,8 +197,8 @@ const VERSION: u8 = 1;
 
 /// Every saved column of [`Space`], in order.
 macro_rules! columns {
-    ($m:ident) => {
-        $m!(now, tuning, kinds, map, loads, platforms, fields, nodes, free_nodes, pods, free_pods, todo, stirred, trades)
+    ($m:ident!($($to:tt)*)) => {
+        $m!(($($to)*) now, tuning, kinds, map, loads, platforms, fields, nodes, free_nodes, pods, free_pods, todo, stirred, trades)
     };
 }
 
@@ -214,18 +214,16 @@ impl Snapshot for Space {
     fn save(&self, w: &mut Writer) {
         assert!(self.out.effects.is_empty() && self.out.wakes.is_empty() && self.due.is_empty());
         w.u8(VERSION);
-        macro_rules! put { ($($f:ident),*) => { $(self.$f.put(w);)* } }
-        columns!(put);
+        columns!(put_columns!(self, w, Field));
         self.told().put(w);
     }
 
     fn load(r: &mut Reader<'_>) -> Result<Self, SnapError> {
-        if r.u8()? != VERSION {
+        if r.u8()? > VERSION {
             return Err(SnapError::Invalid("space version"));
         }
         let mut s = Space::default();
-        macro_rules! get { ($($f:ident),*) => { $(s.$f = Field::get(r)?;)* } }
-        columns!(get);
+        columns!(get_columns!(s, r, Field));
         let told: Vec<(Trade, u32)> = Field::get(r)?;
         s.validate()?;
         s.half = s.kinds.iter().map(|k| (k.half as i64) << 16).max().unwrap_or(0);
@@ -242,10 +240,11 @@ impl Snapshot for Space {
     }
 }
 
+take_specs!(Space, Field: tuning, kinds, map);
+
 impl StateHash for Space {
     fn state_hash(&self, h: &mut Hasher64) {
-        macro_rules! feed { ($($f:ident),*) => { $(self.$f.feed(h);)* } }
-        columns!(feed);
+        columns!(feed_columns!(self, h, Field));
         self.told().feed(h);
     }
 }
