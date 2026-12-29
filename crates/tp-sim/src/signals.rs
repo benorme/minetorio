@@ -5,6 +5,7 @@
 //! and `rank` counts qualities from the lowest level. They follow from the
 //! prototype tables alone, so every peer has the same ones.
 
+use crate::older::{Names, Rules, Taking};
 use crate::proto::{Prototypes, Table};
 use crate::snap::Snap;
 use tp_base::*;
@@ -49,7 +50,7 @@ pub mod special {
     pub const EVERYTHING: u8 = 3;
 }
 
-state_struct! {
+rule_struct! {
     /// A signal that is only a name.
     #[derive(Clone, Copy, Debug, Default)]
     pub struct VirtualProto {
@@ -62,7 +63,7 @@ state_struct! {
     }
 }
 
-state_struct! {
+rule_struct! {
     /// Where something stands in the lists a player picks from: groups are
     /// numbered in the order they are shown, rows likewise over all groups.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -83,7 +84,7 @@ pub struct SignalProtos {
     /// `(kind, index)` in display order. What is not listed comes after, by
     /// kind and index.
     pub order: Vec<(u8, u16)>,
-    /// Virtual signals, items, fluids and recipes, as they are shown.
+    /// Virtual signals, items, fluids and recipes, as they are shown; what the game hides in its lists is not among them.
     pub places: Vec<Place>,
     /// What each group is called in the prototypes, by its number.
     pub groups: Vec<String>,
@@ -96,27 +97,33 @@ pub struct SignalProtos {
     by_rank: Vec<QualityId>,
 }
 
+macro_rules! columns {
+    ($m:ident!($($to:tt)*)) => { $m!(($($to)*) virtuals, order, places [since form::MENUS], groups [since form::MENUS]) };
+}
 impl Snap for SignalProtos {
     fn put(&self, w: &mut Writer) {
-        self.virtuals.put(w);
-        self.order.put(w);
-        self.places.put(w);
-        self.groups.put(w);
+        columns!(put_columns!(self, w, Snap));
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
-        Ok(SignalProtos {
-            virtuals: Snap::get(r)?,
-            order: Snap::get(r)?,
-            places: Snap::get(r)?,
-            groups: Snap::get(r)?,
-            ..Default::default()
-        })
+        let mut s = SignalProtos::default();
+        columns!(get_columns!(s, r, Snap));
+        Ok(s)
     }
     fn feed(&self, h: &mut Hasher64) {
-        self.virtuals.feed(h);
-        self.order.feed(h);
-        self.places.feed(h);
-        self.groups.feed(h);
+        columns!(feed_columns!(self, h, Snap));
+    }
+}
+impl Rules for SignalProtos {
+    const BY_NAME: bool = true;
+    /// Things here are a kind and a place in its table.
+    fn rename(&mut self, n: &Names) -> bool {
+        self.virtuals.rename(n);
+        self.order.retain_mut(|(kind, i)| n.signal(*kind, i));
+        self.places.retain_mut(|p| n.signal(p.kind, &mut p.index));
+        true
+    }
+    fn take(&mut self, new: &Self, of: &Taking, paired: bool) {
+        columns!(take_columns!(self, new, of, paired));
     }
 }
 

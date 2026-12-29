@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -27,10 +28,11 @@ import org.jspecify.annotations.Nullable;
 /**
  * What the server side needs to know of a {@code tpmodel}: its size, its shape
  * codes and its colour from afar. Read from the mod's own jar, so both sides
- * of a connection agree. {@code rocks} is there for a rock: how each of its looks stands.
+ * of a connection agree. {@code rocks} is there for a rock: how each of its looks stands. {@code looks} has a bit for each
+ * shape a box is there in.
  */
 public record ModelInfo(String name, int w, int h, int height, String shapeKey, List<Integer> shapes, int variants, boolean arm, boolean animated, Look look, float scale,
-		List<ModelBox> boxes, @Nullable Wild wild, ModelInfo.@Nullable Rock @Nullable [] rocks,
+		List<ModelBox> boxes, int[] looks, @Nullable Wild wild, ModelInfo.@Nullable Rock @Nullable [] rocks,
 		@Nullable Solid solid, @Nullable Cliff cliff) {
 	/** Model units to a block. */
 	private static final int BLOCK = ModelBox.UNITS / Scale.BLOCKS_PER_TILE;
@@ -115,6 +117,7 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 		Rock[] rocks = wild == null || !m.has("heights") ? null : rocks(m, wild.looks());
 		Solid solid = Solid.read(m);
 		List<ModelBox> boxes = new ArrayList<>();
+		IntArrayList looks = new IntArrayList();
 		Set<String> reaching = new HashSet<>();
 
 		for (JsonElement el : m.getAsJsonArray("parts")) {
@@ -127,12 +130,19 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 				reaching.add(p.get("name").getAsString());
 			}
 
+			int in = p.has("shapes") ? 0 : -1;
+
+			for (int i = 0; in >= 0 && i < p.getAsJsonArray("shapes").size(); i++) {
+				in |= 1 << p.getAsJsonArray("shapes").get(i).getAsInt();
+			}
+
 			for (JsonElement b : p.getAsJsonArray("boxes")) {
 				ModelBox box = ModelBox.read(b.getAsJsonObject(), unit);
 
 				// One walks through the leaves of a tree, not through its trunk.
 				if (!reaches && rocks == null && solid == null && (wild == null || box.thick())) {
 					boxes.add(box);
+					looks.add(in);
 				}
 			}
 
@@ -153,7 +163,7 @@ public record ModelInfo(String name, int w, int h, int height, String shapeKey, 
 
 		return new ModelInfo(name, footprint.get(0).getAsInt(), footprint.get(1).getAsInt(), (int) Math.ceil(m.get("height").getAsInt() * unit / ModelBox.UNITS),
 				GsonHelper.getAsString(m, "shape_key", "none"), new ArrayList<>(shapes),
-				GsonHelper.getAsInt(m, "variants", 0), arm, animated, Look.of(m.get("name").getAsString()), scale, List.copyOf(boxes), wild, rocks, solid, Cliff.read(m, solid));
+				GsonHelper.getAsInt(m, "variants", 0), arm, animated, Look.of(m.get("name").getAsString()), scale, List.copyOf(boxes), looks.toIntArray(), wild, rocks, solid, Cliff.read(m, solid));
 	}
 
 	/**

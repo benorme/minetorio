@@ -201,6 +201,7 @@ public final class Models {
 		Map<String, Alias> aliases = new HashMap<>();
 		Map<String, String> skipped = new HashMap<>();
 		Map<String, Plumes.Gift[]> gifts = new HashMap<>();
+		JsonObject wires = read(resources, "wires.json");
 
 		for (Map.Entry<Identifier, Resource> e : FILES.listMatchingResources(resources).entrySet()) {
 			String name = FILES.fileToId(e.getKey()).getPath();
@@ -222,7 +223,7 @@ public final class Models {
 				}
 
 				if (!name.startsWith("index")) {
-					out.put(name, TpModel.parse(json));
+					out.put(name, TpModel.parse(json, wires == null || !wires.has(name) ? null : GsonHelper.getAsJsonObject(wires, name)));
 				}
 			} catch (IOException | JsonParseException | IllegalStateException | IndexOutOfBoundsException ex) {
 				Throughput.LOG.error("Skipping tpmodel {}: {}", name, ex.toString());
@@ -240,7 +241,7 @@ public final class Models {
 		try (Reader reader = resources.openAsReader(Throughput.id(name))) {
 			return GsonHelper.parse(reader);
 		} catch (IOException | JsonParseException ex) {
-			Throughput.LOG.error("Nothing will be laid as {} says: {}", name, ex.toString());
+			Throughput.LOG.error("Nothing will be as {} says: {}", name, ex.toString());
 			return null;
 		}
 	}

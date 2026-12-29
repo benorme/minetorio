@@ -1,6 +1,7 @@
 package dev.throughput.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.throughput.CreativeTab;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.client.Hands;
@@ -42,10 +43,8 @@ import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -170,8 +169,7 @@ public final class SurviveTest implements FabricClientGameTest {
 	}
 
 	private int offered() {
-		CreativeModeTab tab = BuiltInRegistries.CREATIVE_MODE_TAB.getValue(Throughput.id("items"));
-		return this.context.computeOnClient(mc -> tab.getDisplayItems().size());
+		return this.context.computeOnClient(mc -> CreativeTab.tabs().stream().mapToInt(t -> t.getDisplayItems().size()).sum());
 	}
 
 	// ---- the start ----
@@ -180,11 +178,12 @@ public final class SurviveTest implements FabricClientGameTest {
 		this.chat.clear();
 
 		try (TestSingleplayerContext g = world()) {
-			hears("There are no rules on this computer yet");
+			hears("There are no machines on this computer yet");
 			shot("stranger");
 			check(host(s -> SimHost.active() == null), "nothing runs without rules");
+			this.chat.clear();
 			type("throughput");
-			hears("/throughput start <file>");
+			hears("in the list of worlds, or");
 			type("throughput start nothing");
 			hears("There is no file ");
 			hears("or of a file that ends in .tps");

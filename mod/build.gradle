@@ -249,6 +249,14 @@ if (project.hasProperty('guest')) {
 	}
 }
 
+// `-Ponly=CreativeClientTest -Pworld=<file.tps>` photographs the creative inventory of a real factory.
+if (project.hasProperty('world') && !project.hasProperty('guest')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.world=${project.property('world')}"
+		vmArg '-Xmx6G'
+	}
+}
+
 // `-Preview` photographs the whole gallery, row by row, and does nothing else.
 if (project.hasProperty('review')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
@@ -365,6 +373,17 @@ if (project.hasProperty('places')) {
 	}
 }
 
+// `-Polder=<folder>`: opens what an older version of the mod left there, see OlderWorldTest.
+if (project.hasProperty('older')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.older=${project.property('older')}"
+
+		if (!project.hasProperty('only')) {
+			vmArg '-Dthroughput.test.only=OlderWorldTest'
+		}
+	}
+}
+
 // `-Pordinary=<file.tps>`: also builds the machines of that file in a world with real hills. `-Pwhich=oil`: of the ore fields only the wells.
 if (project.hasProperty('ordinary')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
@@ -373,11 +392,26 @@ if (project.hasProperty('ordinary')) {
 	}
 }
 
-// `-Pmap=<bundle or .tps>` photographs the small map over that factory too.
+// `-Pplay=<file.tps>` plays by keys and mouse, with a picture at every step, for somebody to look at;
+// `-Pwhich=placing,picking` only these sessions.
+if (project.hasProperty('play')) {
+	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
+		vmArg "-Dthroughput.test.play=${project.property('play')}"
+		vmArg "-Dthroughput.test.which=${project.findProperty('which') ?: ''}"
+		vmArg '-Dthroughput.test.only=PlaySession'
+		vmArg '-Xmx6G'
+	}
+}
+
+// `-Pmap=<bundle or .tps>` photographs the small map over that factory too; with `-Ponly=BigMapClientTest` the big one.
 if (project.hasProperty('map')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.map=${project.property('map')}"
-		vmArg '-Dthroughput.test.only=SmallMapClientTest'
+
+		if (!project.hasProperty('only')) {
+			vmArg '-Dthroughput.test.only=SmallMapClientTest'
+		}
+
 		vmArg '-Xmx6G'
 	}
 }
@@ -386,6 +420,7 @@ if (project.hasProperty('map')) {
 if (project.hasProperty('flat')) {
 	loom.runs.matching { it.name == 'clientGameTest' }.configureEach {
 		vmArg "-Dthroughput.test.flat=${project.property('flat')}"
+		vmArg "-Dthroughput.test.cost=${project.hasProperty('cost')}"
 		vmArg "-Dthroughput.test.seed=${project.findProperty('seed') ?: '77000'}"
 
 		if (!project.hasProperty('only')) {

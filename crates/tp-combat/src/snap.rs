@@ -2,7 +2,7 @@
 //! counters are derived and are rebuilt by [`Combat::rebuild`].
 
 use crate::*;
-use tp_base::{Hasher64, Reader, SnapError, Snapshot, StateHash, Writer};
+use tp_base::{feed_columns, get_columns, put_columns, take_specs, Hasher64, Reader, SnapError, Snapshot, StateHash, Writer};
 
 pub trait Field: Sized {
     fn put(&self, w: &mut Writer);
@@ -116,8 +116,9 @@ const VERSION: u8 = 5;
 
 /// Every saved column of [`Combat`], in order.
 macro_rules! columns {
-    ($m:ident) => {
+    ($m:ident!($($to:tt)*)) => {
         $m!(
+            ($($to)*)
             now, tuning, settings, body_specs, shot_specs, patch_specs, ammo_specs, turret_specs, creature_specs,
             nest_specs, forces, bodies, hurts, creatures, turrets, nests, gates, groups, shots, patches, chunks,
             produced, emitted, absorbed, taken
@@ -131,27 +132,26 @@ impl Snapshot for Combat {
     fn save(&self, w: &mut Writer) {
         assert!(self.out.effects.is_empty() && self.out.wakes.is_empty() && self.due.is_empty());
         w.u8(VERSION);
-        macro_rules! put { ($($f:ident),*) => { $(self.$f.put(w);)* } }
-        columns!(put);
+        columns!(put_columns!(self, w, Field));
     }
 
     fn load(r: &mut Reader<'_>) -> Result<Self, SnapError> {
-        if r.u8()? != VERSION {
+        if r.u8()? > VERSION {
             return Err(SnapError::Invalid("combat version"));
         }
         let mut s = Combat::default();
-        macro_rules! get { ($($f:ident),*) => { $(s.$f = Field::get(r)?;)* } }
-        columns!(get);
+        columns!(get_columns!(s, r, Field));
         s.validate()?;
         s.rebuild();
         Ok(s)
     }
 }
 
+take_specs!(Combat, Field: tuning, settings, body_specs, shot_specs, patch_specs, ammo_specs, turret_specs, creature_specs, nest_specs);
+
 impl StateHash for Combat {
     fn state_hash(&self, h: &mut Hasher64) {
-        macro_rules! feed { ($($f:ident),*) => { $(self.$f.feed(h);)* } }
-        columns!(feed);
+        columns!(feed_columns!(self, h, Field));
     }
 }
 

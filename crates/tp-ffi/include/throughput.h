@@ -18,7 +18,7 @@
  *                  one. tp_world_copy takes it for a moment to hand queued
  *                  actions to the world, then only reads.
  *   Read lock      tp_query_chunk, tp_query_entity, tp_query_force, tp_query_marks,
- *                  tp_query_marks_of, tp_query_seen, tp_proto_table, tp_stats,
+ *                  tp_query_marks_of, tp_query_seen, tp_query_wiring, tp_proto_table, tp_stats,
  *                  tp_statistics, tp_checksum, and tp_world_copy while it copies.
  *                  They run beside each other and wait for at most the tick in progress; a tick
  *                  waits for the readers already inside. The two for marks are
@@ -59,7 +59,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 47
+#define TP_ABI_VERSION 50
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -144,6 +144,13 @@ extern "C" {
 #define TP_WIRE_COPPER 0
 #define TP_WIRE_RED 1
 #define TP_WIRE_GREEN 2
+#define TP_WIRING_HEADER 12
+#define TP_WIRING_PLACE 20
+#define TP_NO_ENTITY 4294967295
+#define TP_WIRING_NO 0
+#define TP_WIRING_FAR 1
+#define TP_WIRING_FREE 2
+#define TP_WIRING_THERE 3
 #define TP_RAIL 24
 #define TP_RAIL_STRAIGHT 0
 #define TP_RAIL_SLANT 1
@@ -401,6 +408,7 @@ extern "C" {
 #define TP_AC_JOIN_TRAIN 75
 #define TP_AC_DROP_RESEARCH 80
 #define TP_AC_HANDMADE 81
+#define TP_AC_GATHER 82
 #define TP_AC_SET_PRIORITY 90
 #define TP_AC_SET_REBUILD 91
 #define TP_AC_DEBUG_HIVE 92
@@ -469,12 +477,19 @@ extern "C" {
 #define TP_BELT_LINKED 4
 #define TP_BELT_LANE_SPLITTER 5
 #define TP_PUMP_GROUND 1
+#define TP_AREA_POWER 0
+#define TP_AREA_CARRY 1
+#define TP_AREA_BUILD 2
+#define TP_AREA_BEACON 3
+#define TP_AREA_RANGE 4
+#define TP_AREA_DIG 5
 #define TP_LET_GO 1
 #define TP_PF_BELT 1
 #define TP_PF_ARM 2
 #define TP_PF_ANIMATED 4
 #define TP_PF_FACES 8
 #define TP_PF_TURNS 16
+#define TP_PF_WIRED 32
 #define TP_IF_FUEL 1
 #define TP_IF_MODULE 2
 #define TP_RF_ENABLED 1
@@ -553,8 +568,20 @@ int32_t  tp_world_from_bundle(const uint8_t *path, uint32_t len, void **out);
 int32_t  tp_export_assemble(const uint8_t *raw, uint32_t raw_len,
                             const uint8_t *script_output, uint32_t script_output_len,
                             const uint8_t *bundle, uint32_t bundle_len, uint32_t *watch);
-/* A file written by tp_copy_write or by tp_sim World::save. */
+/* A file written by tp_copy_write or by tp_sim World::save, of today's form or of any
+ * older one that opens. A file is only ever read; TP_E_FORMAT: it is damaged, or of a form
+ * that this core cannot open. */
 int32_t  tp_world_load(const uint8_t *path, uint32_t len, void **out);
+/* The form such a file has: 0 if it is today's, above 0 if it is an older one that opens.
+ * Reads no more than its beginning, so it may be damaged further on. */
+int32_t  tp_world_form(const uint8_t *path, uint32_t len);
+/* As tp_world_load. An older world goes by the prototypes in its file. What they lack is
+ * taken, by name, from those of the world rules, which may be NULL and is only read. A save
+ * of the new world has it all, so whoever opens it first decides for good. */
+int32_t  tp_world_open(const uint8_t *path, uint32_t len, void *rules, void **out);
+/* Lines of UTF-8 for a log: which values of an older world's prototypes came from where.
+ * Empty for a world of today's form. The size if buf is NULL. */
+int32_t  tp_world_told(void *w, uint8_t *buf, uint32_t cap);
 /* A new world with the prototypes of w and nothing built. open = 0: one that knows
  * nothing; otherwise all that opens something is known and no bonus is. */
 int32_t  tp_world_fresh(void *w, uint32_t open, void **out);
@@ -603,6 +630,10 @@ int32_t  tp_query_force(void *w, uint32_t force, uint8_t *buf, uint32_t cap);
  * in it: they are asked for by their ids, n of them. */
 int32_t  tp_query_marks(void *w, uint16_t surface, int32_t cx, int32_t cz, uint8_t *buf, uint32_t cap);
 int32_t  tp_query_marks_of(void *w, const uint32_t *ids, uint32_t n, uint8_t *buf, uint32_t cap);
+/* A wire of a kind (TP_WIRE_COPPER, _RED, _GREEN) in hand: where the entity `to` takes
+ * one, and what a click there would do if the wire has begun at `from`
+ * (TP_NO_ENTITY if it has not). One look at two entities. */
+int32_t  tp_query_wiring(void *w, uint32_t kind, uint32_t from, uint32_t to, uint8_t *buf, uint32_t cap);
 int32_t  tp_proto_table(void *w, uint32_t kind, uint8_t *buf, uint32_t cap);
 /* The force a player belongs to, a row of TP_TABLE_FORCES. One the world was not
  * told about is in the force marked there as the players' own. */

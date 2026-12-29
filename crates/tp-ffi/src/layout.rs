@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 47;
+pub const ABI_VERSION: u32 = 50;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -208,6 +208,25 @@ pub const WIRE: usize = 28;
 pub const WIRE_COPPER: u8 = 0;
 pub const WIRE_RED: u8 = 1;
 pub const WIRE_GREEN: u8 = 2;
+// ---- a wire in hand (tp_query_wiring): where `to` takes a wire of a kind (WIRE_*), and what a
+// click there would do, seen from each end of `from`, which NO_ENTITY leaves out.
+//    0 to_poles i32, 4 to_rest i32: how far a wire from `from` can go, from its middle to that of
+//      a pole and from its edges to those of anything else, 1/256 tile; 0 for not at all
+//    8 n_places u32, none if it takes no such wire
+// then per place, WIRING_PLACE bytes:
+//    0 side u8, 1 from_0 u8, 2 from_1 u8 (WIRING_*, from end 0 and end 1 of `from`), 3 nothing
+//    4 x i32, 8 z i32 (north-west corner), 12 w i32, 16 d i32: the part of its tiles it stands for
+pub const WIRING_HEADER: usize = 12;
+pub const WIRING_PLACE: usize = 20;
+pub const NO_ENTITY: u32 = 4294967295;
+/// Never one between these two.
+pub const WIRING_NO: u8 = 0;
+/// None, and it would be too long.
+pub const WIRING_FAR: u8 = 1;
+/// None yet: a click lays it.
+pub const WIRING_FREE: u8 = 2;
+/// There is one: a click cuts it.
+pub const WIRING_THERE: u8 = 3;
 // Every piece of track that touches the chunk, so a long one is in several. A
 // few may only pass beside it.
 // entity u32, ax i32, az i32, bx i32, bz i32 (its two ends, 1/256 tile), a_dir
@@ -691,6 +710,8 @@ pub const AC_JOIN_TRAIN: u8 = 75;
 /// gives way to the next in the queue
 pub const AC_DROP_RESEARCH: u8 = 80;
 pub const AC_HANDMADE: u8 = 81;
+/// surface u16, x i32, y i32, reach u32 (1/256 tile): the player gets what lies on belts there
+pub const AC_GATHER: u8 = 82;
 // --- combat ---
 /// entity u32, n u32, n target protos u16, only u8 (bool)
 pub const AC_SET_PRIORITY: u8 = 90;
@@ -779,7 +800,15 @@ pub const TABLE_ITEMS: u32 = 1;
 /// PUMP_GROUND for a pump that draws from the ground, RAIL_* for track, LET_GO for a robot, else 0),
 /// filter_slots u16, mask u64 (the ground it cannot stand on, see TABLE_TILES),
 /// speed u16 (of a belt, 1/256 tile a tick, else 0), points u8 (where an arrow on
-/// one that faces north points, in sixteenths; 255 = it has no front)
+/// one that faces north points, in sixteenths; 255 = it has no front),
+/// from_x i16, from_z i16, to_x i16, to_z i16 (1/256 tile from the middle of one
+/// that faces north: where an arm takes from and where it puts down, else 0),
+/// under u8 (tiles to the other end of what goes on under the ground, at most;
+/// 0 = it does not), under_way u8 (which way that is for one that faces north, in
+/// sixteenths; of an exit it is the other way), n_areas u8, then per area
+/// kind u8 (AREA_*), reach u32 (1/256 tile: half a side of the square round its
+/// middle, or for AREA_RANGE the radius), least u32 (what is nearer than this is
+/// out of a turret's range, else 0)
 pub const TABLE_ENTITIES: u32 = 2;
 /// Row index is the surface id. spawn_x i32, spawn_z i32 (tiles), day_phase u32
 /// (time of day at tick 0 in 1/2^24, from noon), day_length u32 (ticks, 0 if
@@ -849,6 +878,15 @@ pub const PUMP_GROUND: u8 = 1;
 /// `variant` of a robot: it is built by letting go of it, and then stands nowhere.
 pub const LET_GO: u8 = 1;
 
+/// What something does all round it: a pole gives power, a roboport's robots carry and
+/// build, a beacon hands on its modules, a turret shoots, a drill digs.
+pub const AREA_POWER: u8 = 0;
+pub const AREA_CARRY: u8 = 1;
+pub const AREA_BUILD: u8 = 2;
+pub const AREA_BEACON: u8 = 3;
+pub const AREA_RANGE: u8 = 4;
+pub const AREA_DIG: u8 = 5;
+
 pub const PF_BELT: u8 = 1;
 pub const PF_ARM: u8 = 2;
 /// May appear in a frame's `Anim` records.
@@ -857,6 +895,8 @@ pub const PF_ANIMATED: u8 = 4;
 pub const PF_FACES: u8 = 8;
 /// It has a direction at all. Without this it stands one way only, whichever is asked for.
 pub const PF_TURNS: u8 = 16;
+/// It belongs in the supply area of a pole: it takes electricity or gives some.
+pub const PF_WIRED: u8 = 32;
 
 pub const IF_FUEL: u8 = 1;
 pub const IF_MODULE: u8 = 2;

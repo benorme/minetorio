@@ -164,25 +164,22 @@ pub struct Rails {
 }
 
 macro_rules! rails_state {
-    ($m:ident) => {
-        $m!(nets, tracks, signals, stops, stock, names, conditions, braking)
+    ($m:ident!($($to:tt)*)) => {
+        $m!(($($to)*) nets, tracks, signals, stops, stock, names, conditions, braking)
     };
 }
 impl Snap for Rails {
     fn put(&self, w: &mut Writer) {
-        macro_rules! put { ($($f:ident),*) => { $(self.$f.put(w);)* } }
-        rails_state!(put);
+        rails_state!(put_columns!(self, w, Snap));
     }
     fn get(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let mut a = Rails::default();
-        macro_rules! get { ($($f:ident),*) => { $(a.$f = Snap::get(r)?;)* } }
-        rails_state!(get);
+        rails_state!(get_columns!(a, r, Snap));
         a.by_name = a.names.iter().enumerate().map(|(i, n)| (n.clone(), i as u32)).collect();
         Ok(a)
     }
     fn feed(&self, h: &mut Hasher64) {
-        macro_rules! feed { ($($f:ident),*) => { $(self.$f.feed(h);)* } }
-        rails_state!(feed);
+        rails_state!(feed_columns!(self, h, Snap));
     }
 }
 

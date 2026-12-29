@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 47;
+	public static final int ABI_VERSION = 50;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -104,6 +104,16 @@ public final class Layout {
 	public static final int WIRE_COPPER = 0;
 	public static final int WIRE_RED = 1;
 	public static final int WIRE_GREEN = 2;
+	public static final int WIRING_HEADER = 12;
+	public static final int WIRING_PLACE = 20;
+	/** Never a wire between these two. */
+	public static final int WIRING_NO = 0;
+	/** None, and it would be too long. */
+	public static final int WIRING_FAR = 1;
+	/** None yet: a click lays it. */
+	public static final int WIRING_FREE = 2;
+	/** There is one: a click cuts it. */
+	public static final int WIRING_THERE = 3;
 	public static final int RAIL = 24;
 	public static final int RAIL_STRAIGHT = 0;
 	public static final int RAIL_SLANT = 1;
@@ -376,6 +386,7 @@ public final class Layout {
 	public static final byte AC_JOIN_TRAIN = 75;
 	public static final byte AC_DROP_RESEARCH = 80;
 	public static final byte AC_HANDMADE = 81;
+	public static final byte AC_GATHER = 82;
 	public static final byte AC_SET_PRIORITY = 90;
 	public static final byte AC_SET_REBUILD = 91;
 	public static final byte AC_DEBUG_HIVE = 92;
@@ -458,6 +469,14 @@ public final class Layout {
 	/** A robot: it is built by letting go of it, and then stands nowhere. */
 	public static final int LET_GO = 1;
 
+	/** What something does all round it: see {@link Protos.Area}. */
+	public static final int AREA_POWER = 0;
+	public static final int AREA_CARRY = 1;
+	public static final int AREA_BUILD = 2;
+	public static final int AREA_BEACON = 3;
+	public static final int AREA_RANGE = 4;
+	public static final int AREA_DIG = 5;
+
 	public static final int PF_BELT = 1;
 	public static final int PF_ARM = 2;
 	public static final int PF_ANIMATED = 4;
@@ -465,6 +484,8 @@ public final class Layout {
 	public static final int PF_FACES = 8;
 	/** It has a direction at all; without this it stands one way only. */
 	public static final int PF_TURNS = 16;
+	/** It belongs in the supply area of a pole: it takes electricity or gives some. */
+	public static final int PF_WIRED = 32;
 
 	public static final int IF_FUEL = 1;
 	public static final int IF_MODULE = 2;

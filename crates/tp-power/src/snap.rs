@@ -200,7 +200,7 @@ impl Snapshot for Power {
 
     fn load(r: &mut Reader<'_>) -> Result<Self, SnapError> {
         let mut pw = Power::new();
-        check(r.u8()? == VERSION, "power version")?;
+        check(r.u8()? <= VERSION, "power version")?;
         for _ in 0..r.u32()? {
             let [capacity, input, output] = arr(|| r.u64())?;
             check(

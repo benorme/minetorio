@@ -27,6 +27,8 @@
 
 #[macro_use]
 pub mod snap;
+#[macro_use]
+pub mod older;
 pub mod action;
 pub mod belts;
 pub mod build;
@@ -36,11 +38,13 @@ pub mod circuits;
 pub mod control;
 pub mod signals;
 pub mod testing_circuits;
+pub mod wire_view;
 pub mod crafter;
 mod deeds;
 pub mod drill;
 pub mod entity;
 pub mod force;
+mod gather;
 pub mod ground;
 pub mod inserter;
 pub mod inventory;

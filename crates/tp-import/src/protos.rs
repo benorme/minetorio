@@ -496,10 +496,6 @@ impl Ctx<'_> {
             None => self.layers.of(DEFAULT_LAYERS.iter().copied()),
         };
         let mine = &v["minable"];
-        let mined = match (list(&mine["results"]), mine["result"].is_string()) {
-            ([], true) => vec![(self.item(&mine["result"]), uint(mine, "count", 1))],
-            (many, _) => many.iter().map(|r| (self.item(&r["name"]), uint(r, "amount", 1))).collect(),
-        };
         let single = ["fluid_box", "input_fluid_box", "output_fluid_box", "fuel_fluid_box", "oxidizer_fluid_box"];
         let boxes = single.iter().map(|k| &v[*k]).filter(|b| b.is_object());
         Ok(EntityProto {
@@ -510,7 +506,7 @@ impl Ctx<'_> {
             h: side("tile_height", 1),
             solid,
             mask,
-            mined: mined.into_iter().filter(|m| m.0.is_some()).collect(),
+            mined: self.mined_products(mine).into_iter().filter(|m| m.item.is_some()).collect(),
             fluid_boxes: boxes.chain(list(&v["fluid_boxes"])).map(|b| self.fluid_box(b)).collect(),
             data: self.data(kind, v)?,
         })
@@ -598,7 +594,7 @@ impl Ctx<'_> {
 const PRICED_LEVELS: u64 = 200;
 
 impl Ctx<'_> {
-    /// Items one mining cycle gives.
+    /// Items that mining it once gives: a cycle on ore, or an entity taken away.
     fn mined_products(&self, mine: &Value) -> Vec<Product> {
         if mine["result"].is_string() {
             return vec![Product::plain(self.item(&mine["result"]), uint(mine, "count", 1))];

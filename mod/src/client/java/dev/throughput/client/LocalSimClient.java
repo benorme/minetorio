@@ -95,6 +95,38 @@ final class LocalSimClient implements SimClient {
 		return w != null && w.known && w.detail == null;
 	}
 
+	private record Pair(int kind, int from, int to) {
+	}
+
+	/** One pair of ends somebody with a wire in hand is looking at. */
+	private static final class Ends {
+		volatile @Nullable WireAnswer answer;
+		volatile boolean pending;
+		volatile long asked;
+		volatile long read;
+	}
+
+	private final ConcurrentHashMap<Pair, Ends> ends = new ConcurrentHashMap<>();
+
+	@Override
+	public @Nullable WireAnswer wiring(int kind, int from, int to) {
+		long now = System.nanoTime();
+		Ends e = this.ends.computeIfAbsent(new Pair(kind, from, to), k -> new Ends());
+		e.asked = now;
+
+		if (!e.pending && (e.answer == null || now - e.read > REFRESH) && !this.reader.isShutdown()) {
+			e.pending = true;
+			this.reader.execute(() -> {
+				e.answer = new WireAnswer(this.host.wiring(kind, from, to));
+				e.read = System.nanoTime();
+				e.pending = false;
+				this.ends.values().removeIf(o -> System.nanoTime() - o.asked > FORGET);
+			});
+		}
+
+		return e.answer;
+	}
+
 	/** Longer than for a machine: it changes with what is researched. */
 	private static final long REFRESH_FORCE = 500_000_000L;
 	private volatile @Nullable ForceDetail force;
@@ -149,6 +181,11 @@ final class LocalSimClient implements SimClient {
 	@Override
 	public Statics fresh(int surface, int cx, int cz) {
 		return statics(this.host.read(surface, cx, cz));
+	}
+
+	@Override
+	public Statics bare(int surface, int cx, int cz) {
+		return statics(this.host.bare(surface, cx, cz));
 	}
 
 	@Override

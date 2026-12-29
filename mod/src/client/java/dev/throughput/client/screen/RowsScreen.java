@@ -1,6 +1,6 @@
 package dev.throughput.client.screen;
 
-import dev.throughput.CreativeTab;
+import dev.throughput.Goods;
 import dev.throughput.Names;
 import dev.throughput.Throughput;
 import dev.throughput.bar.Rows;
@@ -9,7 +9,6 @@ import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.bar.Bar;
 import dev.throughput.nat.Protos;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -46,7 +45,8 @@ public final class RowsScreen extends Screen {
 	private final boolean once;
 	/** The place to choose for, of all ninety; -1 for none. */
 	private int chosen;
-	private int quality = -1;
+	/** Of all there are, from the ordinary one up. */
+	private int quality;
 	private List<Entry> all = List.of();
 	private List<Entry> shown = List.of();
 	private String search = "";
@@ -87,8 +87,7 @@ public final class RowsScreen extends Screen {
 		this.top = Math.max(0, (this.height - this.high) / 2);
 		this.all = things();
 		int listWide = this.columns * CELL + SCROLLER - 1;
-		Protos p = protos();
-		boolean graded = p != null && qualities(p).size() > 1;
+		List<Goods.Quality> grades = Goods.now().qualities();
 		this.find = new EditBox(this.font, this.left + EDGE, this.top + HEAD, listWide, 14, Component.translatable("screen.throughput.toolbar.search"));
 		this.find.setHint(Component.translatable("screen.throughput.toolbar.search").withStyle(EditBox.SEARCH_HINT_STYLE));
 		this.find.setValue(this.search);
@@ -108,14 +107,9 @@ public final class RowsScreen extends Screen {
 		addRenderableWidget(Button.builder(Component.translatable(two ? "screen.throughput.toolbar.two" : "screen.throughput.toolbar.one"),
 				b -> Bar.ask(Toolbar.ABOVE, Bar.rows().above() >= 0 ? -1 : (Bar.rows().hand() + 1) % Rows.COUNT)).bounds(rowsAt(), foot, Rows.WIDE * CELL, 15).build());
 
-		if (graded) {
-			if (this.quality < 0) {
-				this.quality = p.baseQuality;
-			}
-
-			addRenderableWidget(Button.builder(Component.translatable("screen.throughput.toolbar.quality", Names.of(Names.Kind.QUALITY, p.qualities.get(this.quality).name())), b -> {
-				List<Integer> known = qualities(p);
-				this.quality = known.get((known.indexOf(this.quality) + 1) % known.size());
+		if (grades.size() > 1) {
+			addRenderableWidget(Button.builder(Component.translatable("screen.throughput.toolbar.quality", Names.of(Names.Kind.QUALITY, grades.get(this.quality).name())), b -> {
+				this.quality = (this.quality + 1) % grades.size();
 				rebuildWidgets();
 			}).bounds(this.left + EDGE, foot, listWide, 15).build());
 		}
@@ -123,28 +117,11 @@ public final class RowsScreen extends Screen {
 		look();
 	}
 
-	private static List<Integer> qualities(Protos p) {
-		List<Integer> out = new ArrayList<>();
-
-		for (int i = 0; i < p.qualities.size(); i++) {
-			if (!p.qualities.get(i).name().contains("unknown")) {
-				out.add(i);
-			}
-		}
-
-		out.sort(java.util.Comparator.comparingInt(i -> p.qualities.get(i).level()));
-		return out;
-	}
-
 	/** The factory's first, then all that Minecraft shows in its Creative menu. */
 	private List<Entry> things() {
 		List<ItemStack> out = new ArrayList<>();
-		Protos p = protos();
-
-		if (p != null) {
-			int q = this.quality < 0 ? p.baseQuality : this.quality;
-			CreativeTab.items(p).forEach(i -> out.add(Throughput.stack(p, i, q, 1)));
-		}
+		Goods goods = Goods.now();
+		goods.all().forEach(i -> out.add(goods.one(i, this.quality)));
 
 		if (this.minecraft.player != null) {
 			CreativeModeTabs.tryRebuildTabContents(this.minecraft.player.connection.enabledFeatures(), this.minecraft.options.operatorItemsTab().get(), this.minecraft.player.registryAccess());
@@ -155,8 +132,7 @@ public final class RowsScreen extends Screen {
 	}
 
 	private void look() {
-		String[] words = this.search.strip().toLowerCase(Locale.ROOT).split(" +");
-		this.shown = this.all.stream().filter(e -> Arrays.stream(words).allMatch(e.name::contains)).toList();
+		this.shown = Goods.find(this.all, this.search, Entry::name);
 		this.from = Math.clamp(this.from, 0, most());
 	}
 

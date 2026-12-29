@@ -11,6 +11,7 @@ use tp_base::*;
 use tp_sim::action::PushError;
 use tp_sim::proto::{EntityData, EntityProto, RecipeProto, Trigger};
 use tp_sim::surface::TileRect;
+use tp_sim::wire_view::Between;
 use tp_sim::*;
 
 pub struct Real {
@@ -197,6 +198,31 @@ fn rows<T>(t: &proto::Table<T>) -> impl ExactSizeIterator<Item = (&str, &T)> {
     (0..t.len()).map(|i| (t.name(i), &t[i]))
 }
 
+/// How far something goes on under the ground at most, and which way if it faces north.
+fn under(e: &EntityProto) -> (u8, Dir) {
+    match e.data {
+        EntityData::Belt { kind: BELT_UNDERGROUND, max_distance, .. } => (max_distance, Dir::N),
+        _ => e.fluid_boxes.iter().flat_map(|b| &b.ports).find(|p| p.underground > 0).map_or((0, Dir::N), |p| (p.underground, p.dir)),
+    }
+}
+
+/// What something does all round it: kind, reach from its middle, and what is too near for it.
+fn areas(p: &Prototypes, e: &EntityProto) -> Vec<(u8, u32, u32)> {
+    let all = match &e.data {
+        EntityData::Pole { supply, .. } => vec![(AREA_POWER, *supply, 0)],
+        EntityData::Roboport { r } => vec![(AREA_CARRY, r.logistic_radius, 0), (AREA_BUILD, r.construction_radius, 0)],
+        // It counts whole tiles from its edges.
+        EntityData::Beacon { supply, .. } => vec![(AREA_BEACON, supply / FX * FX + e.w as i32 * FX / 2, 0)],
+        EntityData::Drill { radius, .. } => vec![(AREA_DIG, *radius, 0)],
+        EntityData::Turret { spec, .. } => {
+            let a = p.combat.turrets.get(*spec as usize).map(|t| t.attack);
+            a.map(|a| (AREA_RANGE, a.range as i32, a.min_range)).into_iter().collect()
+        }
+        _ => vec![],
+    };
+    all.into_iter().filter(|a| a.1 > 0).map(|a| (a.0, a.1 as u32, a.2)).collect()
+}
+
 impl Core for Real {
     fn now(&self) -> u64 {
         self.world.now()
@@ -205,6 +231,10 @@ impl Core for Real {
     fn force(&self, id: u8) -> Option<Vec<u8>> {
         let mut out = Writer::default();
         parts::force(&self.world, ForceId(id), &mut out).then_some(out.buf)
+    }
+
+    fn rules(&self) -> Option<&tp_sim::Prototypes> {
+        Some(self.world.protos())
     }
 
     fn fresh(&self, open: bool) -> Option<Box<dyn Core>> {
@@ -318,6 +348,36 @@ impl Core for Real {
         marks::read_these(&self.world, ids, from, out)
     }
 
+    fn wiring(&self, kind: u8, from: u32, to: u32) -> Option<Vec<u8>> {
+        let (w, from, to) = (&self.world, EntityId(from), EntityId(to));
+        w.entities().info(to)?;
+        let wire = match kind {
+            WIRE_RED => Some(tp_circuit::Wire::Red),
+            WIRE_GREEN => Some(tp_circuit::Wire::Green),
+            _ => None,
+        };
+        let mut out = Writer::default();
+        let span = w.wire_span(from, wire);
+        out.i32(span.to_poles);
+        out.i32(span.to_rest);
+        let places = w.wire_places(to, wire);
+        out.u32(places.len() as u32);
+        for p in places {
+            out.u8(p.side);
+            for side in 0..2 {
+                out.u8(match w.wire_between((from, side), (to, p.side), wire) {
+                    Between::No => WIRING_NO,
+                    Between::TooFar => WIRING_FAR,
+                    Between::Free => WIRING_FREE,
+                    Between::Wired => WIRING_THERE,
+                });
+            }
+            out.u8(0);
+            [p.at.x, p.at.y, p.size.x, p.size.y].iter().for_each(|v| out.i32(*v));
+        }
+        Some(out.buf)
+    }
+
     fn player_force(&self, player: u16) -> u8 {
         self.world.player_force(PlayerId(player)).0
     }
@@ -355,7 +415,8 @@ impl Core for Real {
                 w.u8(e.w);
                 w.u8(e.h);
                 w.u8(height(&e.data, e.w, e.h));
-                w.u8(flags(&e.data) | if faces(e) { PF_FACES } else { 0 } | if e.stands(Dir::E) == Dir::E { PF_TURNS } else { 0 });
+                w.u8(flags(&e.data) | if faces(e) { PF_FACES } else { 0 } | if e.stands(Dir::E) == Dir::E { PF_TURNS } else { 0 }
+                    | if World::is_wired(&e.data) { PF_WIRED } else { 0 });
                 w.u8(p.entity(name).map_or(Class::of(&e.data), |i| p.class_of(i)) as u8);
                 w.u16(modules);
                 w.u64(categories);
@@ -374,6 +435,20 @@ impl Core for Real {
                 w.u64(e.mask);
                 w.u16(if let EntityData::Belt { speed, .. } = e.data { speed.min(u16::MAX.into()) as u16 } else { 0 });
                 w.u8(e.points().map_or(0xFF, |d| d.0));
+                let (from, to) = if let EntityData::Inserter { pickup, drop, .. } = e.data { (pickup, drop) } else { Default::default() };
+                for v in [from.x, from.y, to.x, to.y] {
+                    w.u16(v.clamp(i16::MIN.into(), i16::MAX.into()) as i16 as u16);
+                }
+                let (under, way) = under(e);
+                w.u8(under);
+                w.u8(way.0);
+                let areas = areas(p, e);
+                w.u8(areas.len() as u8);
+                for (kind, reach, least) in areas {
+                    w.u8(kind);
+                    w.u32(reach);
+                    w.u32(least);
+                }
             }),
             TABLE_SURFACES => {
                 let row = |i| {

@@ -1,5 +1,6 @@
 use super::*;
-use std::path::PathBuf;
+use crate::older_tests as older;
+use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -509,6 +510,7 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_SEE, ActionKind::See { surface, force: ForceId(1), cx: -6, cy: 7, reach: 2 }),
         (AC_DROP_RESEARCH, ActionKind::DropResearch { force: ForceId(1), tech: TechId(0x1D1E) }),
         (AC_HANDMADE, ActionKind::Handmade { surface, recipe: RecipeId(0x1F20), quality: QualityId(2), times: 0x292A }),
+        (AC_GATHER, ActionKind::Gather { surface, pos, reach: 0x1B1C }),
         // --- combat ---
         (AC_SET_PRIORITY, ActionKind::SetPriority { entity: e, targets: vec![proto, EntityProtoId(0x2F30)], only: true }),
         (AC_SET_REBUILD, ActionKind::SetRebuild { force: ForceId(1), on: true }),
@@ -632,14 +634,29 @@ fn golden_wire_file_round_trips_every_kind() {
     assert_eq!(golden, text, "the wire format changed: bless, then fix GoldenWireTest.java");
 }
 
-/// Open a checked-in snapshot, writing it first with `make` when blessing.
+/// Open a checked-in snapshot, writing it first with `make` when blessing. The same scene as
+/// older forms stored it has to come out the same.
 fn fixture(name: &str, make: impl Fn() -> W) -> W {
     let file = resource(name);
-    if blessing() {
-        assert_eq!(make().save(file.to_str().unwrap()), OK);
-    }
+    let bytes = || {
+        let to = Temp::new(name);
+        assert_eq!(make().save(to.str()), OK);
+        std::fs::read(&to.0).unwrap()
+    };
+    checked_in(&file, bytes);
     open_with(tp_world_load, file.to_str().unwrap())
         .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()))
+}
+
+/// Writes a checked-in world when blessing, here and among the samples of today's form.
+fn checked_in(file: &Path, make: impl Fn() -> Vec<u8>) {
+    let name = file.file_name().unwrap().to_str().unwrap();
+    if blessing() {
+        let bytes = make();
+        std::fs::write(file, &bytes).unwrap();
+        older::keep(name, &bytes);
+    }
+    older::agree(name, &make());
 }
 
 /// The snapshot `RealWorldTest.java` opens. Its contents are asserted here and
@@ -694,7 +711,7 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     ents.push(("stone-wall".into(), wall));
     ents.sort_by(|a, b| a.0.cmp(&b.0));
     let mut items = rows(&p.items);
-    let built = ["bench-mid", "claw", "crate", "kiln", "slatway", "stone-wall", "trough", "vault"];
+    let built = ["auger", "bench-mid", "claw", "claw-long", "crate", "kiln", "mast", "slat-dive", "slatway", "stone-wall", "trough", "vault"];
     for name in built {
         let at = ents.iter().position(|e| e.0 == name).unwrap();
         items.push((format!("yard-{name}"), ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
@@ -704,13 +721,30 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     // By name, as only the sorted table knows its ids.
     for name in built {
         let item = p.item(&format!("yard-{name}")).unwrap();
-        assert!(p.entities.edit(name, |e| e.mined = vec![(item, 1)]));
+        assert!(p.entities.edit(name, |e| e.mined = vec![tp_sim::proto::Product::plain(item, 1)]));
     }
     let wall = p.entity("stone-wall").unwrap();
     p.extra.joins.insert(wall, 1);
     let mut recipes = rows(&p.recipes);
     recipes.iter_mut().for_each(|(n, r)| r.by_hand = n == "press-ratchet");
     p.recipes = Table::new(recipes).unwrap();
+    // The lists a player picks from: what stands in no row there is hidden.
+    let lists = [
+        ("hauling", &[&["yard-slatway", "yard-claw"][..], &["yard-vault", "yard-crate", "yard-trough"]][..]),
+        ("making", &[&["yard-kiln", "yard-bench-mid"], &["tuner-swift", "tuner-yield", "tuner-fine"], &["yard-stone-wall"]]),
+        ("wares", &[&["plate-blank", "murk-lump", "ratchet", "peat-brick", "ash"]]),
+    ];
+    let mut row = 0;
+    for (group, (name, stands)) in lists.into_iter().enumerate() {
+        p.signals.groups.push(name.into());
+        for items in stands {
+            for name in *items {
+                let index = p.item(name).unwrap().0;
+                p.signals.places.push(tp_sim::signals::Place { kind: tp_sim::signals::SignalKind::Item as u8, index, group: group as u16, row });
+            }
+            row += 1;
+        }
+    }
     p.index();
     p
 }
@@ -765,7 +799,7 @@ fn what_has_no_direction_stands_one_way() {
 #[test]
 fn game_test_fixture_is_current() {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mod/src/gametest/resources/yard.tps");
-    if blessing() {
+    checked_in(&file, || {
         let mut w = tp_sim::testing::builder(Arc::new(yard_protos()), 7).finish();
         let mut seq = 0;
         let mut act = |w: &mut World, kind| {
@@ -814,9 +848,8 @@ fn game_test_fixture_is_current() {
             }
         }
         (0..90).for_each(|_| w.tick());
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, w.save()).unwrap();
-    }
+        w.save()
+    });
     let w = open_with(tp_world_load, file.to_str().unwrap())
         .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()));
     assert_eq!(unsafe { tp_now(w.0) }, 90);
@@ -861,7 +894,7 @@ const DUG: [&str; 4] = ["iron-ore", "copper-ore", "coal", "stone"];
 #[test]
 fn land_test_fixture_is_current() {
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mod/src/gametest/resources/land.tps");
-    if blessing() {
+    checked_in(&file, || {
         use tp_sim::proto::{ItemProto, Product, Table};
         let mut p = tp_sim::testing_land::protos();
         let mut items: Vec<(String, ItemProto)> = p.items.iter().map(|(n, i)| (n.into(), i.clone())).collect();
@@ -877,8 +910,8 @@ fn land_test_fixture_is_current() {
             assert!(p.resources.edit(name, |ore| ore.products = vec![one]));
         }
         p.index();
-        std::fs::write(&file, tp_sim::testing::builder(Arc::new(p), 7).finish().save()).unwrap();
-    }
+        tp_sim::testing::builder(Arc::new(p), 7).finish().save()
+    });
     let w = open_with(tp_world_load, file.to_str().unwrap())
         .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()));
     w.push(0, HOST, 1, ActionKind::OpenLand { name: "land".into(), land: tp_land::Settings::usual(1) });
@@ -1276,26 +1309,42 @@ fn tables_have_every_row() {
         }
     }
     assert_eq!(w.query(|w, b, n| unsafe { tp_proto_table(w, 99, b, n) }), Err(E_ARG));
-    // What bears what is the last field of a tile, and before a belt's speed and the arrow in an entity.
-    let tail = |kind, len: usize| {
+    // The fields of a row, after its name.
+    let rows = |kind| {
         let (t, mut o, mut out) = (w.table(kind), 4, vec![]);
         while o < t.len() {
-            o += 2 + u16_at(&t, o) as usize;
-            out.push(t[o - len..o].to_vec());
+            let end = o + 2 + u16_at(&t, o) as usize;
+            out.push(t[o + 4 + u16_at(&t, o + 2) as usize..end].to_vec());
+            o = end;
         }
         out
     };
-    let masks = |kind, len| tail(kind, len).iter().map(|r| u64_at(r, 0)).collect::<Vec<_>>();
-    assert_eq!(masks(TABLE_TILES, 8), p.tiles.iter().map(|t| t.1.mask).collect::<Vec<_>>());
-    assert_eq!(masks(TABLE_ENTITIES, 11), p.entities.iter().map(|e| e.1.mask).collect::<Vec<_>>());
-    assert!(masks(TABLE_TILES, 8).iter().any(|m| *m != 0) && masks(TABLE_ENTITIES, 11).iter().any(|m| *m != 0));
-    let arrows: Vec<u8> = tail(TABLE_ENTITIES, 1).iter().map(|r| r[0]).collect();
-    assert_eq!(arrows, p.entities.iter().map(|e| e.1.points().map_or(0xFF, |d| d.0)).collect::<Vec<_>>());
-    let arrow = |name| arrows[p.entity(name).unwrap().idx()];
-    assert_eq!((arrow("slatway"), arrow("claw"), arrow("crate")), (0, 8, 0xFF));
-    let speeds: Vec<u32> = tail(TABLE_ENTITIES, 3).iter().map(|r| u16_at(r, 0) as u32).collect();
+    let (tiles, ents) = (rows(TABLE_TILES), rows(TABLE_ENTITIES));
+    let masks = |rows: &[Vec<u8>], o| rows.iter().map(|r| u64_at(r, o)).collect::<Vec<_>>();
+    assert_eq!(masks(&tiles, 1), p.tiles.iter().map(|t| t.1.mask).collect::<Vec<_>>());
+    assert_eq!(masks(&ents, 18), p.entities.iter().map(|e| e.1.mask).collect::<Vec<_>>());
+    assert!(masks(&tiles, 1).iter().any(|m| *m != 0) && masks(&ents, 18).iter().any(|m| *m != 0));
+    let row = |name| &ents[p.entity(name).unwrap().idx()];
+    assert_eq!(ents.iter().map(|r| r[28]).collect::<Vec<_>>(), p.entities.iter().map(|e| e.1.points().map_or(0xFF, |d| d.0)).collect::<Vec<_>>());
+    assert_eq!((row("slatway")[28], row("claw")[28], row("crate")[28]), (0, 8, 0xFF));
+    let speeds: Vec<u32> = ents.iter().map(|r| u16_at(r, 26) as u32).collect();
     let belts = p.entities.iter().map(|e| if let tp_sim::proto::EntityData::Belt { speed, .. } = e.1.data { speed } else { 0 });
     assert_eq!(speeds, belts.collect::<Vec<_>>());
+    // What reaches beyond it: from where to where an arm swings, how far a belt dives, and whom a mast supplies.
+    let around = |name| {
+        let r = row(name);
+        let side = |o| u16_at(r, o) as i16 as i32;
+        let areas: Vec<_> = (0..r[39] as usize).map(|i| (r[40 + i * 9], u32_at(r, 41 + i * 9), u32_at(r, 45 + i * 9))).collect();
+        assert_eq!(r.len(), 40 + areas.len() * 9);
+        ([side(29), side(31), side(33), side(35)], (r[37], r[38]), areas)
+    };
+    assert_eq!(around("claw-long"), ([0, -2 * FX, 0, 2 * FX + FX / 5], (0, 0), vec![]));
+    assert_eq!(around("slat-dive"), ([0; 4], (5, 0), vec![]));
+    assert_eq!(around("mast"), ([0; 4], (0, 0), vec![(AREA_POWER, 7 * FX as u32 / 2, 0)]));
+    let wired = |name| row(name)[3] & PF_WIRED != 0;
+    assert!(["claw", "auger", "sunplate", "cell", "dynamo"].into_iter().all(wired) && !["mast", "crate", "slatway", "auger-coal"].into_iter().any(wired));
+    let dig = around("auger").2;
+    assert!(dig.len() == 1 && dig[0].0 == AREA_DIG && dig[0].1 >= 3 * FX as u32 / 2, "{dig:?}");
     assert!(speeds.contains(&8));
 }
 
@@ -1907,6 +1956,113 @@ fn java_circuit_fixture_is_current() {
     let tail = Detail::tail(&b);
     let tags: Vec<u16> = tail.iter().map(|p| p.0).collect();
     assert_eq!(tags, [PART_COMBINATOR, PART_SIGNALS, PART_DEVICE]);
+}
+
+/// The world the client test of wires by hand opens: things that take wires, under the names our models have, so that they look like
+/// themselves. In a row, three tiles apart, each wired in red to the one before it, then two poles and a chest far off. To the north, two
+/// of every kind of pole with all three wires between them, and one more medium pole north of the last.
+#[test]
+fn java_wires_fixture_is_current() {
+    use tp_sim::proto::Table;
+    let looks = [("teller", "constant-combinator"), ("reckoner", "arithmetic-combinator"), ("judge", "decider-combinator"), ("picker", "selector-combinator"),
+        ("glim", "small-lamp"), ("breaker", "power-switch"), ("klaxon", "programmable-speaker"), ("mast", "medium-electric-pole"), ("crate", "iron-chest")];
+    let w = fixture("wires.tps", || {
+        let mut p = tp_sim::testing_circuits::protos();
+        let rows = p.entities.iter().map(|(n, e)| {
+            let look = looks.iter().find(|l| l.0 == n).map_or(n, |l| l.1);
+            (look.to_string(), tp_sim::proto::EntityProto { w: if n == "breaker" { 2 } else { e.w }, ..e.clone() })
+        });
+        let mut rows: Vec<_> = rows.collect();
+        let mast = rows.iter().find(|r| r.0 == "medium-electric-pole").unwrap().1.clone();
+        for (name, size) in [("small-electric-pole", 1), ("big-electric-pole", 2), ("substation", 2)] {
+            rows.push((name.to_string(), tp_sim::proto::EntityProto { w: size, h: size, ..mast.clone() }));
+        }
+        p.entities = Table::new(rows).unwrap();
+        p.index();
+        let mut w = tp_sim::testing::builder(Arc::new(p), 7).finish();
+        let mut seq = 0;
+        let mut act = |w: &mut World, kind| {
+            seq += 1;
+            w.push_action(Action { tick: w.now(), player: PlayerId(0), seq, kind }).unwrap();
+        };
+        act(&mut w, ActionKind::CreateSurface {});
+        w.tick();
+        tp_sim::testing::free_power(&mut w, SurfaceId(0));
+        for c in 0..36 {
+            act(&mut w, ActionKind::SetTiles { surface: SurfaceId(0), cx: c % 6 - 3, cy: c / 6 - 3, tiles: vec![tile("turf"); 1024] });
+        }
+        for (i, (x, z)) in [(0, 0), (3, 0), (6, 0), (9, 0), (12, 0), (15, 0), (19, 0), (13, 4), (18, 4), (25, 0)].into_iter().enumerate() {
+            let name = looks[[0, 1, 2, 3, 4, 5, 6, 7, 7, 8][i]].1;
+            let proto = w.protos().entity(name).unwrap();
+            let (pw, ph) = w.protos().entities[proto.idx()].size(Dir::N);
+            let pos = Pos::new(x * FX + pw * FX / 2, z * FX + ph * FX / 2);
+            act(&mut w, ActionKind::Build { surface: SurfaceId(0), proto, pos, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
+        }
+        w.tick();
+        for i in 1..7 {
+            act(&mut w, ActionKind::WireSignal { a: (EntityId(i - 1), 0), b: (EntityId(i), 0), green: false, on: true });
+        }
+        let poles = [("small-electric-pole", 0, -10), ("small-electric-pole", 6, -10), ("medium-electric-pole", 14, -10), ("medium-electric-pole", 20, -10),
+            ("big-electric-pole", 0, -24), ("big-electric-pole", 8, -24), ("substation", 16, -24), ("substation", 24, -24), ("medium-electric-pole", 20, -16)];
+        for (name, x, z) in poles {
+            let proto = w.protos().entity(name).unwrap();
+            let half = w.protos().entities[proto.idx()].w as i32 * FX / 2;
+            let pos = Pos::new(x * FX + half, z * FX + half);
+            act(&mut w, ActionKind::Build { surface: SurfaceId(0), proto, pos, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
+        }
+        w.tick();
+        for (a, b) in [(10, 11), (12, 13), (14, 15), (16, 17), (13, 18)].map(|(a, b)| ((EntityId(a), 0), (EntityId(b), 0))) {
+            act(&mut w, ActionKind::WireCopper { a, b, on: true });
+            for green in [false, true] {
+                act(&mut w, ActionKind::WireSignal { a, b, green, on: true });
+            }
+        }
+        w.tick();
+        let file = Temp::new("wires-fixture");
+        std::fs::write(&file.0, w.save()).unwrap();
+        open_with(tp_world_load, file.str()).unwrap()
+    });
+    let refused = w.events().iter().filter(|e| matches!(e, Event::ActionRejected { .. })).count();
+    assert_eq!(refused, 0);
+}
+
+/// What is said of a wire in hand, byte for byte.
+#[test]
+fn a_wire_in_hand_is_told_where_it_can_go() {
+    let bytes = include_bytes!("../../../mod/src/test/resources/circuits.tps");
+    let file = Temp::new("wiring");
+    std::fs::write(&file.0, bytes).unwrap();
+    let w = open_with(tp_world_load, file.str()).unwrap();
+    let ask = |kind: u8, from: u32, to: u32| {
+        let mut buf = [0u8; 256];
+        let n = unsafe { tp_query_wiring(w.0, kind as u32, from, to, buf.as_mut_ptr(), 256) };
+        assert!(n >= 0, "{n}: {}", last_error());
+        let b = &buf[..n as usize];
+        let count = u32_at(b, 8) as usize;
+        assert_eq!(b.len(), WIRING_HEADER + count * WIRING_PLACE);
+        let places: Vec<_> = (0..count).map(|i| WIRING_HEADER + i * WIRING_PLACE).map(|o| {
+            ((b[o], b[o + 1], b[o + 2]), [4, 8, 12, 16].map(|k| u32_at(b, o + k) as i32))
+        }).collect();
+        ([u32_at(b, 0), u32_at(b, 4)], places)
+    };
+    let nine = 9 * FX as u32;
+    // Nothing chosen yet: only where. A combinator takes in at its back, the south.
+    assert_eq!(ask(WIRE_RED, NO_ENTITY, 1), ([0, 0], vec![((0, 0, 0), [768, 256, 256, 256]), ((1, 0, 0), [768, 0, 256, 256])]));
+    // From the constant combinator: wired to the input in red, not in green.
+    let sides = |a: (_, Vec<((u8, u8, u8), [i32; 4])>)| a.1.iter().map(|p| p.0).collect::<Vec<_>>();
+    let red = ask(WIRE_RED, 0, 1);
+    assert_eq!(red.0, [nine, nine]);
+    assert_eq!(sides(red), [(0, WIRING_THERE, WIRING_NO), (1, WIRING_FREE, WIRING_NO)]);
+    assert_eq!(sides(ask(WIRE_GREEN, 0, 1)), [(0, WIRING_FREE, WIRING_NO), (1, WIRING_FREE, WIRING_NO)]);
+    // Seen from both of its ends, and one of them itself.
+    assert_eq!(sides(ask(WIRE_GREEN, 1, 1)), [(0, WIRING_NO, WIRING_FREE), (1, WIRING_FREE, WIRING_NO)]);
+    // Eight times three tiles off.
+    assert_eq!(sides(ask(WIRE_RED, 0, 8)), [(0, WIRING_FAR, WIRING_NO)]);
+    // Copper only at the switch, left and right.
+    assert_eq!(ask(WIRE_COPPER, NO_ENTITY, 5).1.iter().map(|p| (p.0 .0, p.1[0])).collect::<Vec<_>>(), [(0, 15 * 256), (1, 15 * 256 + 128)]);
+    assert_eq!(ask(WIRE_COPPER, NO_ENTITY, 1).1, []);
+    let none = |kind, to| unsafe { tp_query_wiring(w.0, kind, NO_ENTITY, to, std::ptr::null_mut(), 0) };
+    assert_eq!([none(0, 999), none(3, 1)], [E_NOT_FOUND, E_ARG]);
 }
 
 /// The snapshot `PartTest.java` reads the open recipes from: of two that new games

@@ -51,8 +51,9 @@ final class PlayerIds {
 		this.data = data;
 	}
 
-	static PlayerIds load(MinecraftServer server, Path file) {
-		if (Files.exists(file)) {
+	/** Null if the file is there but cannot be read. */
+	static @Nullable PlayerIds load(MinecraftServer server, Path file) {
+		if (!Files.notExists(file)) {
 			try {
 				Data d = GSON.fromJson(Files.readString(file), Data.class);
 
@@ -62,6 +63,8 @@ final class PlayerIds {
 			} catch (IOException | JsonParseException e) {
 				Throughput.LOG.error("Could not read {}; players start afresh", file, e);
 			}
+
+			return null;
 		}
 
 		return new PlayerIds(server);

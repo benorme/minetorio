@@ -18,6 +18,10 @@ mod real;
 mod sections;
 mod synth;
 #[cfg(test)]
+mod older_scenes;
+#[cfg(test)]
+mod older_tests;
+#[cfg(test)]
 mod tests;
 
 use crate::backend::{Core, SaveCopy, ViewParams};
@@ -27,7 +31,7 @@ use layout::*;
 use marks::Marks;
 use std::ffi::c_void;
 use std::fs::File;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Instant;
@@ -62,6 +66,8 @@ struct Handle {
     avg_ns: AtomicU64,
     avg_frame_ns: AtomicU64,
     frame_bytes: AtomicU32,
+    /// See `tp_world_told`.
+    told: String,
 }
 
 impl Handle {
@@ -81,6 +87,7 @@ impl Handle {
             avg_ns: AtomicU64::new(0),
             avg_frame_ns: AtomicU64::new(0),
             frame_bytes: AtomicU32::new(0),
+            told: String::new(),
         }
     }
 
@@ -241,13 +248,16 @@ unsafe fn on_world<T>(w: *mut c_void, f: impl FnOnce(&Handle) -> Res<T>) -> Resu
     })
 }
 
-unsafe fn open(p: *const u8, len: u32, out: *mut *mut c_void, make: impl FnOnce(&str) -> Res<Box<dyn Core>>) -> i32 {
+type Opened = (Box<dyn Core>, String);
+
+unsafe fn open(p: *const u8, len: u32, out: *mut *mut c_void, make: impl FnOnce(&str) -> Res<Opened>) -> i32 {
     code(guard::call(None, || {
         let path = text(p, len)?;
         if out.is_null() {
             return fail(E_ARG, "null output pointer");
         }
-        let h = Handle::new(make(path)?);
+        let (core, told) = make(path)?;
+        let h = Handle { told, ..Handle::new(core) };
         *out = Box::into_raw(Box::new(h)).cast();
         Ok(OK)
     }))
@@ -275,10 +285,10 @@ pub unsafe extern "C" fn tp_last_error(buf: *mut u8, cap: u32) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn tp_world_from_bundle(p: *const u8, len: u32, out: *mut *mut c_void) -> i32 {
     open(p, len, out, |path| match synth::World::from_path(path) {
-        Some(Ok(demo)) => Ok(Box::new(demo)),
+        Some(Ok(demo)) => Ok((Box::new(demo), String::new())),
         Some(Err(why)) => fail(E_ARG, why),
         None => match tp_import::load_bundle(path) {
-            Ok(world) => Ok(Box::new(real::Real::new(world))),
+            Ok(world) => Ok((Box::new(real::Real::new(world)), String::new())),
             Err(e @ tp_import::ImportError::Io { .. }) => fail(E_IO, e.to_string()),
             Err(e) => fail(E_FORMAT, e.to_string()),
         },
@@ -310,15 +320,60 @@ pub unsafe extern "C" fn tp_export_assemble(
 
 #[no_mangle]
 pub unsafe extern "C" fn tp_world_load(p: *const u8, len: u32, out: *mut *mut c_void) -> i32 {
+    tp_world_open(p, len, std::ptr::null_mut(), out)
+}
+
+/// The form of a stored world: 0 for today's, else that of an older one that opens.
+#[no_mangle]
+pub unsafe extern "C" fn tp_world_form(p: *const u8, len: u32) -> i32 {
+    code(guard::call(None, || {
+        let path = text(p, len)?;
+        let mut head = [0; tp_sim::world::HEAD];
+        let read = File::open(path).and_then(|mut f| f.read_exact(&mut head));
+        match read {
+            Err(e) if e.kind() == ErrorKind::UnexpectedEof => return fail(E_FORMAT, format!("{path}: Truncated")),
+            Err(e) => return fail(E_IO, format!("{path}: {e}")),
+            Ok(()) if synth::World::wrote(&head) => return Ok(0),
+            Ok(()) => {}
+        }
+        match tp_sim::World::form_of(&head) {
+            Ok(tp_sim::world::SNAPSHOT_VERSION) => Ok(0),
+            Ok(older) => Ok(older as i32),
+            Err(e) => fail(E_FORMAT, format!("{path}: {e:?}")),
+        }
+    }))
+}
+
+/// As `tp_world_load`. What the rules of a world of an older form lack is taken from those of
+/// the world `rules`, which may be null.
+#[no_mangle]
+pub unsafe extern "C" fn tp_world_open(p: *const u8, len: u32, rules: *mut c_void, out: *mut *mut c_void) -> i32 {
     open(p, len, out, |path| {
         let bytes = std::fs::read(path).or_else(|e| fail(E_IO, format!("{path}: {e}")))?;
-        let core: Result<Box<dyn Core>, _> = if synth::World::wrote(&bytes) {
-            synth::World::load(&bytes).map(|w| Box::new(w) as _)
-        } else {
-            tp_sim::World::load(&bytes).map(|w| Box::new(real::Real::new(w)) as _)
+        if synth::World::wrote(&bytes) {
+            return match synth::World::load(&bytes) {
+                Ok(w) => Ok((Box::new(w), String::new())),
+                Err(e) => fail(E_FORMAT, format!("{path}: {e:?}")),
+            };
+        }
+        let rules = match rules.cast::<Handle>().as_ref() {
+            Some(h) => {
+                h.poison.check()?;
+                Some(h.read()?)
+            }
+            None => None,
         };
-        core.or_else(|e| fail(E_FORMAT, format!("{path}: {e:?}")))
+        match tp_sim::World::open(&bytes, rules.as_ref().and_then(|r| r.rules())) {
+            Ok((w, older)) => Ok((Box::new(real::Real::new(w)), older.map_or(String::new(), |o| o.told.join("\n")))),
+            Err(e) => fail(E_FORMAT, format!("{path}: {e:?}")),
+        }
     })
+}
+
+/// For the log: what was done to a world of an older form when it was opened.
+#[no_mangle]
+pub unsafe extern "C" fn tp_world_told(w: *mut c_void, buf: *mut u8, cap: u32) -> i32 {
+    code(on_world(w, |h| output(h.told.as_bytes(), buf, cap)))
 }
 
 /// A new world with the prototypes of `w` and nothing built; `open` is 0 for one that
@@ -514,6 +569,15 @@ unsafe fn marks_of(h: &Handle, go: impl Fn(&dyn Core, u32, &mut Marks) -> Option
         from = go(&**h.read()?, at, &mut m);
     }
     output(&m.done(), buf, cap)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tp_query_wiring(w: *mut c_void, kind: u32, from: u32, to: u32, buf: *mut u8, cap: u32) -> i32 {
+    code(on_world(w, |h| {
+        let Some(kind) = u8::try_from(kind).ok().filter(|k| *k <= WIRE_GREEN) else { return fail(E_ARG, "no such wire") };
+        let data = h.read()?.wiring(kind, from, to);
+        data.map_or_else(|| fail(E_NOT_FOUND, "no such entity"), |d| output(&d, buf, cap))
+    }))
 }
 
 #[no_mangle]

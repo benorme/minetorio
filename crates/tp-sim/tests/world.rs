@@ -2,6 +2,7 @@
 
 use tp_base::*;
 use tp_sim::action::role;
+use tp_sim::proto::Product;
 use tp_sim::testing::{self as t, Driver};
 use tp_sim::*;
 use tp_sim::testing::PLAIN;
@@ -219,4 +220,36 @@ fn host_reads_and_saved_events() {
     assert!(ev.contains(&Event::EntityChanged { entity: k, old_dir: Dir::N }));
     let proto = d.world.protos().entity("kiln").unwrap();
     assert!(ev.iter().any(|e| matches!(e, Event::EntityRemoved { proto: p, dir: Dir::S, .. } if *p == proto)));
+}
+
+/// A rock gives a different number each time, every one of its span about as often, and the same ones in every
+/// copy of the world. What always gives the same draws no number, so that nothing else changes for it.
+#[test]
+fn what_a_rock_gives_is_drawn_from_its_span() {
+    let mut p = t::protos();
+    let stone = p.item("ash").unwrap();
+    let coal = p.item("murk-lump").unwrap();
+    let rock = |min, max| Product { min, max, ..Product::plain(stone, 1) };
+    assert!(p.entities.edit("trough", |e| e.mined = vec![rock(19, 25), Product { item: coal, chance: 1 << 31, ..rock(3, 3) }]));
+    let mut d = Driver::new(p);
+    let gone = |d: &mut Driver, n: usize| -> Vec<(ItemId, u32)> {
+        let mut out = vec![];
+        for _ in 0..n {
+            d.build("trough", 0, 0);
+            d.run(1);
+            let entity = d.at(0, 0);
+            d.events();
+            d.act(ActionKind::Mine { entity });
+            d.run(1);
+            out.extend(d.events().iter().filter_map(|e| if let Event::GiveItems { stack, .. } = e { Some((stack.item, stack.count)) } else { None }));
+        }
+        out
+    };
+    let first = gone(&mut d, 700);
+    let of = |item, n| first.iter().filter(|g| **g == (item, n)).count();
+    assert_eq!(first.iter().filter(|g| g.0 == stone).count(), 700);
+    assert!((19..=25).all(|n| (60..140).contains(&of(stone, n))), "{:?}", (19..=25).map(|n| of(stone, n)).collect::<Vec<_>>());
+    assert!((280..420).contains(&of(coal, 3)), "{}", of(coal, 3));
+    let mut copy = d.resume(World::load(&d.world.save()).unwrap());
+    assert_eq!(gone(&mut d, 40), gone(&mut copy, 40));
 }

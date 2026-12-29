@@ -47,7 +47,7 @@ final class TpCommands {
 		}
 
 		dispatcher.register(Commands.literal("throughput").executes(c -> {
-			about().forEach(line -> c.getSource().sendSuccess(() -> line, false));
+			about(c.getSource().getServer().isDedicatedServer()).forEach(line -> c.getSource().sendSuccess(() -> line, false));
 			return 1;
 		})
 				.then(Commands.literal("open").then(Commands.argument("file", StringArgument.greedyString())
@@ -88,15 +88,24 @@ final class TpCommands {
 		return WorldKind.now().kind() == WorldKind.Kind.PLAIN;
 	}
 
-	/** What one can do here, for somebody who knows nothing of it. */
-	static List<Component> about() {
+	/** For somebody without machines: which buttons bring them. */
+	private static final Component NONE = Component.translatable("throughput.none", Component.translatable("throughput.saves.button"),
+			Component.translatable("throughput.rules.get")).withStyle(ChatFormatting.GRAY);
+
+	/** What one can do here, for somebody who knows nothing of it. {@code dedicated}: on a server that nobody plays at. */
+	static List<Component> about(boolean dedicated) {
 		SimHost host = SimHost.active();
 		List<Component> out = new ArrayList<>();
 		out.add(Component.literal("Throughput: machines, belts and trains that run by the rules of your own Factorio").withStyle(ChatFormatting.GOLD));
 
 		if (host == null) {
-			out.add(line(SimHost.unread() != null ? SimHost.unread() : "There are no rules on this computer yet, so nothing can be built. They come out of a file made from your own Factorio; the mod's page says how, under \"exporter\"."));
-			out.add(line("With such a file: /throughput start <file> to begin with nothing, /throughput open <file> to go on with that factory. From then on every new world has the machines at once."));
+			out.add(SimHost.unread() != null ? SimHost.unread() : NONE);
+
+			if (dedicated) {
+				// Nobody sees those buttons there.
+				out.add(line("On a server whoever runs it gives a factory file: /throughput start <file> to begin with nothing, /throughput open <file> to go on with that factory."));
+			}
+
 			return out;
 		}
 
@@ -229,7 +238,7 @@ final class TpCommands {
 		int surface = surfaces().indexOf(name);
 
 		if (surface < 0 || source.getServer().getLevel(Surfaces.dimension(surface)) == null) {
-			source.sendFailure(Component.literal(SimHost.active() == null ? "There is no factory here. /throughput says how to begin"
+			source.sendFailure(Component.literal(SimHost.active() == null ? "There are no machines here yet: /throughput says how to get them"
 					: "There is no surface called " + name));
 			return 0;
 		}
@@ -243,7 +252,7 @@ final class TpCommands {
 		SimHost host = SimHost.active();
 
 		if (host == null) {
-			source.sendFailure(Component.literal("There is no factory here. /throughput says how to begin"));
+			source.sendFailure(Component.literal("There are no machines here yet: /throughput says how to get them"));
 			return 0;
 		}
 

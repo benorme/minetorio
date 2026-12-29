@@ -16,6 +16,7 @@ folder named below it.
 | exports | Only shown if an export was still being written, or lacks its manifest, after waiting up to 4 minutes. Failing tests of the real save may be due to that. |
 | rust tests | All workspace tests in release mode. A test binary that dies early counts as a failure. |
 | determinism rules | Text search in the simulation crates, tests left out: walking a hash map, `unsafe`, `mul_add`, libm functions, clocks, floats kept in structs. Hits are only a warning. Float fields found harmless are listed under `REVIEWED` in `verify_report.py`. |
+| stored worlds | `crates/tp-ffi/older/`: worlds as each form stored them. Those on `origin/main` must be unchanged; new ones may come. |
 | check-world | `tp-cli check-world`: replay, snapshots, nothing lost. "Differ from the bundle" counts imported values unlike the export's; it is information, not a failure. |
 | import | What became of the save. Refused entities, spilled items or ignored references give a warning. |
 | determinism | The imported world run twice for `--ticks` ticks ends in the same state hash. |

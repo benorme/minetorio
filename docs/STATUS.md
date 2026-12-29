@@ -8,10 +8,10 @@ day (the art rounds, the pauses, the first demo).
 
 ## `main`
 
-Checked in full on 2026-12-29 (roboports by hand, solid trains, track in track, ore on the map, splitters) with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
-700 Rust and 251 Java tests pass, `check-world` 21 of 21, the real save imports
+Checked in full on 2026-12-29 (menus, poles, belt corners, map buttons, smooth bars) with `scripts/verify.sh --java --art --bundle local/export/huel-v3`:
+693 Rust and 229 Java tests pass, `check-world` 21 of 21, the real save imports
 781,449 live entities with 0 refused, two 600-tick runs end in the same checksum
-(`1ac4ad5d8c82178d`), ten minutes of the factory are held against the real game's own figures, 360 of 432 small scenes agree with it and 263 of 356 use the same energy within 1 % (`bench/README.md`), and the client tests
+(`8203ec5f5d121a83`), ten minutes of the factory are held against the real game's own figures, 355 of 432 small scenes agree with it and 263 of 356 use the same energy within 1 % (`bench/README.md`), and the client tests
 pass in the game window (the drawing on 5b28bf0; interaction, ordinary worlds and two players on 5d86d5b; walking into trees on Nauvis on 521464f). Arms over bare ground
 (snapshot 23) and wells that stop at a fifth (24) have been checked without a window only.
 
@@ -49,7 +49,8 @@ It holds:
   Two players on one server build and trade with chests rightly (`TwoPlayersTest`), but only the host sees machines:
   sending them to other computers does not exist yet. `/throughput start <file>` runs the machines of a factory in an ordinary world: belts, arms,
   chests, drills on Minecraft's ore, furnaces, pumps at Minecraft's water, steam and power on any flat ground
-  (§15, "Machines in an ordinary world"). Everything a factory knows is in the creative inventory, in the tab "Throughput".
+  (§15, "Machines in an ordinary world"). Everything a factory knows is in the creative inventory, in the
+  original's groups, rows and order.
   Among Minecraft's kinds of world there is a flat one without an edge, whose ore, water, woods, cliffs, rocks and nests the core makes up
   much as the original does (§15, "The flat world"; §24), with settings for each, a first set of machines and nothing researched.
   Trees, ores and wells stand and lie as the art's rules say (§15, "Trees, rocks, ore and wells").
@@ -67,9 +68,11 @@ As of 2026-12-29, 02:00. Each wish and its branch is in `docs/WISHES.md`. In thi
 
 | # | Branch | What | State |
 |---|---|---|---|
-| 1 | `land/older-worlds`, `land/placing`, `land/creative-tabs`, `land/big-map`, `land/solid-parts` | a world of an older stored form opens in a newer version; everything one sees before one builds, reach, gathering; the original's groups in the creative inventory; the factory from above; one is stopped where a machine is seen | joined, in the full check. **The next demo waits for the first** |
-| 2 | `land/menu-buttons`, `land/start-ore`, floors, `land/fluids`, `land/build-over` | | need 1 |
-| 3 | `land/roboport` (765), `land/big-steam` | | last measurements |
+| 1 | `land/robots`, `land/solid-trains`, `land/ore-colours`, `land/map-wells`, `land/splitters`, `land/kept` | roboports by hand, track in track, trains that are solid and can be taken away, ore and wells in colours of their own on the map, arms on splitters | joined, in the full check |
+| 2 | `land/older-worlds` | a world of an older stored form opens in a newer version; the old file is kept | the core is ready, the mod's side in tests. **The next demo waits for it** |
+| 3 | `land/placing` | everything one sees before one builds, reach, gathering | ready, needs 2 |
+| 4 | `land/menu-buttons`, `land/start-ore`, floors, `land/fluids`, `land/build-over` | | need 2 |
+| 5 | `land/big-map`, `land/creative-tabs`, `land/roboport` (765) | | last proofs |
 
 Things that will bite when merging:
 - **Stored form of a world.** Once `land/older-worlds` is in, a change of format adds a name at the end of `forms!` in

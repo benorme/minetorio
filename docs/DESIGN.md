@@ -625,6 +625,15 @@ is made up as one goes (§24). Nothing new is placed
 over an obstacle (`Blocked`), by robots neither; they wait until it is gone. What stands there
 already stays. Both may be said twice without harm.
 
+*Taken from the land.* What comes of an entity when it is mined is a list of products with a least and a most, like that of a
+recipe. `World::give_mined` draws the number with the world's own random numbers, every number of the span as often as the other
+(measured, 2000 rocks of two kinds each: both ends come up as often as the middle), so all players see the same.
+
+*Gathering.* `Gather` hands a player all that lies on belts within so far of a place, each piece once: `gather.rs` collects what is
+there in whole numbers, takes it from the back of each piece of belt to the front, and gives it as `GiveItems`. A piece on a bend
+counts as in the middle of its tile. What is under the ground or inside a splitter's hidden part stays. Only the host sends
+it, for it alone knows where a player stands; a player's own game may not.
+
 *Hands and deeds.* A player's hands are outside the core, like their bags. `Handmade` tells it that a recipe was done by
 hand so many times; it counts that as made and used, and knows nothing else of it. Some technologies are not for labs but
 for something done: so many of a thing made, an ore mined, a machine built (`TechProto::trigger`). `deeds.rs` keeps the
@@ -642,7 +651,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | 50..59 | fluids | action 50, reject 50 |
 | 60..69 | robots | actions 60..65, events 60..63, roles 60 and 61 |
 | 70..79 | rail | actions 70..75, events 70..73 |
-| 80..89 | world fixes, players' hands | actions 80 and 81, rejects 80 and 81 |
+| 80..89 | world fixes, players' hands | actions 80 to 82, rejects 80 and 81 |
 | 90..99 | combat | actions 90..96 (92 to 96 are debug actions), events 90..95, role 90 |
 | 100..109 | space | actions 100..109, events 100..107, rejects 100..103, `EntityData` 100..102, role 100 |
 | 240, 241 | rejects raised by `tp-ffi` (late, duplicate) | both |
@@ -656,13 +665,48 @@ from `charted.jsonl`; a bundle without it counts all its land as seen by the sid
 asks for any of this. Sides that are friends do not share it yet; `Seen::of` is where they would. In an ordinary world
 nothing is told: the core knows no land there, and a map has to take it from Minecraft.
 
-**Snapshots.** `World::save` writes a magic number, `SNAPSHOT_VERSION` (now 51), the prototype
-tables, every hashed field, pending actions and undrained events, and a hash of all of it.
-`load` refuses any other version; there is no migration, so re-import. Bump the version on any
-change to saved fields or to the tick order. `World::checksum` hashes every sim-visible field in
-a fixed order. Pending actions, undrained events and the prototype tables are saved but not in
-the checksum. `state_struct!` and `state_enum!` derive save, load and hash from one field list,
-so a new column cannot be left out.
+**Snapshots.** `World::save` writes a magic number, the number of the stored form, the prototype
+tables, every hashed field, pending actions and undrained events, and a hash of all of it. Only the
+newest form is ever written. `World::checksum` hashes every sim-visible field in a fixed order.
+Pending actions, undrained events and the prototype tables are saved but not in the checksum.
+`state_struct!` and `state_enum!` derive save, load and hash from one field list, so a new column
+cannot be left out.
+
+**Older worlds.** A world of form 50 (the fourth demo) or any later one opens for ever, with all that
+is in it. What a file of an older form lacks is said in a note beside the field's declaration
+(`tp_base::form`). The prototype tables of an older world are filled up by `tp-sim/src/older.rs`: a
+younger field comes from the rules kept on the computer that opens the world, from the thing of the
+same name, never by number; where they do not have it, from the note. The cores of fights, robots and
+space then take their copies of the specs from the tables. Whoever has the world decides this for
+everybody who plays in it; the log says what came from where, and the next save has it, so it is
+never decided again. Files below form 50, newer ones and damaged ones are refused, and stay as they are.
+
+If your branch changes what is stored:
+
+1. Add a name at the end of `forms!` in `tp-base/src/form.rs`. That line is the only place with a
+   number, and it only counts once it is on `main`: a line that is there never moves, and yours goes
+   behind it when you merge. One name for each branch that lands.
+2. Note the change after the field's type, or after the column's name in a list of columns:
+   `[since form::X, else v]` for a new field (without `else` in a column list),
+   `[was Old, before form::X, |old| ..]` for a changed one, `[gone Old, before form::X]` in front of
+   the field that followed one you removed, `[anew, before form::X]` for a value of the rules that was
+   wrong. Leave the `VERSION` of the crates alone; `Reader::form()` is there for what is written by hand.
+3. Structs of the prototype tables are `rule_struct!` and `rule_enum!`. Their younger fields are
+   filled from the kept rules. Two kinds cannot be translated by name if the kept rules have other
+   things: bits of a category mask, and places in lists that have no names, such as the specs of
+   `tp-combat`, `tp-logi` and `tp-space`. The latter are only taken from rules with the same things.
+   A new field in one of those specs gets its note, and its column in `CombatProtos` or `SpaceProtos`
+   an `[anew, before form::X]`.
+4. If something that stands in the world has to be put right, add a step to `mend` in `older.rs`, by
+   the functions an action uses.
+5. `TP_BLESS=1 cargo test --profile quick -p tp-ffi` stores the test scenes in your form, in
+   `crates/tp-ffi/older/<name>/`: commit them. If your line moved behind others in a merge, delete that
+   folder and store it anew. Folders of forms on `main` never change (`verify.sh` looks), for they stand
+   for the worlds of players. `every_older_form_opens` fails if a form has no worlds, if its number
+   moved, or if one no longer opens, and says which line to change. If a scene comes out different from
+   what older forms stored and that is meant, name it in `DIFFERENT` in `older_tests.rs`, with the reason.
+
+A change to the tick alone needs no form, only its line in `DIFFERENT`.
 
 Fields, and the chunks of large maps, are serialised side by side on up to eight threads and put
 together in their order (`World::copy`), so the bytes are the same whatever the number of threads.
@@ -671,7 +715,7 @@ Player inventories stay in Minecraft. Moving items is always: the server takes f
 inventory, pushes `PutStack`; or pushes `TakeStack` and applies the resulting `GiveItems` event.
 The GUI never writes sim state.
 
-## 12. C ABI (`tp-ffi`, version 47)
+## 12. C ABI (`tp-ffi`, version 50)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -686,6 +730,9 @@ i32  tp_last_error(u8* buf, u32 cap)
 i32  tp_world_from_bundle(const u8* path, u32 len, void** out)
 i32  tp_export_assemble(raw, script_output, bundle, u32* watch) // the bundle, from the mod's raw output
 i32  tp_world_load(const u8* path, u32 len, void** out)
+i32  tp_world_form(const u8* path, u32 len)               // 0: today's, else an older one that opens
+i32  tp_world_open(const u8* path, u32 len, void* rules, void** out) // rules: for what an older one lacks
+i32  tp_world_told(void* w, u8* buf, u32 cap)             // what it got from them, for the log
 i32  tp_world_fresh(void* w, u32 open, void** out)        // its prototypes, nothing built
 void tp_world_free(void* w)
 i32  tp_world_copy(void* w, void** out)           // what a save holds, now; the caller's own
@@ -703,6 +750,7 @@ i32  tp_query_entity(void* w, u32 entity, u8* buf, u32 cap)
 i32  tp_query_force(void* w, u32 force, u8* buf, u32 cap)  // research, recipes open to its hands
 i32  tp_query_marks(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
 i32  tp_query_marks_of(void* w, const u32* ids, u32 n, u8* buf, u32 cap)
+i32  tp_query_wiring(void* w, u32 kind, u32 from, u32 to, u8* buf, u32 cap)  // where `to` takes a wire, and what one from `from` would do there
 i32  tp_proto_table(void* w, u32 kind, u8* buf, u32 cap)
 i32  tp_player_force(void* w, u16 player)
 i32  tp_query_seen(void* w, u8 force, u16 surface, u8* buf, u32 cap)
@@ -1113,8 +1161,17 @@ water, woods, cliffs, rocks and nests made up by the core (§24), nothing built.
   something is built there.
 - *Beginning.* `/throughput start` is refused where a factory stands already, for it would throw that away, and
   like `open` in a world whose factory could not be read.
-- *Creative inventory.* The tab "Throughput" lists what the running factory's tables know, what can be placed
-  first and what does nothing yet after it. It is filled anew when another factory begins.
+- *Creative inventory.* `Goods` is what a player can pick from: the groups, rows and order of the player's own
+  Factorio (`Protos.places`, made at import; what the original hides or only a cursor holds is not in it), and
+  the qualities. Each group is a tab in Minecraft's creative screen. Tabs must exist before a world is open, so
+  nine are registered (`CreativeTab`) and named, given a picture and filled when a factory begins; empty ones
+  the game hides itself. More groups than that end up in the last. Without groups in the rules all is one tab,
+  what can be placed first. Our own tabs start a new row for each kind, have the field of the game's search tab
+  (click, the chat key, or Ctrl+F; it looks through all groups) and, where there are several qualities, a
+  button for each left of the plate (`Shelf`, `CreativeModeInventoryScreenMixin`). The game's tabs and those of
+  other mods stay as they are, and the game's own search finds our things too. Better qualities carry their
+  marks in every slot. The list on key B takes from the same `Goods`. Whoever plays from another computer is
+  sent `Goods` with its names on joining (`GoodsPayload`), and forgets it on leaving.
 
 **`SimHost`** (server) owns the native world, its tick thread and the action queue. It drains
 events once per server tick, checks reach and force, stamps player and sequence, and saves the core
@@ -1122,6 +1179,14 @@ beside the Minecraft world. If the core fails, its clock stops, items on their w
 the last good save is kept. A save that this version cannot read is left alone: no factory runs,
 whoever joins is told why, and none can be opened in that world, for it would be saved over the old
 one.
+
+**A world of an older version** (`SimHost.resume`, `Keeping`). It is opened with the rules of `RuleBook`, made
+anew from the export beside them if they are of an older form themselves. Before the first save in today's form
+all files beside the factory are copied to `throughput/form-<number>`, first under another name and then in one
+step; if that cannot be done, or the disk has no room for it, nothing is saved and whoever plays is told. There is
+one such folder for each form: another takes its place only if the world went back to the older version in between.
+Whoever joins is told once where it lies and that it may be deleted. A `players.json` or `names.json` that cannot
+be read is copied to `<name>.damaged` and told of, as the next save writes a new one.
 
 **Saving.** On the server thread a save only takes a copy, in the same moment as Minecraft saves the
 players. `Saver` writes it on a thread of its own: core, names and players beside the good files,
@@ -1168,6 +1233,27 @@ A player has ten rows of nine places, kept with them on the server (`Rows`) and 
 lays the bag out when a row is taken in hand, by changing places two at a time (`Bag`). Whoever takes an item from
 a player's hand does it through `PlayerPurse`, which tells the toolbar when a slot is used up. The core knows nothing of it.
 
+**Before one builds** (`Beyond`, `Hologram`, `OreLabel`). What reaches beyond a machine's own ground is in the machine table that
+the core hands out at the start (`Protos.Around`): the tiles an arm takes from and puts down on, how far a piece goes under the
+ground, and grounds, each with a kind (`AREA_*`: supplied with power, robots carry, robots build, a beacon's, a gun's, a drill's) and a
+reach. The client shows them for what is in hand and for what is looked at, and with a pole or something that needs power in hand
+those of the poles round about too, put together so that no tile counts twice (`Cells`). That is found anew only when the player
+comes into another chunk of the core, another thing is in hand or something was built; with nothing of ours in hand and none
+looked at, all of it is one comparison a tick. Which two ends under the ground belong together, `Dive` asks by the core's rule. All
+of it is the client's own and reaches the server in no way.
+- *How much is to be seen* of what is in hand (`Placing.presence`): all while one looks for a place, less of something large
+  while one walks, nothing while one digs or runs.
+- *Nobody is built in.* `Bodies` finds who stands where something is to go, oneself included. The client says so; the server decides.
+- *Reach.* To machines a player's arm is half as long again as twice Minecraft's (`Reach`), for both sides the same.
+
+**Gathering by hand** (`Gathering`, `GatherPayload`). The key that picks blocks picks when it is let go within 4 ticks and gathers while
+it is held longer. The client then says every second tick that it is; the server, which knows where the player is, tells the
+core (`Gather`, §11), once a tick at most, and lets them pick up what lies on the ground as far round. With no free slot nothing is
+gathered. Where there is no factory the key is Minecraft's alone.
+Measured in the original: all that is within one tile of the character's middle, on both lanes of a belt and on the ground, comes in a
+single tick, and again every tick; nothing from further off; nothing at all with a full bag. So it is a circle of one tile here too. Six
+of the core's ticks from one time to the next let nothing pass on the fastest belt, which goes less than a tile meanwhile.
+
 **The small map** (`client/map`) lies at the top right, north up, a dot to a tile and every tile the same whole number of the
 window's pixels. Beside it Minecraft's own marks of effects move to the left, and its notices come in below. It is the client's own and reaches the server in no way.
 
@@ -1194,7 +1280,17 @@ window's pixels. Beside it Minecraft's own marks of effects move to the left, an
 - `FreeMouse`, on the key left of the 1, frees the mouse for map and buttons while the game goes on; the wheel then brings the map closer.
 - *Ore of ordinary worlds* needs nothing of its own: fields are blocks at the surface with a colour on maps, so they show where the
   game has loaded them and nobody learns of others.
-- *Open:* other players on a server are known only as far as the game tells of them; a big map.
+- *Open:* other players on a server are known only as far as the game tells of them.
+
+**The big map** (`BigMap`, on M; `docs/MAP.md` has the plan) shows all that one's side has seen, over the whole window.
+
+- *One store for both maps* (`Chart`), a byte a tile, one for each world. What is in the window is read first, from the middle outwards, then
+  the rest of that world; between two chunks the reader rests, for a tick of the core waits for whoever reads.
+- *The picture* (`Pages`) is cut into squares of 256 by 256 dots. A dot is a tile, or from further away a square of up to 32 by 32, in which what was
+  built weighs three times as much as the land. The last 128 squares are kept.
+- *What the pointer is on* (`Pointed`): a machine with what it makes and does, in the words of its menu; ore with this tile and the whole field.
+- *The world behind it* is not drawn while it is open (`GameRendererMixin`).
+- *A guest* has no core to ask: they see the land they have been near, and a sentence that says so.
 
 **Trees, rocks, ore and wells** are laid by rule as `art/field/README.md` says. A tree is a few whole faces in the
 mesh of the chunk its trunk stands in, turned and sized by its place (`WildModel`). The art's simpler tree for
@@ -1248,6 +1344,23 @@ set back by a length of its own (`HerdMesh.MOUTH`): the mouth is about in the mi
 bites, not the head behind it. It turns about its place, and its legs walk as it does. The meshes of all creatures are
 made as the models are read, and the first frame of a world draws one of each and one shot, unseen, so
 that no pipeline is made in the middle of a first fight.
+
+**Wires by hand** (`client/Wiring.java`). A key (J) takes a wire in hand, copper first, and each further press the next kind; Q or another
+slot puts it away. It is no item and lies over what is in the slot, as something held for as long as one uses it; the three wire items do the same
+while they are held. A click begins at the end pointed at, the next lays a wire there and goes on from it, or cuts the one
+that is there and lets go, as the original does. Copper laid to a switch lets go too. The same end again and empty ground do nothing; Q lets go of the end,
+and of the wire the next time. What can be where is asked of the core for the pair of ends looked at (`SimClient.wiring`), on the thread
+that reads details, and a click made before the answer waits for it. `WireGuide` draws the ends, the wires of that kind that hang at them,
+the new one, and how far it goes. `Wiring` knows of the camera in one method only (`aim`), so that a map can point at things in
+its own way. What takes red and green was measured for everything one can put down (`World::wire_sides`, `tests/wires.rs` of `tp-import`). Two
+differences are left: a gate has an end of its own, where the wall beside it would have it there, and some twenty rare things take a wire
+that take none there. Wires end where the art says (`attach`: `in_red`, `out_green`, `wire_west` and so on), each colour at its own clamp.
+
+**Three wires side by side** (`Wires.java`). On a pole copper hangs at the tip, red at the arm below it and green lower still, each at an insulator that
+is drawn there; `assets/throughput/wires.json` names these points for the poles, the substation and the switch, in the model's pixels. A pole
+that has a kind's insulators on two opposite sides uses the one that faces the other pole, unless the wire passes the mast anyhow. Red sags deeper than copper and green deeper
+than red, so that from the top they are always in this order: one can tell them apart by the place alone. The colours differ in how light they are,
+green being the lightest. At a machine without clamps red and green end on top of it, a little apart. It is as many corners as before.
 
 **The Alt view.** A key of ours (left Alt, Option on a Mac, to be changed in Minecraft's controls) lays what machines are set
 to over the picture, and takes it away again. It is the client's own and reaches the server in no way.
@@ -1402,6 +1515,13 @@ logistic chests when their network's contents change. A condition that flips act
 tick. It can stop arms, crafters, drills, pumps, belts, lamps, speakers, switches, train stops
 and rail signals. Signals can also set an arm's filters and hand size and a splitter's
 priorities.
+
+**By hand** (`wire_view.rs`). `World::wire_places` says at which part of its tiles an entity takes a wire of a kind: a combinator
+takes in at its back half and gives out at its front, a power switch has a left and a right for copper, everything else is one
+place. `World::wire_between` says of two such ends whether a wire can be there, is there or would be too long. It is the rule
+the actions go by, asked and not done, so what a player is shown is what happens; a test puts every end to every other. Wires are asked
+for as laid or as cut, never as the other way round, and saying what is so already is no error: two players who click the same ends
+in one tick end with the same wire. A wire that is refused leaves nothing behind.
 
 **Open differences**
 

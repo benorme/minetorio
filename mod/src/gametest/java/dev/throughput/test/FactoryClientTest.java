@@ -75,8 +75,18 @@ public final class FactoryClientTest implements FabricClientGameTest {
 			return;
 		}
 
+		DebugScreenEntryStatus before = context.computeOnClient(mc -> mc.debugEntries.getStatus(ThroughputClient.DEBUG_LINE));
 		context.runOnClient(mc -> mc.debugEntries.setStatus(ThroughputClient.DEBUG_LINE, DebugScreenEntryStatus.ALWAYS_ON));
 
+		try {
+			factory(context);
+		} finally {
+			// While the line stands there the small map hides; those that run after this want to see it.
+			context.runOnClient(mc -> mc.debugEntries.setStatus(ThroughputClient.DEBUG_LINE, before));
+		}
+	}
+
+	private static void factory(ClientGameTestContext context) {
 		TestWorldSave save;
 
 		try (TestSingleplayerContext game = context.worldBuilder().create()) {

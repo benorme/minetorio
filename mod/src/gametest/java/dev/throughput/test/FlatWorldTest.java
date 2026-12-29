@@ -1,7 +1,9 @@
 package dev.throughput.test;
 
 import com.mojang.serialization.Lifecycle;
+import dev.throughput.Names;
 import dev.throughput.Throughput;
+import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.screen.LandScreen;
 import dev.throughput.nat.ChunkData;
@@ -15,6 +17,7 @@ import dev.throughput.world.FactoryLand;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Sites;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.WorldKind;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -29,6 +32,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.stream.IntStream;
@@ -38,6 +42,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.components.AbstractScrollArea;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -72,7 +77,10 @@ public final class FlatWorldTest implements FabricClientGameTest {
 		}
 
 		this.context = context;
-		context.runOnClient(mc -> mc.options.renderDistance().set(DISTANCE));
+		context.runOnClient(mc -> {
+			mc.options.renderDistance().set(DISTANCE);
+			ClientReceiveMessageEvents.GAME.register((text, overlay) -> this.chat.add(text.getString()));
+		});
 
 		if (FILE != null) {
 			// What is drawn over the world is laid out for the window, so that must be as large as the pictures.
@@ -277,10 +285,31 @@ public final class FlatWorldTest implements FabricClientGameTest {
 	private int stood;
 	private final Map<String, Integer> bag = new HashMap<>();
 
+	/** All that was said to the player since the last world was opened. */
+	private final List<String> chat = new CopyOnWriteArrayList<>();
+	private static final String HANDS = " to make machines by hand";
+
+	private long greeted() {
+		return this.chat.stream().filter(s -> s.contains(HANDS)).count();
+	}
+
+	/** Of ore nobody says a word unasked: that is for one's eyes and the map, as in the original. */
+	private void silent() {
+		check(this.chat.stream().noneMatch(s -> s.toLowerCase(Locale.ROOT).matches(".*\\b(ore|iron|copper|coal|stone|blocks (north|east|south|west))\\b.*")), "nobody speaks of ore: " + this.chat);
+	}
+
+	/** Made as anybody makes it, by the buttons: the land comes after its first player then. */
 	private TestWorldSave begins() {
-		try (TestSingleplayerContext g = world()) {
+		this.chat.clear();
+
+		try (TestSingleplayerContext g = Buttons.world(this.context, WorldKind.Kind.FLAT, "Test of flat", SEED)) {
+			this.game = g;
 			TestWorldSave save = g.getWorldSave();
 			begun();
+			this.context.waitTicks(100);
+			Throughput.LOG.info("FLAT the chat says {}", this.chat);
+			check(greeted() == 1, "one is told once how to make things, not: " + this.chat);
+			silent();
 			drawn();
 			shot("first", true);
 			FactoryLand.OUTFIT.forEach((name, n) -> check(has(name) == n, "one begins with " + n + " " + name + ", not " + has(name)));
@@ -303,6 +332,8 @@ public final class FlatWorldTest implements FabricClientGameTest {
 	}
 
 	private void again(TestWorldSave save) {
+		this.chat.clear();
+
 		try (TestSingleplayerContext g = save.open()) {
 			this.game = g;
 			until("the land is there again", 60, () -> host(s -> SimHost.active() != null && Surfaces.of(s.overworld()) == FactoryLand.SURFACE));
@@ -313,6 +344,8 @@ public final class FlatWorldTest implements FabricClientGameTest {
 			int stands = host(s -> SimHost.active().stats().entities());
 			check(stands >= this.stood, stands + " things stand in the world, there were " + this.stood);
 			drawn();
+			check(greeted() == 0, "who has been here before is not told again: " + this.chat);
+			silent();
 			shot("again", true);
 		}
 	}
@@ -430,6 +463,7 @@ public final class FlatWorldTest implements FabricClientGameTest {
 		until("a piece less on the tile", 10, () -> host(s -> Stream.of(SimHost.active().read(FactoryLand.SURFACE, p.x() >> 5, p.z() >> 5).data().ore)
 				.anyMatch(o -> o.tile() == ChunkData.index(tile[0], tile[1]) && o.amount() == tile[3] - 1)));
 		this.dug = new int[] {tile[0], tile[1], tile[3] - 1};
+		looksAt(tile[0], tile[1], tile[2], tile[3] - 1);
 		float hard = host(s -> {
 			ServerPlayer player = player(s);
 			BlockPos beside = new BlockPos(0, Surfaces.PART_Y - 1, 0);
@@ -437,6 +471,18 @@ public final class FlatWorldTest implements FabricClientGameTest {
 			return ground.getDestroyProgress(player, player.level(), beside) - (ground.getDestroySpeed(player.level(), beside) < 0 ? 0 : player.getDestroySpeed(ground) / ground.getDestroySpeed(player.level(), beside) / (player.hasCorrectToolForDrops(ground) ? 30 : 100));
 		});
 		check(Math.abs(hard) < 1e-6, "where no ore lies the ground is dug as in any world");
+	}
+
+	/** The line under the crosshair says what lies there and how much, also of a tile just dug at, and nothing where there is none. */
+	private void looksAt(int x, int z, int resource, int amount) {
+		String at = "execute as @a in minecraft:overworld anchored eyes run teleport @s " + (Scale.block(x) + 4) + " " + Surfaces.PART_Y + " " + (Scale.block(z) + 1) + " facing ";
+		command(at + (Scale.block(x) + 1) + " " + Surfaces.PART_Y + " " + (Scale.block(z) + 1));
+		String want = this.context.computeOnClient(mc -> Names.of(Names.Kind.ENTITY, SimHost.active().protos().resources.get(resource).name()).getString()) + " " + amount;
+		String[] says = {null};
+		until("the line under the crosshair says " + want, 30, () -> want.equals(says[0] = this.context.computeOnClient(mc -> Interaction.ore())));
+		shot("ore-line-" + resource, true);
+		command(at + (Scale.block(x) + 4) + " " + (Surfaces.PART_Y + 40) + " " + (Scale.block(z) + 2));
+		until("and nothing of the sky", 10, () -> this.context.computeOnClient(mc -> Interaction.ore()) == null);
 	}
 
 	/** A tree or a rock near the start, struck by hand from beside it: it is gone, and the bag has more of what it is made of. */

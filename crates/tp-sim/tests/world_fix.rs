@@ -675,7 +675,7 @@ fn a_cliff_keeps_its_way() {
     let at = saved.windows(4).position(|b| b == tp_sim::world::SNAPSHOT_VERSION.to_le_bytes()).unwrap();
     let mut old = saved.clone();
     old[at..at + 4].copy_from_slice(&14u32.to_le_bytes());
-    assert!(matches!(World::load(&old), Err(SnapError::Invalid("snapshot version"))));
+    assert!(matches!(World::load(&old), Err(SnapError::Invalid("older snapshot version than any that opens"))));
 
     let a = Action { tick: back.now(), player: PlayerId(0), seq: 1, kind: ActionKind::Mine { entity: one } };
     back.push_action(a).unwrap();
