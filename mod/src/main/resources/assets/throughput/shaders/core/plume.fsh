@@ -17,7 +17,7 @@ void main() {
 
     // A picture of a puff says how thick it is at each place; the thinnest goes first.
     if (texCoord0.z >= 0.0) {
-        color.a = smoothstep(texCoord0.z, texCoord0.z + 0.5, color.a);
+        color.a = smoothstep(texCoord0.z, texCoord0.z + 0.42, color.a);
     }
 
     fragColor = apply_fog(color * vertexColor, sphericalVertexDistance, cylindricalVertexDistance, FogEnvironmentalStart, FogEnvironmentalEnd,

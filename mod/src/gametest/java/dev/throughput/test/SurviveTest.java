@@ -485,6 +485,8 @@ public final class SurviveTest implements FabricClientGameTest {
 		click(gear, InputConstants.MOUSE_BUTTON_RIGHT);
 		until("more are begun", 10, () -> has(Items.IRON_INGOT) == before - 20);
 		click(gear + ", ", InputConstants.MOUSE_BUTTON_LEFT);
+		until("one less, and its two ingots are back", 10, () -> has(Items.IRON_INGOT) == before - 18);
+		click(gear + ", ", InputConstants.MOUSE_BUTTON_RIGHT);
 		until("it is given up", 10, () -> this.context.computeOnClient(mc -> Hands.now().jobs().isEmpty()));
 		until("nothing is lost of " + before, 10, () -> iron() == before);
 		this.input.pressKey(InputConstants.KEY_ESCAPE);

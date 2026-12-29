@@ -233,6 +233,9 @@ struct Train {
     tail_start: i64,
     auth_end: i64,
     goal: Option<Goal>,
+    /// The stop it has left without its end being off the track there yet. It
+    /// still has a place at it. Not stored: `Stop::inbound` tells.
+    past: u32,
     /// The route leads all the way to the goal.
     complete: bool,
     /// At rest at its goal, until it departs.
@@ -500,7 +503,8 @@ impl Rail {
         Ok(())
     }
 
-    /// Trains on their way to or standing at a stop.
+    /// Trains on their way to or standing at a stop, and those whose end has not
+    /// left it yet.
     pub fn stop_trains(&self, stop: StopId) -> impl Iterator<Item = TrainId> + '_ {
         self.stops.get(stop.idx()).into_iter().flat_map(|s| s.inbound.iter().map(|&t| TrainId(t)))
     }
@@ -522,7 +526,11 @@ impl Rail {
     /// Sends every train bound for `stop` to look for another one.
     fn abandon_stop(&mut self, stop: u32, gone: bool) {
         for t in self.stops[stop as usize].inbound.clone() {
-            if !self.trains[t as usize].standing {
+            if self.trains[t as usize].past == stop {
+                if gone {
+                    self.give_back(t);
+                }
+            } else if !self.trains[t as usize].standing {
                 self.drop_goal(t);
                 self.reroute(t);
             } else if gone {
@@ -559,6 +567,7 @@ impl Rail {
         self.unwatch(t);
         self.disarm(t);
         self.drop_goal(t);
+        self.give_back(t);
         self.lift_claims(t);
         self.lift_body(t);
         self.no_path.retain(|&x| x != t);
@@ -798,6 +807,7 @@ impl Train {
             tail_start: 0,
             auth_end: 0,
             goal: None,
+            past: NIL,
             complete: false,
             standing: false,
             sched: Schedule::default(),

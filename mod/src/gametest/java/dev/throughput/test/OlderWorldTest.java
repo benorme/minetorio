@@ -4,11 +4,18 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.throughput.Throughput;
+import dev.throughput.client.Interaction;
+import dev.throughput.client.Placing;
+import dev.throughput.client.ThroughputClient;
+import dev.throughput.client.Tracks;
+import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.PlacePayload;
 import dev.throughput.sim.SimHost;
+import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.TrackGrid;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -19,6 +26,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
@@ -41,11 +49,13 @@ import net.minecraft.world.level.storage.LevelResource;
 
 /**
  * A world that the fourth demo saved is opened, played, saved and opened again. Then worlds that do not open: too old,
- * of a newer version, damaged. Of those no file changes. {@code -Polder=<folder>} instead takes what an older version
+ * of a newer version, damaged. Of those no file changes. Last, track that the fourth demo let lie beside the grid. {@code -Polder=<folder>} instead takes what an older version
  * really left: its worlds in {@code worlds}, and the rules it kept in {@code rules}.
  */
 public final class OlderWorldTest implements FabricClientGameTest {
 	private static final Path STORED = Path.of("../../../../crates/tp-ffi/older/survival/yard.tps");
+	private static final Path TRACK = STORED.resolveSibling("track.tps");
+	private static final String OLD_TRACK = "This does not join the older track here. Take that up and lay it again";
 	private static final String ABSENT = "00000000-0000-4000-8000-00000000beef";
 	private static final String GOES_ON = "is from an earlier version of Throughput and goes on in this one";
 
@@ -92,6 +102,7 @@ public final class OlderWorldTest implements FabricClientGameTest {
 			throw new UncheckedIOException(e);
 		}
 
+		track();
 		Throughput.LOG.info("OLDER worlds: all well");
 	}
 
@@ -226,6 +237,112 @@ public final class OlderWorldTest implements FabricClientGameTest {
 		}
 
 		check(same(was, this.folder), "no file has changed: " + files().keySet());
+	}
+
+	// ---- track beside the grid ----
+
+	/** Three rows that lead north: a tile beside the grid, a tile further along than it, and on it. A piece is laid by hand at the end of each. */
+	private void track() {
+		try (TestSingleplayerContext g = this.context.worldBuilder().create()) {
+			begin(g);
+			g.getServer().runCommand("gamemode creative @a");
+			g.getServer().runCommand("throughput open " + TRACK.toAbsolutePath().normalize());
+			g.getServer().runCommand("execute as @a run throughput goto surface-0");
+			this.context.waitFor(mc -> Surfaces.of(mc.level) == 0 && ThroughputClient.sim() != null);
+			g.getServer().runCommand("item replace entity @a hotbar.0 with throughput:item[throughput:sim_item=\"tieway\"] 50");
+			this.context.runOnClient(mc -> mc.player.getInventory().setSelectedSlot(0));
+			look(-6, 6, -8, 1);
+			g.getConnection().waitForChunksRender();
+			this.context.waitTicks(20);
+			List<ChunkData.Rail> older = rails(-8, 6).stream().filter(r -> r.ax() == -8 * 256 && r.bx() == -8 * 256).toList();
+			check(older.size() == 4 && older.stream().noneMatch(TrackGrid::on), "the older track lies there: " + rails(-8, 6));
+
+			nothing("end", -6, 5, -8, 2.5);
+			nothing("middle", -6, 7, -8, 6);
+			// Past its end: on the track itself nothing would be laid.
+			ChunkData.Rail first = laid("beside", -6, 5, -8.4, 0.3, false, OLD_TRACK);
+			laid("along", 3, 5, 1, 1.6, false, OLD_TRACK);
+			laid("on", 11, 5, 9, 0.3, true, "");
+
+			// What it says to do helps.
+			for (ChunkData.Rail r : older) {
+				takeUp(r);
+			}
+
+			until("only the new piece is left", () -> rails(-8, 3).stream().filter(r -> r.ax() < 0).map(ChunkData.Rail::entity).toList().equals(List.of(first.entity())));
+			double x = first.ax() / 256.0;
+			double end = Math.min(first.az(), first.bz()) / 256.0;
+			laid("again", x + 2, end + 3, x, end - 1.7, true, "");
+		}
+	}
+
+	/** A click on the older track itself, where one would go on from any other. */
+	private void nothing(String name, double x, double z, double atX, double atZ) {
+		look(x, z, atX, atZ);
+		this.context.runOnClient(mc -> mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.empty(), false));
+		List<ChunkData.Rail> before = rails(atX, atZ);
+		this.context.getInput().pressKey(o -> o.keyUse);
+		this.context.waitTicks(10);
+		String told = this.context.computeOnClient(PlacingClientTest::told);
+		shot("track-" + name);
+		// Had it begun there, a way would lead to where one looks, and no single piece be shown.
+		look(-5, 7, -5, 1);
+		Placing.Ghost g = this.context.computeOnClient(Interaction::ghost);
+		List<ChunkData.Rail> now = rails(atX, atZ);
+		Throughput.LOG.info("OLDER track, at its {}: before {}, after {}, then shown {}, told \"{}\"", name, before, now, g, told);
+		check(now.equals(before), name + ": nothing is laid: " + now);
+		check(told.equals(OLD_TRACK), name + ": told \"" + told + "\"");
+		check(g != null && g.clear() && g.proto() >= 0, name + ": nor has laying begun: " + g);
+	}
+
+	/** A piece laid where one points: whether it joins another, and what is said. */
+	private ChunkData.Rail laid(String name, double x, double z, double atX, double atZ, boolean joins, String want) {
+		look(x, z, atX, atZ);
+		this.context.runOnClient(mc -> mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.empty(), false));
+		List<ChunkData.Rail> before = rails(atX, atZ);
+		Placing.Ghost g = this.context.computeOnClient(Interaction::ghost);
+		shot("track-" + name + "-before");
+		this.context.getInput().pressKey(o -> o.keyUse);
+		this.context.waitTicks(10);
+		List<ChunkData.Rail> now = rails(atX, atZ).stream().filter(r -> before.stream().noneMatch(o -> o.entity() == r.entity())).toList();
+		String told = this.context.computeOnClient(PlacingClientTest::told);
+		boolean joined = now.size() == 1 && before.stream().anyMatch(r -> meet(now.getFirst(), r));
+		Throughput.LOG.info("OLDER track, {}: beside {}, shown {}, laid {}, joined {}, told \"{}\"", name, before, g, now, joined, told);
+		shot("track-" + name);
+		// After its first piece more would be laid from there.
+		this.context.getInput().pressKey(o -> o.keyAttack);
+		this.context.waitTicks(4);
+		check(g != null && g.clear() && now.size() == 1 && TrackGrid.on(now.getFirst()), name + ": one piece is laid, on the grid: " + g + ", " + now);
+		check(joined == joins, name + ": joined " + joined);
+		check(told.equals(want), name + ": told \"" + told + "\"");
+		return now.getFirst();
+	}
+
+	private static boolean meet(ChunkData.Rail a, ChunkData.Rail b) {
+		return a.ax() == b.ax() && a.az() == b.az() || a.ax() == b.bx() && a.az() == b.bz() || a.bx() == b.ax() && a.bz() == b.az() || a.bx() == b.bx() && a.bz() == b.bz();
+	}
+
+	/** By hand, with the attack key, from the side where nothing else lies on it. */
+	private void takeUp(ChunkData.Rail r) {
+		double x = (r.ax() + r.bx()) / 512.0;
+		double z = (r.az() + r.bz()) / 512.0;
+		look(x - 2.5, z, x - 0.7, z);
+		this.context.getInput().holdKey(o -> o.keyAttack);
+		// Not by what the client shows: while it hears of a change it has no list of what lies there.
+		until("a piece of the older track is taken up", () -> host(s -> SimHost.active().entity(r.entity())) == null);
+		this.context.getInput().releaseKey(o -> o.keyAttack);
+		this.context.waitTicks(4);
+	}
+
+	private List<ChunkData.Rail> rails(double x, double z) {
+		return this.context.computeOnClient(mc -> Tracks.near(ThroughputClient.view(mc.level), x, z));
+	}
+
+	/** Stands on the ground and looks at a place on it, all in tiles. */
+	private void look(double x, double z, double atX, double atZ) {
+		this.game.getServer().runCommand(String.format(Locale.ROOT, "execute as @a at @s anchored eyes run teleport @s %.3f %d %.3f facing %.3f %d %.3f", Scale.blocks(x), Surfaces.PART_Y,
+				Scale.blocks(z), Scale.blocks(atX), Surfaces.PART_Y, Scale.blocks(atZ)));
+		this.context.waitTicks(6);
 	}
 
 	// ---- what an older version really left ----

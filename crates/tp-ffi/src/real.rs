@@ -10,6 +10,7 @@ use crate::marks::{self, Marks};
 use tp_base::*;
 use tp_sim::action::PushError;
 use tp_sim::proto::{EntityData, EntityProto, RecipeProto, Trigger};
+use tp_sim::settings::Setting;
 use tp_sim::surface::TileRect;
 use tp_sim::wire_view::Between;
 use tp_sim::*;
@@ -105,6 +106,7 @@ fn flags(d: &EntityData) -> u8 {
         | EntityData::Pump { .. }
         | EntityData::Thruster { .. }
         | EntityData::Collector { .. } => PF_ANIMATED,
+        EntityData::Track { elevated: true, .. } => PF_HIGH,
         _ => 0,
     }
 }
@@ -337,6 +339,37 @@ impl Core for Real {
         }
     }
 
+    fn planned(&self, surface: u16, cx: i32, cz: i32, w: &mut Writer) {
+        let (on, area) = (SurfaceId(surface), TileRect { x0: cx * CHUNK, y0: cz * CHUNK, w: CHUNK, h: CHUNK });
+        let ghosts = self.world.ghosts_in(on, area);
+        w.u32(ghosts.len() as u32);
+        for id in ghosts {
+            let g = self.world.ghost(id).expect("listed ghosts exist");
+            let proto = &self.world.protos().entities[g.info.proto.idx()];
+            put_entity(w, &Static {
+                id,
+                proto: g.info.proto.0,
+                pos: g.info.pos,
+                size: proto.size(g.info.dir),
+                dir: proto.stands(g.info.dir),
+                quality: g.info.quality.0,
+                shape: 0,
+                off_grid: false,
+            });
+            let makes = self.world.carried(id).into_iter().flat_map(|c| &c.settings).find_map(|s| match s {
+                Setting::Recipe { recipe, .. } => Some(*recipe),
+                _ => None,
+            });
+            w.u16(g.item.0);
+            w.u16(makes.unwrap_or(RecipeId::NONE).0);
+            w.u8(g.info.force.0);
+        }
+        let marked = self.world.surface(on).map(|s| s.entities_in(cx, cz)).unwrap_or_default();
+        let marked: Vec<_> = marked.into_iter().filter(|e| self.world.is_marked(*e)).collect();
+        w.u32(marked.len() as u32);
+        marked.iter().for_each(|e| w.u32(e.0));
+    }
+
     fn entity(&self, id: u32) -> Option<Vec<u8>> {
         let (mut e, info) = self.stat(EntityId(id))?;
         // A carriage is where its train is, not where it last stood.
@@ -354,6 +387,9 @@ impl Core for Real {
         marks::read_these(&self.world, ids, from, out)
     }
 
+    fn copying(&self, from: u32, to: u32) -> Option<bool> {
+        self.world.copies(EntityId(from), EntityId(to))
+    }
     fn wiring(&self, kind: u8, from: u32, to: u32) -> Option<Vec<u8>> {
         let (w, from, to) = (&self.world, EntityId(from), EntityId(to));
         w.entities().info(to)?;
@@ -455,6 +491,11 @@ impl Core for Real {
                 w.u64(e.mask);
                 w.u16(if let EntityData::Belt { speed, .. } = e.data { speed.min(u16::MAX.into()) as u16 } else { 0 });
                 w.u8(e.points().map_or(0xFF, |d| d.0));
+                w.u16(e.group);
+                w.u8(e.turns_over());
+                let (item, count) = e.mined.first().map_or((ItemId::NONE, 0), |m| (m.item, m.min));
+                w.u16(item.0);
+                w.u16(count.min(u16::MAX.into()) as u16);
                 let (from, to) = if let EntityData::Inserter { pickup, drop, .. } = e.data { (pickup, drop) } else { Default::default() };
                 for v in [from.x, from.y, to.x, to.y] {
                     w.u16(v.clamp(i16::MIN.into(), i16::MAX.into()) as i16 as u16);

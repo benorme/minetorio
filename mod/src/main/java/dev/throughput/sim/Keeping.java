@@ -9,6 +9,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 
 /** Keeps the files of a world that its next save would take away for good. */
 public final class Keeping {
@@ -20,19 +21,18 @@ public final class Keeping {
 		return core.resolveSibling("form-" + form);
 	}
 
-	/** The same before anything is saved, for a factory that is about to be moved. One that this version cannot open is never written over. */
-	public static void ahead(Path core) throws IOException {
-		int form;
+	/** The same before anything is saved, for a factory that is about to be moved. An error means that it must not be moved. Returns the folder if there was none before. */
+	public static @Nullable Path ahead(Path core) throws IOException {
+		int form = NativeWorld.form(core);
 
-		try {
-			form = NativeWorld.form(core);
-		} catch (IOException e) {
-			return;
+		if (form == 0) {
+			return null;
 		}
 
-		if (form != 0) {
-			older(core, form, Files.getFileStore(core).getUsableSpace());
-		}
+		Path to = folder(core, form);
+		boolean there = Files.exists(to);
+		older(core, form, Files.getFileStore(core).getUsableSpace());
+		return there ? null : to;
 	}
 
 	/**

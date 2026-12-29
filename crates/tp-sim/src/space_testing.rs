@@ -91,7 +91,7 @@ pub fn protos() -> Prototypes {
         source: electric,
     };
     let across = |y: i32| [(-1, Dir::W), (1, Dir::E)].map(|(x, dir)| PipePort { pos: Pos::new(x * FX, y * FX), dir, underground: 0 }).to_vec();
-    let tank = |filter, y| FluidBox { volume: 1000 * FLUID_ONE, role: 1, filter, ports: across(y) };
+    let tank = |filter, y| FluidBox { volume: 1000 * FLUID_ONE, role: 1, filter, through: false, ports: across(y) };
     let new: Vec<(&str, u8, Vec<FluidBox>, EntityData)> = vec![
         ("zzy-helm", 4, vec![], EntityData::Chest { slots: 10, logistic: 0 }),
         ("zzy-pad", 4, vec![], EntityData::Chest { slots: 10, logistic: 1 }),
@@ -104,7 +104,7 @@ pub fn protos() -> Prototypes {
     let mut entities = rows(&p.entities);
     entities.extend(rows(&robots.entities).into_iter().filter(|e| e.0.starts_with("zz-")));
     for (name, w, fluid_boxes, data) in new {
-        entities.push((name.into(), EntityProto { w, h: w, kind: KindId::NONE, turns: true, solid: true, mask: 1, mined: vec![Product::plain(id("ash"), 1)], fluid_boxes, data }));
+        entities.push((name.into(), EntityProto { w, h: w, kind: KindId::NONE, turns: true, solid: true, mask: 1, mined: vec![Product::plain(id("ash"), 1)], fluid_boxes, group: 0, data }));
     }
     p.entities = Table::new(entities).expect("unique names");
     // Robots go by the entity their item places.

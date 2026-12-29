@@ -600,7 +600,7 @@ public final class WorldSync {
 						touch(surface, Scale.tile(x), Scale.tile(z), 1, 1);
 					}
 
-					if (makeWay(level, pos, is, want, up)) {
+					if (makeWay(level, pos, is, want, up) || up == 0 && tiles.bent(x, z) && grows(is)) {
 						if (up == 0 && want.is(Throughput.PART)) {
 							footing(surface, level, chunk, x, z);
 						}
@@ -647,7 +647,7 @@ public final class WorldSync {
 			}
 		}
 
-		if (most == 0 && tiles.entities().length == 0) {
+		if (most == 0 && tiles.bare()) {
 			return;
 		}
 
@@ -662,7 +662,9 @@ public final class WorldSync {
 					BlockState want = up < n ? stack[up] : AIR;
 					BlockState is = chunk.getBlockState(pos.set(x, sheet.y() + up, z));
 
-					if (is != want && (want.is(Throughput.PART) ? makeWay(level, pos, is, want, up) : is.is(Throughput.PART) && !elsewhere(level, sheet, pos))) {
+					// A bend beside its piece lies there like ore: what grows gives way to it, and what somebody built does not.
+					if (is != want && (want.is(Throughput.PART) ? makeWay(level, pos, is, want, up)
+							: Obstacles.ours(is) ? !elsewhere(level, sheet, pos) : !want.isAir() && (is.isAir() || grows(is)))) {
 						level.setBlock(pos, want, Block.UPDATE_ALL);
 					}
 				}

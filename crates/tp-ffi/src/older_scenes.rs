@@ -1,7 +1,7 @@
 //! Scenes for the worlds of older forms: a factory with research, pipes and heat, a platform
-//! on its way, and a pole of a better quality. Made by actions with invented prototypes, all of them.
+//! on its way, a pole of a better quality, and track beside its grid. Made by actions with invented prototypes, all of them.
 //!
-//! This same file made four of the worlds in `older/survival/` and `older/menus/`, with the
+//! This same file made five of the worlds in `older/survival/` and `older/menus/`, with the
 //! code of those forms.
 
 use tp_base::*;
@@ -198,6 +198,30 @@ pub fn poles() -> Driver {
     d
 }
 
+/// Three rows of track that lead north, two tiles to a piece. The first lies one tile beside the
+/// grid that track keeps to since form PLACING, the second one tile further along, the third on
+/// it. Only the code of the fourth demo lays the first two.
+pub fn track() -> Driver {
+    use tp_sim::proto::{ItemProto, Table};
+    let mut p = tp_sim::rail_testing::rail_protos();
+    let mut items: Vec<(String, ItemProto)> = p.items.iter().map(|(n, i)| (n.into(), i.clone())).collect();
+    for name in ["tieway", "halt"] {
+        items.push((name.into(), ItemProto { stack_size: 50, places: p.entity(name).unwrap(), ..Default::default() }));
+    }
+    p.items = Table::new(items).unwrap();
+    p.index();
+    let turf = p.tile("turf").unwrap();
+    let mut d = Driver::powered(p);
+    for c in 0..36 {
+        d.act(ActionKind::SetTiles { surface: GROUND, cx: c % 6 - 3, cy: c / 6 - 3, tiles: vec![turf; 1024] });
+    }
+    for (x, y) in [(-9, 2), (0, 3), (8, 2)] {
+        (0..4).for_each(|i| d.build("tieway", x, y + 2 * i));
+    }
+    d.run(10);
+    d
+}
+
 #[test]
 fn factory_is_the_same() {
     crate::older_tests::scene("factory.tps", || factory().world.save());
@@ -240,4 +264,29 @@ fn poles_are_the_same() {
         }
     }
     assert!(bench(&older, 4).1 > 2);
+}
+
+/// What the fourth demo let lie beside the grid stays there, and what lies on the grid is not
+/// joined to it.
+#[test]
+fn track_beside_the_grid_stays() {
+    // How many pieces a row has, by where its middle is, and at how many places two of them meet.
+    let row = |w: &World, xs: [i32; 2]| {
+        let all: Vec<_> = w.entities().iter().filter_map(|(id, _)| w.track_ends(id)).map(|t| t.0.map(|e| e.pos)).filter(|e| xs.contains(&(e[0].x / FX))).collect();
+        let meet = |i: usize, j: usize| all[i].iter().any(|p| all[j].contains(p));
+        (all.len(), (0..all.len()).map(|i| (0..i).filter(|j| meet(i, *j)).count()).sum::<usize>())
+    };
+    let rows = |w: &World| [[-8, -9], [1, 1], [9, 9]].map(|xs| row(w, xs));
+    let today = track();
+    assert_eq!(rows(&today.world), [(0, 0), (0, 0), (4, 3)], "today it is refused");
+    let mut d = today.resume(crate::older_tests::stored("SURVIVAL", "track.tps", &today.world));
+    assert_eq!(rows(&d.world), [(4, 3); 3]);
+    d.events();
+    // The next piece of each row, as near to its end as the grid allows.
+    for x in [-10, 0, 8] {
+        d.build("tieway", x, 10);
+    }
+    d.run(2);
+    assert!(!d.events().iter().any(|e| matches!(e, Event::ActionRejected { .. })));
+    assert_eq!(rows(&d.world), [(5, 3), (5, 3), (5, 4)]);
 }

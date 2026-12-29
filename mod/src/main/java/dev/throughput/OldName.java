@@ -1,15 +1,19 @@
 package dev.throughput;
 
 import dev.throughput.sim.Keeping;
+import dev.throughput.sim.SimHost;
+import dev.throughput.world.WorldKind;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -44,36 +48,90 @@ public final class OldName {
 	 * Gives the folders in a world today's name. Only while the world is locked and before anything of its lands is read.
 	 * Each takes one step, and what is done is seen from the folders themselves: whoever is stopped in between goes on here
 	 * at the next opening. An error means that the world must not be opened, or empty lands would be made beside the old ones.
+	 * A world whose factory this version cannot open keeps every folder and every byte, and says so with {@link Shut}.
 	 */
 	public static void world(Path world) throws IOException {
-		world(world, ID, Throughput.MOD_ID, done -> {
+		if (!Files.notExists(world.resolve(ID)) && !WorldKind.read(world).known()) {
+			throw new Shut(WorldKind.LATER, null);
+		}
+
+		world(world, ID, Throughput.MOD_ID, SimHost::tried, done -> {
 		});
 	}
 
-	static void world(Path world, String was, String now, Consumer<Path> each) throws IOException {
+	/** Why this version cannot go on with a world, in which nothing has been touched. */
+	public static final class Shut extends IOException {
+		Shut(String why, @Nullable Throwable cause) {
+			super(why, cause);
+		}
+	}
+
+	/** Reads a stored factory to its end, or says why that does not go. */
+	interface Trial {
+		void of(Path core) throws IOException;
+	}
+
+	static void world(Path world, String was, String now, Trial trial, Consumer<Path> each) throws IOException {
 		if (was.equals(now)) {
 			return;
 		}
 
 		Path core = world.resolve(was).resolve("core.tps");
 
-		if (Files.exists(core)) {
-			// The factory as an older version left it is put by first of all.
-			Keeping.ahead(core);
-		}
+		Path kept = null;
 
-		Path lands = world.resolve("dimensions");
-		rename(world, lands, was, now, each);
-
-		for (Path from : folders(lands)) {
-			for (Path land : folders(from)) {
-				rename(world, land.resolve("data"), was, now, each);
+		// One that cannot be looked at is there all the same.
+		if (!Files.notExists(core)) {
+			// First of all, before anything has another name or is written: the version that made this world must still find
+			// all of it if this one cannot go on with it.
+			try {
+				trial.of(core);
+			} catch (IOException e) {
+				throw new Shut(e.getMessage(), e);
 			}
+
+			// Then the factory as an older version left it is put by.
+			kept = Keeping.ahead(core);
 		}
 
-		rename(world, world.resolve("data"), was, now, each);
-		// Last: as long as this one has the old name, the world has not been through here.
-		rename(world, world, was, now, each);
+		List<Path> done = new ArrayList<>();
+		Consumer<Path> note = p -> {
+			done.add(p);
+			each.accept(p);
+		};
+
+		try {
+			Path lands = world.resolve("dimensions");
+			rename(world, lands, was, now, note);
+
+			for (Path from : folders(lands)) {
+				for (Path land : folders(from)) {
+					rename(world, land.resolve("data"), was, now, note);
+				}
+			}
+
+			rename(world, world.resolve("data"), was, now, note);
+			// Last: as long as this one has the old name, the world has not been through here.
+			rename(world, world, was, now, note);
+		} catch (IOException e) {
+			back(done, was, kept);
+			throw e;
+		}
+	}
+
+	/** One of the folders could not be renamed, so the others get their old names again: half a world is of use to no version. */
+	private static void back(List<Path> done, String was, @Nullable Path kept) {
+		try {
+			for (Path p : done.reversed()) {
+				Files.move(p, p.resolveSibling(was), StandardCopyOption.ATOMIC_MOVE);
+			}
+
+			if (kept != null) {
+				delete(kept);
+			}
+		} catch (IOException e) {
+			LOG.error("Could not give the folders their old names again. At the next opening it goes on from here", e);
+		}
 	}
 
 	private static List<Path> folders(Path in) throws IOException {

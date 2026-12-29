@@ -96,8 +96,8 @@ const COMMANDS: &[Command] = &[
     },
     Command {
         name: "scenes",
-        args: "<bundle> <scenes.json> [--only NAME]",
-        about: "build and run the bench's scenes in empty worlds, as JSON lines (bench/README.md)",
+        args: "<bundle> <scenes.json> [--only NAME] [--store FOLDER]",
+        about: "build and run the bench's scenes in empty worlds, as JSON lines (bench/README.md); keeps each world as it was at the end",
         run: scenes::scenes,
     },
 ];

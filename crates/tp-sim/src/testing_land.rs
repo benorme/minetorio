@@ -21,7 +21,7 @@ pub fn protos() -> Prototypes {
     let mut rows: Vec<(String, EntityProto)> = p.entities.iter().map(|(n, e)| (n.into(), e.clone())).collect();
     let mut add = |n: &str, (w, h): (u8, u8), data| {
         let (mined, fluid_boxes) = (vec![], vec![]);
-        rows.push((n.into(), EntityProto { w, h, solid: true, mask: 1, mined, fluid_boxes, data, kind: KindId::NONE, turns: false }))
+        rows.push((n.into(), EntityProto { w, h, solid: true, mask: 1, mined, fluid_boxes, group: 0, data, kind: KindId::NONE, turns: false }))
     };
     TREES.iter().for_each(|n| add(n, (1, 1), EntityData::Tree { stages: 4 }));
     ROCKS.iter().for_each(|n| add(n, if *n == "huge-rock" { (3, 2) } else { (2, 2) }, EntityData::Inert {}));

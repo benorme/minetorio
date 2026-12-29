@@ -46,11 +46,13 @@ final class Native {
 	private final MethodHandle viewSet;
 	private final MethodHandle frameAcquire;
 	private final MethodHandle queryChunk;
+	private final MethodHandle queryPlanned;
 	private final MethodHandle queryEntity;
 	private final MethodHandle queryForce;
 	private final MethodHandle queryMarks;
 	private final MethodHandle queryMarksOf;
 	private final MethodHandle queryWiring;
+	private final MethodHandle queryCopying;
 	private final MethodHandle protoTable;
 	private final MethodHandle playerForce;
 	private final MethodHandle querySeen;
@@ -103,12 +105,15 @@ final class Native {
 				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_SHORT, JAVA_INT, JAVA_INT, JAVA_SHORT, JAVA_SHORT), false);
 		this.queryChunk = bind("tp_query_chunk",
 				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
+		this.queryPlanned = bind("tp_query_planned",
+				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
 		this.queryEntity = bind("tp_query_entity", keyed, false);
 		this.queryForce = bind("tp_query_force", keyed, false);
 		this.queryMarks = bind("tp_query_marks",
 				FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
 		this.queryMarksOf = bind("tp_query_marks_of", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT), false);
 		this.queryWiring = bind("tp_query_wiring", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false);
+		this.queryCopying = bind("tp_query_copying", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT), false);
 		this.protoTable = bind("tp_proto_table", keyed, false);
 		this.playerForce = bind("tp_player_force", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT), false);
 		this.querySeen = bind("tp_query_seen", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_BYTE, JAVA_SHORT, ADDRESS, JAVA_INT), false);
@@ -339,6 +344,14 @@ final class Native {
 		}
 	}
 
+	int queryPlanned(MemorySegment w, short surface, int cx, int cz, MemorySegment buf, int cap) {
+		try {
+			return (int) this.queryPlanned.invokeExact(w, surface, cx, cz, buf, cap);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
 	int queryMarks(MemorySegment w, short surface, int cx, int cz, MemorySegment buf, int cap) {
 		try {
 			return (int) this.queryMarks.invokeExact(w, surface, cx, cz, buf, cap);
@@ -358,6 +371,14 @@ final class Native {
 	int queryWiring(MemorySegment w, int kind, int from, int to, MemorySegment buf, int cap) {
 		try {
 			return (int) this.queryWiring.invokeExact(w, kind, from, to, buf, cap);
+		} catch (Throwable t) {
+			throw rethrow(t);
+		}
+	}
+
+	int queryCopying(MemorySegment w, int from, int to) {
+		try {
+			return (int) this.queryCopying.invokeExact(w, from, to);
 		} catch (Throwable t) {
 			throw rethrow(t);
 		}

@@ -61,6 +61,10 @@ public sealed interface SimEvent {
 	record DeconstructMarked(int entity, boolean on) implements SimEvent {
 	}
 
+	/** What is to be built or taken away in a sim chunk is something else. */
+	record PlansChanged(int surface, int cx, int cz) implements SimEvent {
+	}
+
 	/** {@code cargoCount} is 0 if it carried nothing. */
 	record RobotLost(int item, int quality, int count, int cargo, int cargoQuality, int cargoCount) implements SimEvent {
 	}
@@ -220,6 +224,10 @@ public sealed interface SimEvent {
 			case Layout.EV_ROBOT_LOST -> {
 				out.accept(new RobotLost(u16(s, o), u8(s, o + 2), s.get(Layout.I32, o + 3), u16(s, o + 7), u8(s, o + 9), s.get(Layout.I32, o + 10)));
 				o += 14;
+			}
+			case Layout.EV_PLANS_CHANGED -> {
+				out.accept(new PlansChanged(u16(s, o), s.get(Layout.I32, o + 2), s.get(Layout.I32, o + 6)));
+				o += 10;
 			}
 			case Layout.EV_SIGNAL_CHANGED -> {
 				out.accept(new SignalChanged(s.get(Layout.I32, o), u8(s, o + 4)));

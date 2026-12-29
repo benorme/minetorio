@@ -454,6 +454,33 @@ fn stops_and_carriages_keep_their_colour() {
     assert_eq!(refused(&mut d), [Reject::NotSupported as u8, Reject::NoSuchEntity as u8]);
 }
 
+/// A stop's goes to the locomotive and to a cargo wagon, a locomotive's to a stop, a wagon's to neither, and between unlike carriages
+/// goes nothing at all: not their schedule either, which each of a train answers with.
+#[test]
+fn what_is_copied_between_stops_and_carriages() {
+    let (mut d, hauler, tub) = halted(WaitCond::Full {});
+    let stops: Vec<_> = (0..hauler.0).map(EntityId).filter(|&e| d.world.stop_view(e).is_some()).collect();
+    let copy = |d: &mut Driver, from, to| {
+        let said = d.world.copies(from, to).unwrap();
+        d.act(ActionKind::CopySettings { from, to });
+        d.run(1);
+        assert_eq!(refused(d).is_empty(), said);
+        said
+    };
+    d.act(ActionKind::SetColour { entity: stops[0], colour: 0x12_AB_40 });
+    d.run(1);
+    assert!(copy(&mut d, stops[0], hauler) && copy(&mut d, stops[0], tub));
+    assert_eq!([hauler, tub].map(|e| d.world.colour(e)), [Some(0x12_AB_40); 2]);
+    d.act(ActionKind::SetColour { entity: hauler, colour: 7 });
+    d.act(ActionKind::SetColour { entity: tub, colour: 8 });
+    d.run(1);
+    let way = d.world.train_schedule(hauler);
+    assert!(!copy(&mut d, hauler, tub) && !copy(&mut d, tub, hauler) && !copy(&mut d, tub, stops[1]));
+    assert_eq!((d.world.train_schedule(hauler), d.world.colour(tub), d.world.colour(stops[1])), (way, Some(8), Some(NO_COLOUR)));
+    assert!(copy(&mut d, hauler, stops[1]));
+    assert_eq!(d.world.colour(stops[1]), Some(7));
+}
+
 #[test]
 fn colours_agree_after_loading_and_in_a_second_run() {
     let (d, hauler, tub) = halted(WaitCond::Full {});

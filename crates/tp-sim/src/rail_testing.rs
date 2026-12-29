@@ -11,8 +11,27 @@ pub fn rail_protos() -> Prototypes {
     with_rails(protos())
 }
 
-/// Any test set plus those.
-pub fn with_rails(mut p: Prototypes) -> Prototypes {
+/// Any test set plus those, and what they are laid with.
+pub fn with_rails(p: Prototypes) -> Prototypes {
+    let mut p = bare_rails(p);
+    // One item lays them all; what a longer piece costs is what one gets for it.
+    let mut items: Vec<(String, ItemProto)> = p.items.iter().map(|(n, i)| (n.into(), i.clone())).collect();
+    items.push(("tie-stock".into(), ItemProto { stack_size: 100, places: p.entity("tieway").unwrap(), ..Default::default() }));
+    items.extend(["tub", "hauler"].map(|n| (n.to_string(), ItemProto { stack_size: 5, places: p.entity(n).unwrap(), ..Default::default() })));
+    p.items = Table::new(items).unwrap();
+    let stock = ItemId(p.items.find("tie-stock").unwrap() as u16);
+    let mut rows: Vec<_> = p.entities.iter().map(|(n, e)| (n.to_string(), e.clone())).collect();
+    for (n, e) in rows.iter_mut().filter(|r| r.0.contains("tieway")) {
+        let price = if n.contains("slant") { 2 } else if n.ends_with("ease") || n.ends_with("bend") { 3 } else if n.contains("climb") { 8 } else { 1 };
+        e.mined = vec![Product::plain(stock, price)];
+    }
+    p.entities = Table::new(rows).unwrap();
+    p.index();
+    p
+}
+
+/// Any test set plus those by themselves: no item lays them.
+pub fn bare_rails(mut p: Prototypes) -> Prototypes {
     let mut rows: Vec<_> = p.entities.iter().map(|(n, e)| (n.to_string(), e.clone())).collect();
     // An arm that needs no power.
     let mut crank = rows.iter().find(|r| r.0 == "claw").unwrap().1.clone();
@@ -22,7 +41,7 @@ pub fn with_rails(mut p: Prototypes) -> Prototypes {
     rows.push(("claw-crank".into(), crank));
     let mut add = |n: &str, w: u8, h: u8, solid: bool, data: EntityData| {
         rows.push((n.into(), EntityProto {
-            w, h, kind: Default::default(), turns: true, solid, mask: 1, mined: vec![], fluid_boxes: vec![], data,
+            w, h, kind: Default::default(), turns: true, solid, mask: 1, mined: vec![], fluid_boxes: vec![], group: 0, data,
         }));
     };
     for (n, w, h, kind) in [

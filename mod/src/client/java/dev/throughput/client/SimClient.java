@@ -6,6 +6,7 @@ import dev.throughput.nat.ForceDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
+import dev.throughput.nat.Planned;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.Seen;
 import dev.throughput.nat.WirePlaces;
@@ -41,8 +42,9 @@ public interface SimClient {
 
 	List<Protos.ItemProto> items();
 
+	/** Null if there is no such machine; less than 0 is none, as while track is laid. */
 	default Protos.@Nullable EntityProto entity(int id) {
-		return id < entities().size() ? entities().get(id) : null;
+		return id >= 0 && id < entities().size() ? entities().get(id) : null;
 	}
 
 	/** Fractional sim time now; minus a frame's tick, how far to extrapolate. */
@@ -104,6 +106,16 @@ public interface SimClient {
 		return null;
 	}
 
+	/** What copying the settings of one machine to another would give; {@code GONE} if one of them is. */
+	enum Copies {
+		SOMETHING, NOTHING, GONE
+	}
+
+	/** Asked of a machine and itself: whether it has anything to give. Never waits, so the first answer is null. */
+	default @Nullable Copies copying(int from, int to) {
+		return null;
+	}
+
 	/** True once it is known that there is no such entity. */
 	default boolean gone(int entity) {
 		return false;
@@ -112,6 +124,11 @@ public interface SimClient {
 	/** What a force knows, as last heard; asking keeps it coming. Null before the first answer. */
 	default @Nullable ForceDetail force(int force) {
 		return null;
+	}
+
+	/** What is to be built and taken away in a sim chunk. Waits for the core: not for the client thread. */
+	default Planned planned(int surface, int cx, int cz) {
+		return Planned.NONE;
 	}
 
 	/**

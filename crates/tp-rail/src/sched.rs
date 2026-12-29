@@ -216,12 +216,49 @@ impl Rail {
     pub(crate) fn drop_goal(&mut self, t: u32) {
         self.trains[t as usize].complete = false;
         if let Some(g) = self.trains[t as usize].goal.take().filter(|g| g.stop != NIL) {
-            let s = &mut self.stops[g.stop as usize];
-            let was_full = s.inbound.len() as u64 >= s.limit as u64;
-            s.inbound.retain(|&x| x != t);
-            if was_full {
-                let name = s.name;
-                self.wake_name(name);
+            self.free_place(t, g.stop);
+        }
+    }
+
+    /// Gives up the place at the stop it has left.
+    pub(crate) fn give_back(&mut self, t: u32) {
+        let stop = core::mem::replace(&mut self.trains[t as usize].past, NIL);
+        if stop != NIL {
+            self.free_place(t, stop);
+        }
+    }
+
+    fn free_place(&mut self, t: u32, stop: u32) {
+        let s = &mut self.stops[stop as usize];
+        let was_full = s.inbound.len() as u64 >= s.limit as u64;
+        s.inbound.retain(|&x| x != t);
+        if was_full {
+            let name = s.name;
+            self.wake_name(name);
+        }
+    }
+
+    /// The track under a train is another: is it still at the stop it left?
+    pub(crate) fn check_past(&mut self, t: u32) {
+        let tr = &self.trains[t as usize];
+        if tr.past != NIL {
+            let at = self.stops[tr.past as usize].at.piece;
+            let under = &tr.route[tr.tail as usize..=tr.front as usize];
+            if at.is_none() || !under.iter().any(|h| h.dart >> 1 == self.pieces[at.idx()].sec) {
+                self.give_back(t);
+            }
+        }
+    }
+
+    /// The end of a train has left this track. Recorded: only then is its place
+    /// at the stop there free, 316 to 318 ticks after it set off (six stops).
+    #[inline]
+    pub(crate) fn end_left(&mut self, t: u32, section: u32) {
+        let stop = self.trains[t as usize].past;
+        if stop != NIL {
+            let at = self.stops[stop as usize].at.piece;
+            if at.is_none() || self.pieces[at.idx()].sec == section {
+                self.give_back(t);
             }
         }
     }
@@ -233,7 +270,10 @@ impl Rail {
         }
         self.drop_goal(t);
         self.trains[t as usize].goal = Some(goal);
-        if goal.stop != NIL {
+        if goal.stop != NIL && self.trains[t as usize].past == goal.stop {
+            // Back to where its end still is: it has that place.
+            self.trains[t as usize].past = NIL;
+        } else if goal.stop != NIL {
             let s = &mut self.stops[goal.stop as usize];
             s.inbound.push(t);
             let name = s.name;
@@ -249,7 +289,7 @@ impl Rail {
 
     fn is_open(&self, stop: u32, me: u32) -> bool {
         let s = &self.stops[stop as usize];
-        let mine = me != NIL && self.trains[me as usize].goal.is_some_and(|g| g.stop == stop);
+        let mine = me != NIL && (self.trains[me as usize].past == stop || self.trains[me as usize].goal.is_some_and(|g| g.stop == stop));
         s.enabled && s.at.piece.is_some() && (mine || (s.inbound.len() as u64) < s.limit as u64)
     }
 
@@ -534,6 +574,11 @@ impl Rail {
         let old = self.trains[t as usize].goal.map_or(NIL, |g| g.stop);
         if core::mem::take(&mut self.trains[t as usize].standing) {
             self.events.push(Event::Departed { train: TrainId(t), stop: StopId(old) });
+            if old != NIL && old != f.stop.0 {
+                self.give_back(t);
+                self.trains[t as usize].goal = None;
+                self.trains[t as usize].past = old;
+            }
         }
         self.take_goal(t, Goal { at: f.at, stop: f.stop.0 });
         if f.reverse {

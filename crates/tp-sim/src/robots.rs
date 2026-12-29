@@ -25,6 +25,7 @@ use crate::job::{ClockId, Job};
 use crate::proto::*;
 use crate::snap::Snap;
 use crate::world::{World, EDGE};
+use std::collections::BTreeSet;
 use tp_base::*;
 use tp_logi::*;
 
@@ -122,6 +123,8 @@ pub struct Robots {
     /// Scratch.
     seen: Vec<(Key, u32)>,
     effects: Vec<Effect>,
+    /// Chunks of which this tick has told already that their plans are others.
+    pub(crate) told: BTreeSet<(u16, (i32, i32))>,
 }
 
 macro_rules! saved {

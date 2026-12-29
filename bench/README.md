@@ -39,6 +39,7 @@ so it never runs beside them.
 `verify.sh` runs all scenes that have a recording. It fails when a figure that agreed no longer does,
 or one that did not is off by a further hundredth: that is what the marks hold, figure by figure.
 When something came closer to the game, set the marks anew, so that it cannot slip back.
+For a branch that is not in `main` yet, keep them in a file of their own with `--marks <file>`.
 
 ## Adding a scene
 

@@ -33,6 +33,22 @@ class TrackGridTest {
 		assertEquals(false, TrackGrid.meet(straight(1, 1, 0), new ChunkData.Rail(0, 512, 768, 0, -256, 7, 15, false, false, Layout.RAIL_SLANT)));
 	}
 
+	/** What the fourth demo let lie beside the grid is told from what lies on it. */
+	@Test
+	void trackBesideTheGrid() {
+		for (int z = -2; z <= 2; z++) {
+			for (int x = -2; x <= 2; x++) {
+				boolean odd = (x & 1) == 1 && (z & 1) == 1;
+				boolean even = (x & 1) == 0 && (z & 1) == 0;
+				assertEquals(odd, TrackGrid.on(straight(x, z, 0)), "north at " + x + ", " + z);
+				assertEquals(odd, TrackGrid.on(straight(x, z, 4)), "east at " + x + ", " + z);
+				assertEquals(even, TrackGrid.on(straight(x, z, 2)), "slanting at " + x + ", " + z);
+				assertEquals(even, TrackGrid.on(straight(x, z, 6)), "slanting the other way at " + x + ", " + z);
+				assertEquals((x & 1) == 1 && (z & 1) == 0, TrackGrid.on(ramp(x, z)), "a ramp at " + x + ", " + z);
+			}
+		}
+	}
+
 	/** A machine may stand right at the end of straight track, beside it, and under what is elevated, but not in the bank of a ramp. */
 	@Test
 	void machinesStandBesideTrack() {
@@ -99,5 +115,15 @@ class TrackGridTest {
 		assertEquals(4, TrackGrid.along(-east, 0), "whichever way the piece was laid");
 		assertEquals(2, TrackGrid.along(Math.PI / 4, 0));
 		assertEquals(10, TrackGrid.along(Math.PI / 4, 8));
+	}
+
+	/** The first piece of a line, shown before it lies there, is the piece the core will have. */
+	@Test
+	void theFirstPieceIsWhereItWillLie() {
+		for (int dir = 0; dir < 16; dir += 2) {
+			ChunkData.Rail r = TrackPlan.straight(256, 768, dir).rail();
+			ChunkData.Rail want = straight(1, 3, dir & 7);
+			assertEquals(true, TrackGrid.meet(r, want), "facing " + dir + ": " + r);
+		}
 	}
 }

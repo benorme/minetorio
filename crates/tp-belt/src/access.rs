@@ -391,8 +391,9 @@ impl BeltNet {
     /// holds whatever is in the way. The item already takes this tick's step, or
     /// lines up behind the item in front, at most `DROP_BACK` before `pos`.
     /// Whatever follows may be closer than `SPACING`, 3 is on record; it waits.
-    /// A `floor` above 0 is a place it does not line up beyond.
-    /// Measured on recorded ticks.
+    /// A `floor` above 0 is the mouth of an underground belt that `pos` lies past:
+    /// the item is left right there, without this tick's step, however near the
+    /// next one in the tunnel is. Measured on recorded ticks.
     fn gap_near(&self, id: u32, pos: i32, floor: i32) -> Result<(u32, i32), u32> {
         if pos == 0 {
             // What stands on the joint belongs to the segment upstream.
@@ -400,6 +401,10 @@ impl BeltNet {
             if self.segs.get(prev as usize).is_some_and(|u| u.n > 0 && u.g0 == 0) {
                 return Err(prev);
             }
+        }
+        if floor > 0 {
+            // Past the mouth only what stands at the mouth itself is in the way.
+            return if self.around(id, floor).ahead == Some(floor) { Err(id) } else { Ok((id, floor)) };
         }
         let a = self.around(id, pos);
         let s = &self.segs[id as usize];
@@ -415,7 +420,7 @@ impl BeltNet {
         let end = self.line_end(id, pos);
         let p = (pos + s.speed as i32).min(end).min(ahead - SPACING);
         let back = pos - DROP_BACK;
-        if p < if floor > 0 { floor.max(back) } else { back } {
+        if p < back {
             return Err(holder);
         }
         // Something behind is in the way only if it stands close up behind what is
@@ -796,7 +801,7 @@ impl BeltNet {
         if w.kind == W_GAP {
             let pos = w.lo as i32;
             let home = self.gap_near(w.seg, pos, w.hi as i32).err()?;
-            w.check = self.now + if home == w.seg { self.gap_due(home, pos) } else { 1 };
+            w.check = self.now + if home == w.seg && w.hi == 0 { self.gap_due(home, pos) } else { 1 };
             return Some(home);
         }
         if w.kind == W_SPACE {
@@ -967,6 +972,37 @@ impl BeltNet {
             let c = &mut self.cold[id as usize];
             c.wait_due = c.wait_due.min(w.check);
             i = w.next;
+        }
+    }
+
+    /// To call after a [`BeltNet::take`] of what stood at `at` in `seg`: offers the
+    /// tokens of those who waited for a [`WaitKind::Gap`] there and have it now, in the order
+    /// they are listed. Whoever `takes` says yes to no longer waits; the others hear
+    /// of it in the next tick. Nobody at the mouth of an underground belt is asked.
+    pub fn gaps_made(&mut self, seg: SegId, at: i32, mut takes: impl FnMut(u32) -> bool) {
+        let id = seg.idx();
+        if self.segs[id].flags & HAS_WAITERS == 0 {
+            return;
+        }
+        let (mut prev, mut i) = (NONE, self.cold[id].wait_head);
+        while i != NONE {
+            let w = &self.waiters[i as usize];
+            let (token, next, home, pos) = (w.token, w.next, w.seg, w.lo as i32);
+            // What stood further off than two items was in nobody's way.
+            let near = w.kind == W_GAP && w.hi == 0 && (home != seg.0 || (pos - at).abs() <= 2 * SPACING);
+            if near && self.gap_near(home, pos, 0).is_ok() && takes(token) {
+                match prev {
+                    NONE => self.cold[id].wait_head = next,
+                    _ => self.waiters[prev as usize].next = next,
+                }
+                self.free_waiters.push(i);
+            } else {
+                prev = i;
+            }
+            i = next;
+        }
+        if self.cold[id].wait_head == NONE {
+            self.segs[id].flags &= !HAS_WAITERS;
         }
     }
 

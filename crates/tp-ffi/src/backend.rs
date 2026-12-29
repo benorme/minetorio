@@ -61,6 +61,10 @@ pub trait Core: Send + Sync {
     fn land(&self, _surface: u16, _cx: i32, _cz: i32) -> Option<Box<dyn FnOnce(&mut Writer)>> {
         None
     }
+    /// See `tp_query_planned`.
+    fn planned(&self, _surface: u16, _cx: i32, _cz: i32, out: &mut Writer) {
+        (0..2).for_each(|_| out.u32(0));
+    }
     fn entity(&self, id: u32) -> Option<Vec<u8>>;
     /// Add some of the marks of a chunk, going on from `from`, which is 0 at
     /// first. Returns where to go on, or `None` at the end.
@@ -69,6 +73,10 @@ pub trait Core: Send + Sync {
     }
     /// The same for the entities with these ids.
     fn marks_of(&self, _ids: &[u32], _from: u32, _out: &mut Marks) -> Option<u32> {
+        None
+    }
+    /// See `tp_query_copying`.
+    fn copying(&self, _from: u32, _to: u32) -> Option<bool> {
         None
     }
     /// See `tp_query_wiring`. `None` if there is no such entity as `to`.

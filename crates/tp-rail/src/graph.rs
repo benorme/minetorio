@@ -698,6 +698,7 @@ impl Rail {
         for l in &lifted {
             let t = l.train;
             let used = self.lay(t, &l.run, l.head);
+            self.check_past(t);
             let tr = &mut self.trains[t as usize];
             // The route after the authority still fits if it starts where the
             // relaid part ends.

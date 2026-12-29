@@ -157,11 +157,27 @@ struct Ctx<'a> {
     ores: Bits,
     layers: Bits,
     kinds: Vec<&'a str>,
+    /// Of things that may be built straight over each other.
+    groups: Vec<&'a str>,
     /// Items a roboport stocks for repairs.
     kits: Vec<ItemId>,
     // --- combat ---
     ammo: Vec<&'a str>,
     entities: Vec<&'a str>,
+}
+
+/// Which things it may be built straight over: those of the same group. One that names none is
+/// alone in its own, so that a better one of the same still takes its place.
+fn group_of<'a>(kind: &str, v: &'a Value) -> Option<&'a str> {
+    let any = |of: &[&str]| of.iter().any(|w| kind.contains(w));
+    // The two signals share a group and yet did not take each other's place. VERIFY: beside a
+    // track, it was asked in the open. Of what runs on rails, flies, grows or belongs to a
+    // platform nothing is replaced like this.
+    let never = any(&["signal", "wagon", "locomotive", "robot", "vehicle", "cargo", "platform", "tree", "plant", "simple-entity"]);
+    if never || kind == "car" || (kind.contains("rail") && kind != "rail-support") {
+        return None;
+    }
+    v["fast_replaceable_group"].as_str().filter(|g| !g.is_empty()).or(v["name"].as_str())
 }
 
 impl Ctx<'_> {
@@ -469,6 +485,7 @@ impl Ctx<'_> {
                 _ => 0,
             },
             filter: self.fluid(&v["filter"]),
+            through: list(&v["pipe_connections"]).iter().any(|c| matches!(c["flow_direction"].as_str(), None | Some("input-output"))),
             ports: list(&v["pipe_connections"])
                 .iter()
                 .map(|c| {
@@ -509,6 +526,7 @@ impl Ctx<'_> {
             mask,
             mined: self.mined_products(mine).into_iter().filter(|m| m.item.is_some()).collect(),
             fluid_boxes: boxes.chain(list(&v["fluid_boxes"])).map(|b| self.fluid_box(b)).collect(),
+            group: group_of(kind, v).and_then(|g| self.groups.binary_search(&g).ok()).map_or(0, |i| i as u16 + 1),
             data: self.data(kind, v)?,
         })
     }
@@ -586,6 +604,7 @@ impl Ctx<'_> {
         // By hand the same comes out every time.
         let sure = !r.products.is_empty() && r.products.iter().all(|p| p.min == p.max && p.extra == 0 && p.chance == CERTAIN && (p.shared_lo, p.shared_hi) == (0, CERTAIN));
         r.by_hand = categories & self.hands != 0 && r.fluids_in.is_empty() && r.fluids_out.is_empty() && sure;
+        r.order_seconds = uint(v, "requester_paste_multiplier", 0);
         r
     }
 }
@@ -892,6 +911,12 @@ pub fn from_value(root: &Value) -> Res<Prototypes> {
             let mut kinds: Vec<_> = entity_kinds().collect();
             kinds.sort_unstable();
             kinds
+        },
+        groups: {
+            let mut groups: Vec<_> = entity_rows.iter().filter_map(|e| group_of(e.0, e.3)).collect();
+            groups.sort_unstable();
+            groups.dedup();
+            groups
         },
         layers: Bits::new("collision layers", category(root, "collision-layer").map(|f| f.0.as_str()))?,
     };

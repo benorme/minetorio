@@ -206,6 +206,10 @@ the order here, in one place, guided by recorded traces.
 - An arm that waits for an inventory to change acts one tick after the change, whoever made it
   (`Entities::wake_list_next`). Anything else that waits on one runs in the same stage.
 - An arm that waits on a lane acts in the tick in which the belts brought or cleared it.
+- Of arms at one belt line the ones that take act before the ones that lay, and one that found no
+  room lays in the very tick in which another made it (`BeltNet::gaps_made`). At the mouth of an
+  underground belt it is the other way round: who lays there acts first, and room made there is
+  used a tick later (10 cells, tick by tick). Which was built first does not matter.
 - A craft or mining cycle counts the tick it starts in. The next one starts where it ended, in
   the same step.
 - Which of two arms at one store goes first is not known (`tp-import/tests/machines.rs`).
@@ -403,7 +407,9 @@ away over it are not there yet (the imported save has no case of them).
   five and piles of four, a guess for others (VERIFY). Over bare ground it goes like any other arm,
   and it also waits for a machine that has its fill by now (both VERIFY).
 - **Swing:** the longer of turning and extending, less the last tick: a hand is there when at
-  most `ARRIVE` steps are left. Half turns alternate sides.
+  most `ARRIVE` steps are left. A half turn goes on the way the hand turned last, and the hand
+  comes back the same side: between chests the sides alternate, after an item on a belt it depends
+  on where that lay.
 - **Power:** a swing takes `energy_per_rotation` for each whole turn and `energy_per_movement` for
   each tile it reaches, counted for the ticks it lasts, so the bit of turn it is spared at the end is
   free (five kinds of arm over ten minutes, to a part in ten thousand). It is spread evenly over the
@@ -413,8 +419,9 @@ away over it are not there yet (the imported save has no case of them).
 - **Drop:** into a store what fits, then wait for room. Onto a belt, up to the researched stack per slot, one
   item a tick, on the lane the drop point lies on, right if it lies in the middle. The item
   lines up behind the one ahead, up to 61 units before the drop point; one behind it may be
-  closer than `SPACING` (`BeltNet::drop_near`). Nothing lines up past the mouth of an
-  underground belt.
+  closer than `SPACING` (`BeltNet::drop_near`). At the entry of an underground belt an item
+  dropped past the mouth comes to lie right at the mouth, however near the next one inside is; only
+  an item that lies at the mouth itself is in the way.
 
 **Fuel** (`inserter/fire.rs`), measured on 13 small scenes and tick by tick. An arm whose prototype
 burns something has a row beside the others with its fuel slot and the heat of what is lit.
@@ -647,7 +654,7 @@ Tags are allotted by subsystem. The same ranges hold for actions, events, reject
 | Tags | Subsystem | In use |
 |---|---|---|
 | 0..39 | world | actions 0..24, events 0..9, rejects 1..6 |
-| 40..49 | circuits | actions 40..45, event 40 |
+| 40..49 | circuits, copied settings | actions 40..46, event 40 |
 | 50..59 | fluids | actions 50 and 51, reject 50 |
 | 60..69 | robots | actions 60..65, events 60..63, roles 60 and 61 |
 | 70..79 | rail | actions 70..76, events 70..73 |
@@ -725,7 +732,7 @@ for it before free ones. Only if a filter was set over something else, and nothi
 end up under a filter for another. All this is measured. Nothing is lost or made. Arms that wait for a free
 slot look again. A train at a stop does not take it for loading.
 
-## 12. C ABI (`tp-ffi`, version 65)
+## 12. C ABI (`tp-ffi`, version 81)
 
 The core is a passive library. The host owns the clock and calls `tp_tick` 60 times a second
 from one dedicated thread. No callbacks into the host. All integers little-endian and packed,
@@ -756,11 +763,13 @@ i32  tp_events_drain(void* w, u8* buf, u32 cap)
 i32  tp_view_set(void* w, u32 view, u16 surface, i32 cx, i32 cz, u16 near_radius, u16 item_radius)
 i32  tp_frame_acquire(void* w, u32 view, const u8** ptr, u32* len)
 i32  tp_query_chunk(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
+i32  tp_query_planned(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)  // ghosts and marks for removal
 i32  tp_query_entity(void* w, u32 entity, u8* buf, u32 cap)
 i32  tp_query_force(void* w, u32 force, u8* buf, u32 cap)  // research, recipes open to its hands
 i32  tp_query_marks(void* w, u16 surface, i32 cx, i32 cz, u8* buf, u32 cap)
 i32  tp_query_marks_of(void* w, const u32* ids, u32 n, u8* buf, u32 cap)
 i32  tp_query_wiring(void* w, u32 kind, u32 from, u32 to, u8* buf, u32 cap)  // where `to` takes a wire, and what one from `from` would do there
+i32  tp_query_copying(void* w, u32 from, u32 to)  // 1 if what is set on `from` gives `to` anything, 0 if not, negative if one is gone
 i32  tp_proto_table(void* w, u32 kind, u8* buf, u32 cap)
 i32  tp_player_force(void* w, u16 player)
 i32  tp_query_seen(void* w, u8 force, u16 surface, u8* buf, u32 cap)
@@ -1274,8 +1283,11 @@ the core hands out at the start (`Protos.Around`): the tiles an arm takes from a
 ground, and grounds, each with a kind (`AREA_*`: supplied with power, robots carry, robots build, a beacon's, a gun's, a drill's) and a
 reach. The client shows them for what is in hand and for what is looked at, and with a pole or something that needs power in hand
 those of the poles round about too, put together so that no tile counts twice (`Cells`). That is found anew only when the player
-comes into another chunk of the core, another thing is in hand or something was built; with nothing of ours in hand and none
-looked at, all of it is one comparison a tick. Which two ends under the ground belong together, `Dive` asks by the core's rule. All
+comes into another chunk of the core, another thing is in hand or something was built, and aside, as is the shape of a thing first taken in hand:
+in a large factory it takes milliseconds, and no tick or picture waits for it. Such grounds fill the picture, so where several kinds lie over
+one another one sheet is drawn, in the colour they have together (`Beyond.sheet`). With nothing of ours in hand and none
+looked at, all of it is one comparison a tick. Which two ends under the ground belong together, `Dive` asks by the core's rule. The second end
+of a pipe turns to a first that has none yet (`Dive.toward`), until one turns it by hand. All
 of it is the client's own and reaches the server in no way.
 - *How much is to be seen* of what is in hand (`Placing.presence`): all while one looks for a place, less of something large
   while one walks, nothing while one digs or runs.
@@ -1393,6 +1405,22 @@ its own way. What takes red and green was measured for everything one can put do
 differences are left: a gate has an end of its own, where the wall beside it would have it there, and some twenty rare things take a wire
 that take none there. Wires end where the art says (`attach`: `in_red`, `out_green`, `wire_west` and so on), each colour at its own clamp.
 
+**Settings from one machine to others** (`tp-sim/settings.rs`, `client/CopySettings.java`). `World::settings(id)` reads what a player has set on
+an entity as a list of `Setting`, and `give_setting` puts one of these on another through the same setters as the menus. Whatever has to
+carry settings goes by these two; a copy is the first of them. The action names both machines and not the settings
+(`CopySettings { from, to }`), so what counts is how the first is set at the tick this is done, and two players who copy at once end the
+same everywhere. `World::goes_over` alone says what goes from which kind to which; `tp_query_copying` asks it beforehand, so that one sees
+it before the click. Measured from every kind to every other (`tests/copying.rs` of `tp-import`):
+
+- what both have goes over whole: recipe where the other can make it, bar, filters, requests, priorities, a stop's name and limit;
+- of circuit settings the one condition that switches on and off goes to everything that has one, the rest only to its like;
+- a machine's recipe becomes an arm's list, and in a requester or buffer chest an order for half a minute of its work (or as many
+  seconds as the recipe says, `RecipeProto::order_seconds`), at least one piece's worth, cut to what the chest holds;
+- modules do not go over, nor what is inside.
+
+While the key is held (V alone) a right click takes the settings and the left button gives them, to every machine the crosshair passes
+while it is down. Neither button does anything else meanwhile. `WireGuide` draws the outlines.
+
 **Three wires side by side** (`Wires.java`). On a pole copper hangs at the tip, red at the arm below it and green lower still, each at an insulator that
 is drawn there; `assets/throughput/wires.json` names these points for the poles, the substation and the switch, in the model's pixels. A pole
 that has a kind's insulators on two opposite sides uses the one that faces the other pole, unless the wire passes the mast anyhow. Red sags deeper than copper and green deeper
@@ -1468,9 +1496,11 @@ requirement of its waiters, so a trickle does not wake everyone.
 each connection and tick, 0.8 of the box's size times how full the pipe is, but no more than 0.8
 of the room in the box; the other way round for a box that empties; never less than 0.1. A machine
 says with `set_stock` how large its box is: `FLUID_INPUT_CRAFTS` = 4 crafts for what it uses, three
-crafts or its own volume for what it makes. While there is enough it takes what it needs at once,
+crafts or its own volume for what it makes. While there is enough it fills up at every craft, with
 as much as would have passed since it last did, or since the pipe last stood empty (full, for one that
-empties), whichever is later; and nothing runs per tick. When a pipe runs short, or full, the machines at it get their parts in
+empties), whichever is later; and nothing runs per tick. (It has to be every craft. Filled up only when
+a craft was lacking, the refineries of the reference save that need of what they make ran in fits, and
+made a tenth less in ten minutes.) When a pipe runs short, or full, the machines at it get their parts in
 **rounds**:
 
 - A segment has its round when `now % 8 == id % 8`, for the eight ticks together. Nothing about it
@@ -1485,6 +1515,12 @@ empties), whichever is later; and nothing runs per tick. When a pipe runs short,
 - Eight ticks at once could make a small pipe swing. The smallest that both shares and flows in
   the real save holds 2,000 with one machine at it, and moves by a thousandth. So there is one
   length for all.
+
+Some machines have boxes that are themselves a piece of the pipe (`NodePlan::through`: those of an
+electromagnetic plant, whose connections let fluid pass). Such a box keeps nothing apart
+(`Stock::pipe`): a craft takes its fluid out of the pipe at once, and starts only if all of it is there,
+wherever in the pipe that is; it ends only when the pipe has room for all it makes. The importer
+leaves what the save shows in such a box where it is, in the pipe.
 
 Machines that touch without a pipe between them share a segment as large as one craft
 (`opening_volume`), since the game passes a craft's worth in three ticks there.
@@ -1609,7 +1645,8 @@ Trains that are not moving sleep on a block, a stop name, a timer or a `touch`.
 **Held trains.** A train whose wait is over but whose next stop has no place stays where it is.
 From then on arms and pumps leave its wagons alone, and those in mid-swing keep what they hold
 (measured: `train-no-room-*`). When a place becomes free, the held train nearest to that stop gets
-it, one tick later. Near is meant in a straight line: a train 48 tiles away with 424 tiles of
+it, one tick later. A train that has set off keeps its place at the stop until its end is off the
+track there (six stops of the reference save: 316 to 318 ticks). Near is meant in a straight line: a train 48 tiles away with 424 tiles of
 track before it goes before one with 284 tiles of track. How long they have waited and which was
 built first does not matter (measured on 21 set-ups of two or three trains with one engine; for
 long trains we measure from the head, which is a guess).
@@ -1675,6 +1712,20 @@ roboport with an energy store lives off it: an empty store takes the port out of
 until it holds the restart level, and robots charge at full speed while it is active. A port
 without a store follows its power clock and leaves its network on the frozen one.
 
+**What is planned** (`construct.rs`, `carried.rs`, `client/Plans.java`, `client/PlanHand.java`). A ghost belongs to a side, not to a
+player. Beside its place and kind it brings along whether it is mirrored, its settings as a list of `Setting` (section 15) and its wires
+(`Carried`). `ghost_settled` hands these over to whatever is built there of its kind, by a robot or by a player, through the same setters
+as the menus; what cannot be had any more is left out. A wire between two ghosts is noted at both. When one is built, the other's note names
+what stands there now, and the wire is laid once both stand; a ghost that is taken back takes its notes with it. A pole built from a ghost has
+the copper wires it had and does not look for others. What was destroyed leaves all this to its ghost, if its side has that
+researched (`SetRebuild`); an older world gets it for its turrets, of which it was known before.
+
+`tp_query_planned` tells the ghosts and marks that touch a chunk, and the event `PlansChanged` that there are others, once for a chunk and
+tick however many they are. A ghost without material is no work for anyone: neither tick nor frame looks at it. The client asks for a chunk
+when it comes near and after that event, writes its shapes into one buffer aside, and draws it over the finished picture in two draws, the first
+of which only finds the nearest faces (`PlanMesh`). By hand one builds from the bag what one points at, with the ordinary `Build`: the
+core sees by itself that it was planned. What is planned on the tiles along the line of sight is all that is looked at for that.
+
 **Open differences**
 
 - Repair and upgrades fit the job model and are never posted (`construct.rs`, `SEAMS`).
@@ -1692,7 +1743,7 @@ gate, turret or nest, when it is first damaged, or when a fight may reach it: cr
 or enter a chunk awaken the chunks around them, and a hostile turret those it covers. Emission
 changes where power draw does; boilers report theirs in eighths. Repair is a construction job
 that uses a kit from a roboport, else from the network. Creatures are records, nests entities. A
-turret built from the ghost of a lost one gets the lost one's targets and conditions back (`Fight::lost`).
+thing built from the ghost of a lost one is what the lost one was (section 19, `Fight::carried`).
 An import ends with `combat_settle`: turrets that see nobody go to sleep and the ground under dirty
 air is surveyed, or the first tick would do that for all of them at once.
 

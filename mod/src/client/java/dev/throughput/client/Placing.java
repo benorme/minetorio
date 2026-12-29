@@ -2,8 +2,10 @@ package dev.throughput.client;
 
 import dev.throughput.Throughput;
 import dev.throughput.bar.Rows;
+import dev.throughput.client.render.Hologram;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
+import dev.throughput.nat.Over;
 import dev.throughput.nat.Protos;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.Exchange;
@@ -19,6 +21,7 @@ import dev.throughput.world.Shore;
 import dev.throughput.world.Surfaces;
 import dev.throughput.world.TrackGrid;
 import dev.throughput.world.TrackPath;
+import dev.throughput.world.TrackPlan;
 import dev.throughput.world.Volume;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
@@ -26,6 +29,7 @@ import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -53,7 +57,7 @@ import org.jspecify.annotations.Nullable;
  * Building by hand. {@link #ghost} is where the item in hand would go, and the outline shows
  * just that: where it is clear a click builds, and where there is none the click is the
  * game's, which opens the menu of what is pointed at. The button held on lays one piece after
- * the other and never opens anything. After a single click a line of belts or track is offered its
+ * the other and never opens anything. After a single click a line of belts is offered its
  * next piece; of all else nothing more is built until the crosshair has left what the click built,
  * or a second click in the same place would build a second one before one's nose.
  *
@@ -64,8 +68,19 @@ public final class Placing {
 	/** Ticks after which what has not been built is taken to have been refused. */
 	private static final int PATIENCE = 40;
 
-	/** Where an item would be built. Centre in 1/256 tile; {@code y} is the lowest block. */
-	public record Ghost(int proto, int quality, int x, int y, int z, int dir, int w, int d, int height, boolean clear) {
+	/**
+	 * Where an item would be built. Centre in 1/256 tile; {@code y} is the lowest block. {@code over}: it takes the place of what stands
+	 * there, or, if that is the same, only turns it.
+	 */
+	public record Ghost(int proto, int quality, int x, int y, int z, int dir, int w, int d, int height, boolean clear, boolean over) {
+		Ghost(int proto, int quality, int x, int y, int z, int dir, int w, int d, int height, boolean clear) {
+			this(proto, quality, x, y, z, dir, w, d, height, clear, false);
+		}
+
+		ChunkData.Entity entity() {
+			return new ChunkData.Entity(-1, this.proto, this.x, this.z, this.dir, this.quality, 0);
+		}
+
 		int minX() {
 			return Math.floorDiv(this.x - this.w * 128, 256);
 		}
@@ -85,9 +100,14 @@ public final class Placing {
 
 	/** An item that builds something. */
 	private record Held(ItemStack stack, Protos protos, int proto, Protos.EntityProto p, int quality) {
-		/** What goes on in a line: belts and track. */
+		/** What goes on in a line: belts. */
 		boolean line() {
-			return this.p.is(Layout.PF_BELT) || this.p.entityClass() == Layout.CLASS_TRACK;
+			return this.p.is(Layout.PF_BELT);
+		}
+
+		/** Straight track, of which more is laid after the first piece, in a way of its own: see {@link Laying}. */
+		boolean track() {
+			return this.p.entityClass() == Layout.CLASS_TRACK && this.p.variant() == Layout.RAIL_STRAIGHT && !this.p.is(Layout.PF_HIGH);
 		}
 
 		boolean stock() {
@@ -123,6 +143,8 @@ public final class Placing {
 	private static @Nullable Stroke stroke;
 	/** Turns given to the item in hand before placing it. */
 	private static int turned;
+	/** The machine in hand if it was turned by hand since the last of it was placed, or -1. It then stays as it was turned. */
+	private static int byHand = -1;
 	/** The way the pieces of {@link #stroke} face. */
 	private static int strokeDir;
 	/** The slot of the bar {@link #stroke} is laid from. */
@@ -145,6 +167,8 @@ public final class Placing {
 	private static int seenTick;
 	private static boolean seen;
 	private static @Nullable Ghost ghost;
+	/** While track is being laid: there is something in hand that builds, and what it is {@link Laying} knows. */
+	private static final Ghost LAYING = new Ghost(-1, 0, 0, 0, 0, 0, 1, 1, 1, false);
 
 	private Placing() {
 	}
@@ -153,9 +177,9 @@ public final class Placing {
 		return (long) tx << 32 | tz & 0xFFFFFFFFL;
 	}
 
-	/** Null with a wire in hand: that lies over what is in the slot, which then is neither shown, turned nor built. */
+	/** Null too while something lies over it ({@link Interaction#covered}). */
 	private static @Nullable Held held(Minecraft mc, ItemStack stack) {
-		String name = Wiring.kind() != null ? null : Exchange.name(stack);
+		String name = Interaction.covered() ? null : Exchange.name(stack);
 		SimClient sim = name == null || mc.level == null || mc.level.dimension() == Gallery.DIMENSION || mc.player.isSpectator() ? null : ThroughputClient.any();
 		Protos protos = sim == null ? null : sim.protos();
 		Protos.ItemProto item = protos == null ? null : protos.item(protos.itemId(name));
@@ -246,8 +270,18 @@ public final class Placing {
 	}
 
 	private static @Nullable Ghost find(Minecraft mc, Held held) {
+		if (held.track() && Laying.on()) {
+			// Even with nothing to lay the click is not the game's: the track under the crosshair would open.
+			return LAYING;
+		}
+
 		if (stroke != null) {
 			return held.line() || goesOn ? next(mc, held, strokeDir) : null;
+		}
+
+		// One of these is planned right there: a click builds that.
+		if (PlanHand.meant(mc)) {
+			return null;
 		}
 
 		Pointed at = Interaction.overCarriage() ? null : pointed(mc);
@@ -267,6 +301,11 @@ public final class Placing {
 			return carriage(mc, held, at, dir);
 		}
 
+		// Laying goes on from there, in the middle of a line too, where a piece of its own would have no room. Of older track the click says why it does not.
+		if (end(mc, held, at) != null || older(mc, held, at)) {
+			return LAYING;
+		}
+
 		if (last != null && last.proto == held.proto && run.contains(key(at.tx, at.tz))) {
 			if (!held.line()) {
 				return null;
@@ -276,6 +315,12 @@ public final class Placing {
 
 			if (g != null) {
 				return g;
+			}
+		} else if (at.machine) {
+			Ghost instead = over(mc, held, at, dir);
+
+			if (instead != null) {
+				return instead;
 			}
 		}
 
@@ -291,6 +336,13 @@ public final class Placing {
 			z = (int) Math.floor(at.z * 256);
 		}
 
+		if (Dive.pipes(held.p) && byHand != held.proto) {
+			// The second end of a pipe under the ground turns to the first by itself.
+			ThroughputClient.View view = ThroughputClient.view(mc.level, at.y);
+			ChunkData.Entity e = new ChunkData.Entity(-1, held.proto, x, z, dir, held.quality, 0);
+			dir = view == null ? dir : Dive.toward(e, held.p, (tx, tz) -> view.statics().peekAt(view.surface(), tx, tz), view.sim()::entity);
+		}
+
 		int[] before = at.face == Direction.UP ? before(mc, held, x, at.y, z, w, d) : null;
 		Ghost g = before == null ? null : at(mc, held, before[0], at.y, before[1], dir);
 
@@ -300,6 +352,34 @@ public final class Placing {
 		}
 
 		return g.clear || !at.machine ? g : null;
+	}
+
+	/**
+	 * In the place of the lesser thing pointed at, the same way round as that, so that nothing has to be aimed anew. The same thing once
+	 * more is only turned, and pointed at from above, or a row of them could not be built side to side.
+	 */
+	private static @Nullable Ghost over(Minecraft mc, Held held, Pointed at, int dir) {
+		ThroughputClient.View view = ThroughputClient.view(mc.level, at.y);
+		ChunkData.Entity o = view == null ? null : view.statics().peekAt(view.surface(), at.tx, at.tz);
+		Protos.EntityProto old = o == null ? null : view.sim().entity(o.proto());
+
+		if (old == null || held.p.group() == 0 || old.group() != held.p.group()) {
+			return null;
+		}
+
+		boolean same = o.proto() == held.proto && o.quality() == held.quality;
+
+		if (same && at.face != Direction.UP) {
+			return null;
+		}
+
+		boolean halves = Over.splits(held.p) != Over.splits(old);
+		int way = same ? dir : o.dir();
+		boolean sideways = (way & 7) == 4;
+		int x = halves ? centre(at.tx, at.x, sideways ? held.p.h() : held.p.w()) : o.x();
+		int z = halves ? centre(at.tz, at.z, sideways ? held.p.w() : held.p.h()) : o.z();
+		Ghost g = at(mc, held, x, at.y, z, way, true);
+		return g.clear && g.over ? g : null;
 	}
 
 	/**
@@ -382,11 +462,19 @@ public final class Placing {
 
 	/**
 	 * Where it goes on from the last piece, or null if there is no room. Belts go on the way they
-	 * face, or, laid backwards, the way they have come; all else the way the last two went.
+	 * face, or, laid backwards, the way they have come; all else the way the last two went. After
+	 * one that took the place of a lesser one, only over the next lesser one.
 	 */
 	private static @Nullable Ghost next(Minecraft mc, Held held, int dir) {
 		if (last == null || held.stock()) {
 			return null;
+		}
+
+		if (last.over) {
+			// Along the line that is being bettered, and not beside it.
+			Direction on = Direction.from2DDataValue((last.dir >> 2) + 2 & 3);
+			Ghost g = !held.line() ? null : along(mc, held, at(mc, held, last.x + on.getStepX() * 256, last.y, last.z + on.getStepZ() * 256, last.dir));
+			return g != null && g.clear && g.over ? g : null;
 		}
 
 		Direction front = Direction.from2DDataValue((dir >> 2) + 2 & 3);
@@ -411,15 +499,40 @@ public final class Placing {
 
 	/** The item in hand at a place, and whether it can be built there as far as can be told here. */
 	private static Ghost at(Minecraft mc, Held held, int nearX, int y, int nearZ, int dir) {
+		return at(mc, held, nearX, y, nearZ, dir, false);
+	}
+
+	/** @param over whether it may take the place of what stands there */
+	private static Ghost at(Minecraft mc, Held held, int nearX, int y, int nearZ, int dir, boolean over) {
 		Protos.EntityProto p = held.p;
 		int x = TrackGrid.x(p, dir, nearX);
 		int z = TrackGrid.z(p, dir, nearZ);
 		boolean sideways = (dir & 7) == 4;
 		Ghost g = new Ghost(held.proto, held.quality, x, y, z, dir, sideways ? p.h() : p.w(), sideways ? p.w() : p.h(), p.height(), true);
-		return clear(mc, held, g) ? g : new Ghost(g.proto, g.quality, x, y, z, dir, g.w, g.d, g.height, false);
+		over &= over(mc, g, p);
+		return new Ghost(g.proto, g.quality, x, y, z, dir, g.w, g.d, g.height, clear(mc, held, g, over), over);
 	}
 
-	private static boolean clear(Minecraft mc, Held held, Ghost g) {
+	/** Whether something stands there, and all of it gives way. */
+	private static boolean over(Minecraft mc, Ghost g, Protos.EntityProto p) {
+		ThroughputClient.View view = ThroughputClient.view(mc.level, g.y);
+		boolean any = false;
+
+		for (int i = 0; view != null && i < g.w * g.d; i++) {
+			ChunkData.Entity o = view.statics().peekAt(view.surface(), g.minX() + i % g.w, g.minZ() + i / g.w);
+			Protos.EntityProto old = o == null ? null : view.sim().entity(o.proto());
+
+			if (o != null && (old == null || !Over.takes(old, o, p, g.entity()))) {
+				return false;
+			}
+
+			any |= o != null;
+		}
+
+		return any;
+	}
+
+	private static boolean clear(Minecraft mc, Held held, Ghost g, boolean over) {
 		Protos.EntityProto p = held.p;
 		ThroughputClient.View view = ThroughputClient.view(mc.level, g.y);
 
@@ -433,7 +546,7 @@ public final class Placing {
 			}
 		}
 
-		ChunkData.Entity e = new ChunkData.Entity(-1, g.proto, g.x, g.z, g.dir, 0, 0);
+		ChunkData.Entity e = g.entity();
 
 		if (view != null && !SimHost.inReach(mc.player, view.surface(), e, p)) {
 			return false;
@@ -481,19 +594,19 @@ public final class Placing {
 				ChunkData.Entity o = view.statics().peekAt(view.surface(), tx, tz);
 				Protos.EntityProto there = o == null ? null : view.sim().entity(o.proto());
 
-				if (o != null && !shares(p, there) && (piece == null || there == null || TrackGrid.under(piece, o.minX(there), o.minZ(there), o.width(there), o.depth(there)))) {
+				if (o != null && !over && !shares(p, there) && (piece == null || there == null || TrackGrid.under(piece, o.minX(there), o.minZ(there), o.width(there), o.depth(there)))) {
 					return false;
 				}
 			}
 		}
 
 		return Obstacles.clear(mc.level, g.y, e, p, (px, pz) -> view != null && view.statics().peekAt(view.surface(), px, pz) != null)
-				&& Bodies.at(mc.level, g.y, e, p) == null
+				&& (over ? Bodies.other(mc.level, mc.player, g.y, e, p) : Bodies.at(mc.level, g.y, e, p)) == null
 				&& (own || !Shore.draws(p) || Shore.wet(mc.level, g.y, e));
 	}
 
 	/** Track crosses track, and a gate stands on it; nothing else shares a tile. */
-	private static boolean shares(Protos.EntityProto p, Protos.@Nullable EntityProto there) {
+	static boolean shares(Protos.EntityProto p, Protos.@Nullable EntityProto there) {
 		int a = p.entityClass();
 		int b = there == null ? -1 : there.entityClass();
 		// What has to do with track has been asked before, by the ends of the pieces.
@@ -503,11 +616,11 @@ public final class Placing {
 	// ---- what is pointed at ----
 
 	/** The eye as in the last picture, not where the step it is in the middle of will end: on a fast belt that is half a block further on. */
-	private static Vec3 eye(Minecraft mc) {
+	static Vec3 eye(Minecraft mc) {
 		return mc.player.getEyePosition(mc.getDeltaTracker().getGameTimeDeltaPartialTick(true));
 	}
 
-	private static Vec3 look(Minecraft mc) {
+	static Vec3 look(Minecraft mc) {
 		return mc.player.getViewVector(mc.getDeltaTracker().getGameTimeDeltaPartialTick(true));
 	}
 
@@ -588,8 +701,11 @@ public final class Placing {
 				|| s.is(BlockTags.FENCE_GATES) || s.is(BlockTags.BUTTONS) || s.is(BlockTags.BEDS) || s.is(Blocks.LEVER));
 	}
 
-	/** Where the crosshair meets the ground a stroke is laid on, in tiles, or null if it does not or something stands before it. */
-	private static @Nullable Vec3 ground(Minecraft mc, int y) {
+	/**
+	 * Where the crosshair meets the ground a stroke is laid on, in tiles, or null if it does not or something stands before it. What gives
+	 * way to the thing in hand does not stand before the place, it is the place.
+	 */
+	private static @Nullable Vec3 ground(Minecraft mc, Held held, int y) {
 		Vec3 eye = eye(mc);
 		Vec3 look = look(mc);
 		double far = look.y > -1e-3 ? -1 : (y - eye.y) / look.y;
@@ -602,15 +718,28 @@ public final class Placing {
 
 		if (hit != null && hit.getLocation().distanceTo(eye) < far - 0.01) {
 			BlockPos pos = hit.getBlockPos();
-			boolean ours = mc.level.getBlockState(pos).is(Throughput.PART) && run.contains(key(Scale.tile(pos.getX()), Scale.tile(pos.getZ())));
+			int tx = Scale.tile(pos.getX());
+			int tz = Scale.tile(pos.getZ());
 
-			if (!ours) {
+			if (!mc.level.getBlockState(pos).is(Throughput.PART)) {
 				return null;
+			}
+
+			if (!run.contains(key(tx, tz))) {
+				return lesser(mc, held, y, tx, tz) ? new Vec3(tx + 0.5, 0, tz + 0.5) : null;
 			}
 		}
 
 		Vec3 at = eye.add(look.scale(far));
 		return new Vec3(Scale.tiles(at.x), 0, Scale.tiles(at.z));
+	}
+
+	/** Whether what stands on a tile is another thing of the kind of that in hand, which may take its place. */
+	private static boolean lesser(Minecraft mc, Held held, int y, int tx, int tz) {
+		ThroughputClient.View view = ThroughputClient.view(mc.level, y);
+		ChunkData.Entity o = view == null ? null : view.statics().peekAt(view.surface(), tx, tz);
+		Protos.EntityProto old = o == null ? null : view.sim().entity(o.proto());
+		return old != null && held.p.group() != 0 && old.group() == held.p.group() && (o.proto() != held.proto || o.quality() != held.quality);
 	}
 
 	// ---- what is asked for ----
@@ -624,7 +753,7 @@ public final class Placing {
 			return;
 		}
 
-		if (Wiring.kind() != null) {
+		if (Interaction.covered()) {
 			// What lies in the slot behind it is not in the hand.
 			forget();
 			return;
@@ -668,7 +797,7 @@ public final class Placing {
 
 	/** Whether the game may use the item again as its button is still down. Never on a machine, which would open its menu. */
 	public static boolean mayRepeat(Minecraft mc) {
-		return Wiring.kind() == null && stroke == null && spent < 0 && !Flooring.lays() && (mc.player == null || mc.player.isSecondaryUseActive() || !(mc.hitResult instanceof BlockHitResult hit)
+		return !Interaction.covered() && !CopySettings.using() && !PlanHand.meant(mc) && stroke == null && spent < 0 && !Laying.on() && !Flooring.lays() && (mc.player == null || mc.player.isSecondaryUseActive() || !(mc.hitResult instanceof BlockHitResult hit)
 				|| hit.getType() != HitResult.Type.BLOCK || !mc.level.getBlockState(hit.getBlockPos()).is(Throughput.PART));
 	}
 
@@ -696,6 +825,14 @@ public final class Placing {
 
 		Pointed at = pointed(mc);
 
+		if (held.track() && (Laying.on() ? Laying.lay(mc, held.protos, held.quality, carried(mc, held.stack)) : begins(mc, held, at))) {
+			mc.player.swing(InteractionHand.MAIN_HAND, held.stack.getInteractAnimation(), false);
+			seen = false;
+			return;
+		} else if (Laying.on()) {
+			return;
+		}
+
 		if (at == null || last == null || last.proto != g.proto || last.y != g.y || !run.contains(key(at.tx, at.tz))) {
 			forget();
 		}
@@ -716,13 +853,86 @@ public final class Placing {
 
 		mc.player.swing(InteractionHand.MAIN_HAND, held.stack.getInteractAnimation(), false);
 
-		if (mc.options.keyUse.isDown() && !held.stock()) {
+		if (held.track()) {
+			if (g.clear) {
+				Laying.begin(mc, held.proto, TrackPlan.ends(g.x, g.z, g.dir), g.y);
+				last = null;
+				seen = false;
+			}
+		} else if (mc.options.keyUse.isDown() && !held.stock()) {
 			begin(mc, held, g);
 		}
 	}
 
+	/** The attack key ends the laying of track. True if there was any to end. */
+	public static boolean end() {
+		return Laying.end();
+	}
+
+	/** Whether the attack key, held on, is still that with which it was ended. */
+	public static boolean ending(boolean down) {
+		return Laying.ending(down);
+	}
+
+	/** Whether the click is on the end of track that lies there, from which it goes on without a first piece. */
+	private static boolean begins(Minecraft mc, Held held, @Nullable Pointed at) {
+		TrackPlan.End e = end(mc, held, at);
+
+		if (e != null) {
+			Laying.begin(mc, held.proto, List.of(e), at.y);
+		} else if (older(mc, held, at)) {
+			tellOlder(mc);
+			return true;
+		}
+
+		return e != null;
+	}
+
+	/** Whether one points at older track, from which nothing can be laid. */
+	private static boolean older(Minecraft mc, Held held, @Nullable Pointed at) {
+		return held.track() && at != null && at.machine && Laying.older(ThroughputClient.view(mc.level, at.y), at.x, at.z);
+	}
+
+	private static void tellOlder(Minecraft mc) {
+		mc.gui.chatListener().handleOverlay(Component.literal(OLD_TRACK).withStyle(ChatFormatting.GOLD));
+	}
+
+	private static TrackPlan.@Nullable End end(Minecraft mc, Held held, @Nullable Pointed at) {
+		return !held.track() || at == null || !at.machine ? null : Laying.end(mc, ThroughputClient.view(mc.level, at.y), at.x, at.z);
+	}
+
+	/** Draws the track that is being laid, or shows the end one points at to begin there. True if that is all there is to see of what is in hand. */
+	static boolean track(Minecraft mc, LevelSubmitContext context) {
+		Held held = mc.player == null ? null : held(mc, mc.player.getMainHandItem());
+		boolean track = held != null && held.track();
+		Laying.draw(mc, context, track ? held.protos : null);
+
+		if (!track || Laying.on()) {
+			return track;
+		}
+
+		Pointed at = pointed(mc);
+		TrackPlan.End e = end(mc, held, at);
+
+		if (e != null) {
+			Laying.arrow(context, e, at.y);
+			return true;
+		} else if (older(mc, held, at)) {
+			return true;
+		}
+
+		Ghost g = ghost(mc);
+
+		if (g != null && !digs()) {
+			// The first piece looks as those do that follow it.
+			Laying.draw(context, TrackPlan.straight(g.x, g.z, g.dir), g.y, g.clear ? Hologram.Tone.CLEAR : Hologram.Tone.BLOCKED);
+		}
+
+		return false;
+	}
+
 	private static void begin(Minecraft mc, Held held, Ghost g) {
-		Vec3 aim = ground(mc, g.y);
+		Vec3 aim = ground(mc, held, g.y);
 		Stroke.Ways ways = !held.line() ? Stroke.Ways.ALL : (g.dir & 7) == 4 ? Stroke.Ways.X : Stroke.Ways.Z;
 		stroke = new Stroke(g.x, g.z, g.w, g.d, ways, aim == null ? g.x / 256.0 : aim.x, aim == null ? g.z / 256.0 : aim.z);
 		strokeDir = g.dir;
@@ -733,11 +943,12 @@ public final class Placing {
 
 	private static void sweep(Minecraft mc, Held held) {
 		int y = last == null ? Integer.MIN_VALUE : last.y;
-		Vec3 aim = last == null ? null : ground(mc, y);
+		Vec3 aim = last == null ? null : ground(mc, held, y);
 		boolean any = false;
 
 		for (int[] to : aim == null ? List.<int[]>of() : stroke.to(aim.x, aim.z)) {
 			Ghost g = at(mc, held, to[0], y, to[1], strokeDir);
+			g = g.clear ? g : along(mc, held, g);
 
 			if (g.clear) {
 				ask(mc, held, g);
@@ -751,13 +962,67 @@ public final class Placing {
 		}
 	}
 
-	private static void send(Minecraft mc, Ghost g) {
+	/**
+	 * The button held goes on over lesser things as over free ground. Those that face another way keep it: a belt that crosses the line is
+	 * not to be broken by it, so it stays as it is unless the line is one that is being bettered, of which it is the corner.
+	 */
+	private static Ghost along(Minecraft mc, Held held, Ghost g) {
+		ThroughputClient.View view = ThroughputClient.view(mc.level, g.y);
+		ChunkData.Entity o = view == null ? null : view.statics().peekAt(view.surface(), g.x >> 8, g.z >> 8);
+
+		if (o == null || o.proto() == held.proto && o.quality() == held.quality || o.dir() != g.dir && (last == null || !last.over)) {
+			return g;
+		}
+
+		return at(mc, held, g.x, g.y, g.z, o.dir(), true);
+	}
+
+	static void send(Minecraft mc, Ghost g) {
+		ChunkData.Entity same = g.over ? same(mc, g) : null;
+
+		if (same != null) {
+			ThroughputClient.view(mc.level, g.y).sim().push(Action.rotate(same.id(), g.dir));
+		} else {
+			send(mc, g.y, g.proto, g.x, g.z, g.dir, g.quality);
+		}
+	}
+
+	/** Asks the server to build something at a place, from the player's bag. */
+	static void send(Minecraft mc, int y, int proto, int x, int z, int dir, int quality) {
 		if (Surfaces.of(mc.level) < 0) {
-			ClientPlayNetworking.send(new PlacePayload(g.y, g.proto, g.x, g.z, (byte) g.dir, (byte) g.quality));
+			ClientPlayNetworking.send(new PlacePayload(y, proto, x, z, (byte) dir, (byte) quality));
 		} else {
 			ThroughputClient.View view = ThroughputClient.view(mc.level);
-			view.sim().push(Action.build(view.surface(), g.proto, g.x, g.z, g.dir, g.quality, 0));
+			view.sim().push(Action.build(view.surface(), proto, x, z, dir, quality, 0));
 		}
+	}
+
+	/** What stands there already and is the same as this, whichever way it faces. */
+	private static ChunkData.@Nullable Entity same(Minecraft mc, Ghost g) {
+		ThroughputClient.View view = ThroughputClient.view(mc.level, g.y);
+		ChunkData.Entity o = view == null ? null : view.statics().peekAt(view.surface(), g.minX(), g.minZ());
+		return o != null && o.proto() == g.proto && o.quality() == g.quality && o.x() == g.x && o.z() == g.z ? o : null;
+	}
+
+	/** Said when something is laid next to track that an earlier version let lie beside the grid: one sees no more than that the two do not meet. */
+	private static final String OLD_TRACK = "This does not join the older track here. Take that up and lay it again";
+
+	private static boolean besideTheGrid(Minecraft mc, Held held, Ghost g) {
+		ThroughputClient.View view = ThroughputClient.view(mc.level, g.y);
+		ChunkData.Rail piece = TrackGrid.piece(held.p, g.x, g.z, g.dir);
+
+		if (view == null) {
+			return false;
+		}
+
+		// A stop stands beside its track; a piece would join with an end if only both lay on the grid.
+		return piece == null ? besideTheGrid(view, g.x, g.z, 3) : besideTheGrid(view, piece.ax(), piece.az(), 1) || besideTheGrid(view, piece.bx(), piece.bz(), 1);
+	}
+
+	/** Whether track beside the grid ends within so many tiles. */
+	private static boolean besideTheGrid(ThroughputClient.View view, int x, int z, int far) {
+		return Tracks.near(view, x / 256.0, z / 256.0).stream().anyMatch(r -> !TrackGrid.on(r)
+				&& Math.min(Math.max(Math.abs(r.ax() - x), Math.abs(r.az() - z)), Math.max(Math.abs(r.bx() - x), Math.abs(r.bz() - z))) <= far * 256);
 	}
 
 	/** What can be laid before the hand is empty: the stack in it, and those behind the toolbar, which take its place by themselves. */
@@ -774,6 +1039,12 @@ public final class Placing {
 
 	private static void ask(Minecraft mc, Held held, Ghost g) {
 		send(mc, g);
+
+		if (TrackGrid.keeps(held.p) && besideTheGrid(mc, held, g)) {
+			// It is laid all the same: it may be meant to cross that track.
+			tellOlder(mc);
+		}
+
 		left = (asked.isEmpty() ? carried(mc, held.stack) : left) - 1;
 
 		if (!held.stock()) {
@@ -786,6 +1057,7 @@ public final class Placing {
 		}
 
 		last = g;
+		byHand = -1;
 
 		for (int i = 0; i < g.w * g.d; i++) {
 			run.add(key(g.minX() + i % g.w, g.minZ() + i / g.w));
@@ -807,6 +1079,14 @@ public final class Placing {
 			return true;
 		}
 
+		Ghost g = stroke == null && Dive.pipes(held.p) ? ghost(mc) : null;
+
+		if (g != null) {
+			// From the way one sees it, which it may have turned to by itself.
+			face(mc, g.dir);
+		}
+
+		byHand = held.proto;
 		turned = turned + step & 15;
 		seen = false;
 
@@ -849,6 +1129,9 @@ public final class Placing {
 
 	/** After the game's tick: what was asked for has come, or will not. */
 	static void tick(Minecraft mc) {
+		Held now = mc.player == null ? null : held(mc, mc.player.getMainHandItem());
+		Laying.tick(mc, now == null ? -1 : now.proto);
+
 		if (mc.player == null || mc.level != level) {
 			return;
 		}
@@ -859,6 +1142,11 @@ public final class Placing {
 			Asked a = it.next();
 			Ghost g = a.ghost;
 			boolean there = mc.level.getBlockState(new BlockPos(Scale.block(g.minX()), g.y, Scale.block(g.minZ()))).is(Throughput.PART);
+
+			if (there && g.over) {
+				ChunkData.Entity e = same(mc, g);
+				there = e != null && e.dir() == g.dir;
+			}
 
 			if (there && a.turn >= 0) {
 				ThroughputClient.View view = ThroughputClient.view(mc.level, g.y);

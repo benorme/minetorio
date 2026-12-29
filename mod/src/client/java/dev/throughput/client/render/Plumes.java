@@ -28,7 +28,9 @@ import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.GsonHelper;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
@@ -37,14 +39,26 @@ import org.jspecify.annotations.Nullable;
  * What machines give off while they work: smoke, steam, dust, the sparks of a weld. One record to a source; the GPU makes up to {@link #PUFFS} soft
  * puffs of it and moves them by the clock, round and round, so that nothing is worked out for them here. The list is written only when a machine starts
  * or stops, or when the camera has gone some way: a picture in which nothing of that happens costs one draw and nothing else. One can see through
- * them, so they come after all else, and what lies behind another is not sorted: puffs of a colour hide that. Render thread.
+ * them, so they come after all else, the furthest source first; the puffs of one are not sorted, as one colour hides that. Render thread.
  *
- * <p>The more of a kind stand together, the less each gives off in the distance, or a hall of a thousand turbines is gone in its own cloud.
+ * <p>The more of a kind stand together, the less each gives off in the distance, or a hall of a thousand turbines is gone in its own cloud. Of great
+ * plumes, which fill the sky and are seen from afar, a few of many give all they have there and the rest nothing. What they cost is the area they cover,
+ * layer upon layer, so there is a limit to that too ({@link #COVER}).
  */
 final class Plumes {
-	/** The nearest so many, and none further off than this many blocks; the shader has the same. */
+	/** The nearest so many. */
 	static final int MOST = 512;
+	/** None is seen further off than so many times as wide as its puffs are at last, but at least and at most so many blocks; plume.vsh has the same. */
+	static final double WIDTHS = 16;
 	static final double REACH = 64;
+	static final double FAR = 160;
+	/** Half as wide at last as this, and it is a great one; so many of those in a circle of 16 blocks stay in the distance, where the rest is gone after {@link #THERE} blocks. */
+	static final float GREAT = 2.5f;
+	private static final float STAY = 2.2f;
+	private static final double THERE = 30;
+	/** How much of the view great plumes may cover: the sum over all of their puffs' width by distance, squared. Above it each has fewer, down to a part. */
+	private static final float COVER = 170;
+	private static final float LEAST = 0.4f;
 	/** Blocks the camera may go until the nearest are chosen again. */
 	private static final double STEP = 8;
 	/** Nanoseconds from one writing to the next. That smoke starts so much late is not seen. */
@@ -53,11 +67,13 @@ final class Plumes {
 	private static final int SQUARE = 8;
 	private static final float ROUND = 0.6f;
 	/** None further off is asked for, along x or z. */
-	static final double COUNTED = REACH + STEP + 3 * SQUARE;
+	static final double COUNTED = FAR + STEP + 3 * SQUARE;
+	/** The same for the smoke of engines under way. */
+	static final double DRIVEN = REACH + STEP;
 	private static final int ACROSS = (int) (2 * COUNTED / SQUARE) + 2;
 
 	/** Of a source at most; the shader makes fewer of them further off. */
-	static final int PUFFS = 16;
+	static final int PUFFS = 32;
 	/** By their place in this list, as {@link Gift#kind}. */
 	private static final List<String> KINDS = List.of("steam", "smoke", "dust", "sparks");
 	/** What each does, as the shader has it; how bright it leaves, and how dense. */
@@ -104,6 +120,14 @@ final class Plumes {
 	 * there, and how many sources may stand together until each gives less.
 	 */
 	record Gift(int kind, float x, float y, float z, float first, float last, float rise, int faces, int life, int alone) {
+		boolean great() {
+			return this.last / 2 > GREAT;
+		}
+
+		double reach() {
+			return Math.clamp(WIDTHS * this.last, REACH, FAR);
+		}
+
 		static Map<String, Gift[]> read(JsonObject json) {
 			Map<String, Gift[]> out = new HashMap<>();
 
@@ -133,6 +157,7 @@ final class Plumes {
 		final int tileX;
 		final int tileZ;
 		final int cell;
+		private final float reach;
 		/** From 1 to {@link #FULL}, or 0 if it never worked. */
 		private int strength;
 		/** The ticks of the clock at which it last began and stopped, or -1: long ago, and not at all. */
@@ -149,6 +174,7 @@ final class Plumes {
 			this.tileX = tileX;
 			this.tileZ = tileZ;
 			this.cell = cell;
+			this.reach = (float) gift.reach();
 		}
 
 		/** It has long been working like that, or not at all. */
@@ -197,6 +223,11 @@ final class Plumes {
 			int to = (int) Math.ceil(worldY + this.gift.rise + this.gift.last);
 			float roof = OPEN;
 
+			// A great plume climbs far, and mostly under the open sky: then one look does.
+			if (level instanceof LevelReader r && r.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(worldX), (int) Math.floor(worldZ)) <= from) {
+				from = to + 1;
+			}
+
 			for (int y = from; y <= to && roof == OPEN; y++) {
 				BlockState b = level.getBlockState(at.set((int) Math.floor(worldX), y, (int) Math.floor(worldZ)));
 
@@ -230,6 +261,7 @@ final class Plumes {
 	private long until = -1;
 	private int looks;
 	private int looked;
+	private float cover;
 	private final BlockPos.MutableBlockPos above = new BlockPos.MutableBlockPos();
 	private @Nullable GpuBuffer corners;
 	/** Those drawn, and where each is in the world along x and z. */
@@ -240,14 +272,21 @@ final class Plumes {
 	/** Of each: its place in the world and how far off it is. */
 	private double[] places = new double[64 * 3];
 	private int[] lights = new int[64];
+	/** The part of what it could that each gives, and below 0 if it is not drawn. */
+	private float[] shares = new float[64];
 	private int offers;
 	private final int[] near = new int[KINDS.size() * ACROSS * ACROSS];
-	private final int[] rings = new int[(int) (REACH + STEP) + 2];
+	private final int[] rings = new int[(int) (FAR + STEP) + 2];
 	private final Shots.@Nullable Picture[] pictures = new Shots.Picture[KINDS.size()];
 
 	/** Sources drawn. */
 	int count() {
 		return this.count;
+	}
+
+	/** What the great ones would cover if there were no limit, as {@link #COVER} counts. */
+	float cover() {
+		return this.cover;
 	}
 
 	/** How often the list was written since the start. */
@@ -296,7 +335,7 @@ final class Plumes {
 	void drive(Gift g, float x, float y, float z, float dirX, float dirZ, double way, int light, Models models) {
 		if (this.driving < ENGINES) {
 			IntBuffer to = this.trail.room(ENGINES * STRIDE);
-			put(to, this.driving++ * STRIDE, g, DRIVES, x, y, z, (float) (way / TRAIL - Math.floor(way / TRAIL)), OPEN, FULL, 1, dirX * TRAIL, dirZ * TRAIL, light, picture(g.kind, models));
+			put(to, this.driving++ * STRIDE, g, 1, DRIVES, x, y, z, (float) (way / TRAIL - Math.floor(way / TRAIL)), OPEN, FULL, 1, dirX * TRAIL, dirZ * TRAIL, light, picture(g.kind, models));
 		}
 	}
 
@@ -352,7 +391,9 @@ final class Plumes {
 		double x = cornerX + s.x;
 		double z = cornerZ + s.z;
 
-		if (Math.abs(x - this.camX) >= COUNTED || Math.abs(z - this.camZ) >= COUNTED) {
+		double counted = s.reach + STEP + 3 * SQUARE;
+
+		if (Math.abs(x - this.camX) >= counted || Math.abs(z - this.camZ) >= counted) {
 			return;
 		}
 
@@ -360,6 +401,7 @@ final class Plumes {
 			this.offered = Arrays.copyOf(this.offered, this.offers * 2);
 			this.places = Arrays.copyOf(this.places, this.offers * 6);
 			this.lights = Arrays.copyOf(this.lights, this.offers * 2);
+			this.shares = Arrays.copyOf(this.shares, this.offers * 2);
 		}
 
 		double dx = x - this.camX;
@@ -384,6 +426,11 @@ final class Plumes {
 		return among <= alone ? 1 : (float) Math.pow(alone / among, 0.7);
 	}
 
+	/** Whether one of the great is among those that stay in the distance. It hangs on where it stands and how many stand there, so none comes or goes as the camera moves. */
+	static boolean stays(float own, float among) {
+		return own * 8 % 1 < STAY / among;
+	}
+
 	/** Writes the nearest of those offered, counted from the anchor. */
 	void finish(BlockGetter level, double ground, int anchorX, int anchorZ, long tick, Models models) {
 		this.written++;
@@ -392,9 +439,23 @@ final class Plumes {
 
 		for (int i = 0; i < this.offers; i++) {
 			this.near[square(this.offered[i].gift.kind, this.places[i * 3], this.places[i * 3 + 1])]++;
-			double d = this.places[i * 3 + 2];
+		}
 
-			if (d < REACH + STEP) {
+		for (int i = 0; i < this.offers; i++) {
+			Source s = this.offered[i];
+			double x = this.places[i * 3];
+			double z = this.places[i * 3 + 1];
+			double d = this.places[i * 3 + 2];
+			float share = -1;
+
+			if (d < s.reach + STEP) {
+				float among = among(s.gift.kind, x, z);
+				share = !s.gift.great() ? share(among, s.gift.alone) : stays(own(x, z), among) ? 1 : d < THERE + STEP ? 0 : -1;
+			}
+
+			this.shares[i] = share;
+
+			if (share >= 0) {
 				this.rings[(int) d]++;
 			}
 		}
@@ -407,16 +468,39 @@ final class Plumes {
 			left -= this.rings[last++];
 		}
 
-		int n = 0;
-		IntBuffer to = this.upload.room(Math.max(1, Math.min(MOST, this.offers)) * STRIDE);
+		// The furthest ring comes first. From here on each says where in the list its next one goes.
+		int n = last < this.rings.length ? left : 0;
+
+		for (int r = last; r >= 0; r--) {
+			if (r < last) {
+				int those = this.rings[r];
+				this.rings[r] = n;
+				n += those;
+			} else if (r < this.rings.length) {
+				this.rings[r] = 0;
+			}
+		}
+
+		float cover = 0;
+
+		for (int i = 0; i < this.offers; i++) {
+			if (this.shares[i] >= 0 && this.offered[i].gift.great()) {
+				cover += cover(this.offered[i].gift, this.places[i * 3 + 2], this.shares[i]);
+			}
+		}
+
+		float fewer = Math.clamp(COVER / Math.max(cover, 1), LEAST, 1);
+		this.cover = cover;
+		IntBuffer to = this.upload.room(Math.max(1, n) * STRIDE);
 
 		for (int i = 0; i < this.offers; i++) {
 			double d = this.places[i * 3 + 2];
 
-			if (d >= REACH + STEP || (int) d > last || (int) d == last && left-- <= 0) {
+			if (this.shares[i] < 0 || (int) d > last || (int) d == last && left-- <= 0) {
 				continue;
 			}
 
+			int k = this.rings[(int) d]++;
 			Source s = this.offered[i];
 			double x = this.places[i * 3];
 			double z = this.places[i * 3 + 1];
@@ -429,11 +513,10 @@ final class Plumes {
 				this.until = Math.max(this.until, tick + s.gift.life + 1);
 			}
 
-			this.shown[n] = s;
-			this.at[n * 2] = x;
-			this.at[n * 2 + 1] = z;
-			put(to, n++ * STRIDE, s.gift, DOES[s.gift.kind], (float) (x - anchorX), s.y, (float) (z - anchorZ), own(x, z), s.roof, s.strength, share(among(s.gift.kind, x, z), s.gift.alone),
-					s.began, s.ended, this.lights[i], picture(s.gift.kind, models));
+			this.shown[k] = s;
+			this.at[k * 2] = x;
+			this.at[k * 2 + 1] = z;
+			put(to, k * STRIDE, s.gift, s.gift.great() ? fewer : 1, DOES[s.gift.kind], (float) (x - anchorX), s.y, (float) (z - anchorZ), own(x, z), s.roof, s.strength, this.shares[i], s.began, s.ended, this.lights[i], picture(s.gift.kind, models));
 		}
 
 		// Of what is gone nothing stays behind.
@@ -443,6 +526,14 @@ final class Plumes {
 		this.count = n;
 		this.upload.send(n * STRIDE);
 		this.took = Math.max(this.took, System.nanoTime() - this.wrote);
+	}
+
+	/** How much of the view the puffs of one that stands so far off cover, as plume.vsh makes them, but for every other of the old ones, which it leaves out. */
+	private static float cover(Gift g, double d, float share) {
+		double wide = g.first + (g.last - g.first) * 0.55;
+		double near = Math.max(d, 6);
+		double there = share > 0 ? 1 : 1 - Math.clamp((d - 10) / (THERE - 10), 0, 1);
+		return (float) (g.faces * Math.clamp(1.3 - d / 160, 0.5, 1) * there * wide * wide / (near * near));
 	}
 
 	private float among(int kind, double x, double z) {
@@ -480,9 +571,9 @@ final class Plumes {
 	}
 
 	/** The fields are those of {@link #SOURCE}; {@code plume.vsh} says what they are. */
-	private static void put(IntBuffer to, int at, Gift g, int does, float x, float y, float z, float own, float roof, int strength, float share, float spanX, float spanZ, int light,
+	private static void put(IntBuffer to, int at, Gift g, float fewer, int does, float x, float y, float z, float own, float roof, int strength, float share, float spanX, float spanZ, int light,
 			Shots.Picture p) {
-		float[] f = {x, y, z, own, g.first / 2, g.last / 2, g.rise, g.life, g.faces, does + 4 * p.moments(), roof, strength + Math.min(share, 0.999f), spanX, spanZ};
+		float[] f = {x, y, z, own, g.first / 2, g.last / 2, g.rise, g.life, g.faces * fewer, does + 4 * p.moments(), roof, strength + Math.min(share, 0.999f), spanX, spanZ};
 
 		for (int k = 0; k < f.length; k++) {
 			to.put(at + k, Float.floatToRawIntBits(f[k]));
@@ -503,7 +594,7 @@ final class Plumes {
 
 			for (int i = 0; i < PUFFS; i++) {
 				// 0, a half, a quarter, three quarters, and so on.
-				float apart = Integer.reverse(i) >>> 28;
+				float apart = Integer.reverse(i) >>> 32 - Integer.numberOfTrailingZeros(PUFFS);
 				apart /= PUFFS;
 				b.asFloatBuffer().put(i * 16, new float[] {-1, -1, i, apart, 1, -1, i, apart, 1, 1, i, apart, -1, 1, i, apart});
 			}

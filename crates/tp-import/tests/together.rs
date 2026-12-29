@@ -14,6 +14,17 @@ fn find(what: &str) -> Option<PathBuf> {
     Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().map(|a| a.join("local").join(what)).find(|p| p.exists())
 }
 
+/// A recording, and the rules to ask ours by. Without the original's rules there is nothing to ask; where they are, a missing recording must
+/// not pass for one that agrees.
+fn recorded(file: &str) -> Option<(PathBuf, PathBuf)> {
+    let Some(bundle) = find("export/huel-v3") else {
+        eprintln!("skipped: no export");
+        return None;
+    };
+    let rec = find(&format!("together/{file}"));
+    Some((rec.unwrap_or_else(|| panic!("no recording local/together/{file}")), bundle))
+}
+
 /// One line of the recording: two kinds, their directions, and for each distance whether the second may stand there.
 struct Pair<'a> {
     names: [&'a str; 2],
@@ -74,9 +85,7 @@ fn judged(name: &str, dir: u8) -> bool {
 
 /// `most`: of how many places in a million it may be told otherwise than in the original.
 fn compare(file: &str, most: usize) {
-    let (Some(rec), Some(bundle)) = (find("together").map(|d| d.join(file)).filter(|f| f.exists()), find("export/huel-v3")) else {
-        return eprintln!("skipped: no recording of {file}");
-    };
+    let Some((rec, bundle)) = recorded(file) else { return };
     let stands_text = std::fs::read_to_string(rec.with_file_name("stands.txt")).unwrap();
     let stands = stands(&stands_text);
     let protos = Bundle::open(bundle).unwrap().names.protos.clone();
@@ -91,10 +100,6 @@ fn compare(file: &str, most: usize) {
         }
         let from = stands[&(p.names[0], p.dirs[0])];
         for &(real, dx, dy) in &p.places {
-            // One right over another of the same size takes its place there. Here it does not yet: that is another matter.
-            if (dx, dy) == (0.0, 0.0) && real && p.names[0] != p.names[1] && !file.contains("track") {
-                continue;
-            }
             let to = Pos::new(from.x + units(dx), from.y + units(dy));
             let [first, second] = ours(&mut d, (a, from, Dir(p.dirs[0])), (b, to, Dir(p.dirs[1])));
             asked += 1;
@@ -123,4 +128,73 @@ fn track_and_everything_else() {
 #[test]
 fn everything_and_everything() {
     compare("things.txt", 5000);
+}
+
+/// Every thing right over every other, turned each way: whether it takes the other's place.
+#[test]
+fn one_over_another() {
+    let Some((rec, bundle)) = recorded("over.txt") else { return };
+    let text = std::fs::read_to_string(&rec).unwrap();
+    let there: std::collections::BTreeSet<&str> = text.lines().collect();
+    let groups = std::fs::read_to_string(rec.with_file_name("groups.txt")).unwrap();
+    // With a group, and able to stand where it was asked.
+    let names: Vec<&str> = groups.lines().map(|l| l.split(' ').collect::<Vec<_>>()).filter(|l| l[2] != "-" && (judged(l[0], 0) || l[0] == "storage-tank")).map(|l| l[0]).collect();
+    let protos = Bundle::open(bundle).unwrap().names.protos.clone();
+    let mut d = Driver::new((*protos).clone());
+    let (mut asked, mut allowed, mut wrong) = (0, 0, vec![]);
+    for old in &names {
+        let Some(a) = protos.entity(old).filter(|_| !there.contains(format!("{old} cannot stand").as_str())) else { continue };
+        if protos.entities[a.idx()].group == 0 {
+            // Track: never over anything here, and not there either.
+            wrong.extend(there.iter().filter(|l| l.starts_with(&format!("{old} "))).map(|l| format!("{l}: only there")));
+            continue;
+        }
+        let size = |p: EntityProtoId, dir: u8| protos.entities[p.idx()].size(Dir(dir));
+        let middle = |n: i32| if n % 2 == 0 { 0 } else { FX / 2 };
+        let from = Pos::new(middle(size(a, 0).0), middle(size(a, 0).1));
+        let build = |proto, pos, dir| ActionKind::Build { surface: SurfaceId(0), proto, pos, dir, quality: protos.plain(), force: tp_sim::testing::PLAYER };
+        d.events();
+        d.act(build(a, from, Dir(0)));
+        d.run(1);
+        let Some(e) = d.events().into_iter().find_map(|e| if let Event::EntityBuilt { entity, .. } = e { Some(entity) } else { None }) else {
+            wrong.push(format!("{old} does not stand here"));
+            continue;
+        };
+        for new in &names {
+            let Some(b) = protos.entity(new) else { continue };
+            for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (0.5, 0.0)] {
+                for dir in [0, 4, 8, 12] {
+                    let real = there.contains(format!("{old} {new} {dx} {dy} {dir}").as_str());
+                    let pos = Pos::new(from.x + units(dx), from.y + units(dy));
+                    let info = tp_sim::entity::EntityInfo {
+                        pos, proto: b, surface: SurfaceId(0), dir: protos.entities[b.idx()].stands(Dir(dir)), quality: protos.plain(), force: tp_sim::testing::PLAYER,
+                    };
+                    let (w, h) = size(b, dir);
+                    let stands = (pos.x - middle(w)) % FX == 0 && (pos.y - middle(h)) % FX == 0;
+                    if !stands {
+                        // The original moves it onto the grid before it asks.
+                        continue;
+                    }
+                    let here = !d.world.gives_way(&info).is_empty();
+                    if real && old == new && !protos.entities[b.idx()].turns {
+                        // Four turrets have no front here, so there is nothing to turn.
+                        assert!(["gun-turret", "laser-turret", "rocket-turret", "tesla-turret"].contains(new), "{new} has a front");
+                        continue;
+                    }
+                    (asked, allowed) = (asked + 1, allowed + real as usize);
+                    if here != real {
+                        wrong.push(format!("{new} {dir} over {old} at {dx},{dy}: there {real}, here {here}"));
+                    }
+                }
+            }
+        }
+        d.act(ActionKind::Mine { entity: e });
+        d.run(1);
+    }
+    eprintln!("over.txt: {asked} asked, {allowed} allowed there, {} differ", wrong.len());
+    if let Some(all) = std::env::var_os("TOGETHER_OUT") {
+        std::fs::write(Path::new(&all).join("over.txt"), wrong.join("\n")).unwrap();
+    }
+    wrong.iter().take(30).for_each(|w| eprintln!("  {w}"));
+    assert!(allowed > 500 && wrong.is_empty(), "{} of {asked} differ", wrong.len());
 }

@@ -47,7 +47,7 @@ public final class Obstacles {
 	}
 
 	/** What the sim should know of a tile of a surface whose machines stand on {@code y}. */
-	static boolean on(BlockGetter level, int y, int tx, int tz, Own own) {
+	public static boolean on(BlockGetter level, int y, int tx, int tz, Own own) {
 		return any(level, y, tx, tz, 1, 1, LEVELS, own);
 	}
 

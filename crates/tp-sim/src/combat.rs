@@ -20,12 +20,14 @@
 //! starts and stops.
 
 use crate::action::*;
+use crate::carried::Carried;
 use crate::combat_protos::*;
 use crate::construct::NOBODY;
 use crate::entity::{Class, Entities, EntityInfo};
 use crate::inventory::InvId;
 use crate::job::{ClockId, Job};
 use crate::proto::*;
+use crate::settings::Setting;
 use crate::stats::Count;
 use crate::snap::Snap;
 use crate::space_guard::{MARK, SKY}; // --- space ---
@@ -133,12 +135,23 @@ state_struct! {
     }
 }
 state_struct! {
+    /// What was kept of a destroyed turret before everything unbuilt could bring something along ([`crate::carried`]).
     #[derive(Clone, Debug, Default)]
     pub(crate) struct Lost {
         targets: Vec<EntityProtoId>,
         only: bool,
         /// Its circuit condition, which counts again once it is wired.
         control: Vec<crate::control::Control>,
+    }
+}
+impl Carried {
+    fn from_lost(old: BTreeMap<u32, Lost>) -> BTreeMap<u32, Carried> {
+        let new = |l: Lost| {
+            let priority = (!l.targets.is_empty() || l.only).then_some(Setting::Priority { targets: l.targets, only: l.only });
+            let control = l.control.into_iter().map(|control| Setting::Control { control });
+            Carried { settings: priority.into_iter().chain(control).collect(), ..Default::default() }
+        };
+        old.into_iter().map(|(ghost, l)| (ghost, new(l))).collect()
     }
 }
 state_struct! {
@@ -190,8 +203,8 @@ pub struct Fight {
     hives: u64,
     neutral: u64,
     pub(crate) rebuild: u64,
-    /// Settings of destroyed turrets, by the ghost that takes their place.
-    pub(crate) lost: BTreeMap<u32, Lost>,
+    /// What ghosts bring along. Here, as destroyed turrets were the first to leave something.
+    pub(crate) carried: BTreeMap<u32, Carried>,
     /// By surface and chunk, the trees there that dirty air can still harm, in
     /// id order. Not state: listed when some first suffer, and dropped when one
     /// is planted or felled.
@@ -218,7 +231,7 @@ macro_rules! saved {
         $m!(
             ($($to)*)
             core, turrets, walls, gates, radars, nests, trees, bodies, awake, emission, fumes, mends, priorities, near, hives,
-            neutral, rebuild, lost
+            neutral, rebuild, carried [was BTreeMap<u32, Lost>, before form::CARRIED, Carried::from_lost]
         )
     };
 }
@@ -511,7 +524,7 @@ impl World {
                 let list = if kind == Kind::Turret { &p.turret_protos } else { &p.nest_protos };
                 let info = EntityInfo { pos, proto: list[spec as usize], surface, dir: Dir::N, quality: self.protos.plain(), force };
                 self.combat.adopt = Some(body);
-                if info.proto.is_none() || self.placeable(&info, EntityId::NONE).is_err() {
+                if info.proto.is_none() || self.placeable(&info, &[]).is_err() {
                     self.combat.adopt = None;
                     self.combat.core.remove(body);
                 } else {
@@ -761,9 +774,7 @@ impl World {
     fn destroy(&mut self, id: EntityId, leaves: u32, by: ForceId) {
         self.combat.bodies.remove(&id);
         let Some(info) = self.ents.info(id).copied() else { return };
-        let (targets, only) = self.combat.priorities.get(&id).cloned().unwrap_or_default();
-        let control = self.turret_row(id).and_then(|_| self.control(id).cloned()).into_iter().collect();
-        let lost = Lost { targets, only, control };
+        let left = (self.combat.rebuild & bit(info.force) != 0).then(|| self.carries(id));
         let from = self.events.len();
         self.combat.dying = true;
         let gone = self.mine(id, NOBODY).is_ok();
@@ -785,24 +796,10 @@ impl World {
         self.count_entity(Count::Killed, surface, by, proto);
         self.events.push(Event::EntityDestroyed { entity: id, surface, proto, pos, by });
         self.drop_remains(leaves, surface, pos, held);
-        if self.combat.rebuild & bit(force) != 0 {
+        if let Some(left) = left {
             if let Ok(ghost) = self.place_ghost(info) {
-                if !lost.targets.is_empty() || lost.only || !lost.control.is_empty() {
-                    self.combat.lost.insert(ghost, lost);
-                }
+                self.ghost_follows(ghost, id, &info, left);
                 self.events.push(Event::GhostPlaced { ghost, surface, proto, pos, dir, quality });
-            }
-        }
-    }
-    /// A ghost was built, or is gone (`NONE`).
-    pub(crate) fn ghost_settled(&mut self, ghost: u32, built: EntityId) {
-        let Some(l) = self.combat.lost.remove(&ghost) else { return };
-        if built.is_some() {
-            if !l.targets.is_empty() || l.only {
-                let _ = self.set_priority(built, l.targets, l.only);
-            }
-            for c in l.control {
-                let _ = self.set_control(built, c);
             }
         }
     }
@@ -1094,7 +1091,7 @@ impl World {
         self.combat.anything = true;
         let done = self.build(info, by);
         self.combat.anything = false;
-        done
+        done.map(|_| ())
     }
 
     /// The combat actions of `World::apply`.

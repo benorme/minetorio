@@ -2,7 +2,7 @@
 	"required": true,
 	"package": "dev.throughput.mixin",
 	"compatibilityLevel": "JAVA_25",
-	"mixins": ["AbstractContainerMenuMixin", "BlockStateMixin", "CreativeModeTabAccessor", "CreativeModeTabsAccessor", "FloatingMixin", "IdentifierMixin", "InventoryMixin", "PlayerMixin", "RandomStateMixin", "ServerGamePacketListenerImplMixin", "ServerLevelMixin", "SettingsAccessor", "WorldDimensionsMixin"],
+	"mixins": ["AbstractContainerMenuMixin", "BlockStateMixin", "CreativeModeTabAccessor", "CreativeModeTabsAccessor", "FloatingMixin", "IdentifierMixin", "InventoryMixin", "MainMixin", "PlayerMixin", "RandomStateMixin", "ServerGamePacketListenerImplMixin", "ServerLevelMixin", "SettingsAccessor", "WorldDimensionsMixin"],
 	"client": ["client.AbstractContainerScreenMixin", "client.CameraMixin", "client.CollideInvoker", "client.CreateWorldScreenMixin", "client.CreativeModeInventoryScreenMixin", "client.CrouchMixin", "client.DebugScreenOverlayAccessor", "client.EntityMixin", "client.EntityRendererMixin", "client.FirstPersonHandsAndItemsMixin", "client.GameRendererMixin", "client.GuiGraphicsAccessor", "client.KeyMappingAccessor", "client.LevelRendererMixin", "client.LivingEntityMixin", "client.LocalPlayerMixin", "client.MinecraftMixin", "client.MouseHandlerMixin", "client.OptionsMixin", "client.PickInvoker", "client.SelectWorldScreenMixin", "client.SlotWidgetMixin", "client.SlotWrapperAccessor", "client.SpriteLoaderMixin", "client.ToastManagerMixin", "client.WorldCreationUiStateMixin", "client.WorldListEntryMixin", "client.WorldOpenFlowsMixin", "client.WorldSelectionListMixin"],
 	"injectors": {
 		"defaultRequire": 1

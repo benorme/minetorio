@@ -184,6 +184,41 @@ fn a_freed_place_goes_to_the_nearest() {
     assert_eq!(bound(&y), [true, true]);
 }
 
+/// Recorded in the original: a train that has set off still counts at the stop
+/// until its end is off the track there. Until then nobody gets the place, and
+/// saving and loading in between changes nothing.
+#[test]
+fn a_place_is_free_when_the_train_has_gone() {
+    let (mut y, p, s) = ring(8);
+    let q = Outside::default();
+    y.rail.set_stop_limit(s[3], 1).unwrap();
+    let (first, next) = (place(&mut y, p[2]), place(&mut y, p[0]));
+    y.rail.set_schedule(first, timed(&[3, 6], 10), 0).unwrap();
+    assert_eq!(until_arrival(&mut y, &q, first), s[3]);
+    y.rail.set_schedule(next, timed(&[3], 10), 0).unwrap();
+    let at_stop = |y: &Yard| y.rail.stop_trains(s[3]).collect::<Vec<_>>();
+    let mut kept = 0;
+    while !at_stop(&y).is_empty() {
+        let gone = y.rail.train_stop(first) == s[6];
+        if gone {
+            assert_eq!(at_stop(&y), [first]);
+            assert_eq!(y.rail.train_state(next), Some(TrainState::DestinationFull));
+            if kept == 20 {
+                y.rail = reload(&y.rail);
+            }
+            kept += 1;
+        }
+        y.rail.tick(&q);
+        assert!(kept < 2000);
+    }
+    y.rail.tick(&q);
+    assert_eq!(at_stop(&y), [next]);
+    // Its length and what is left of the track at the stop, from rest.
+    let went = y.rail.train_length(first) / TILE;
+    assert!(kept > 20 && went > 5, "{kept} ticks for {went} tiles");
+    assert_eq!(until_arrival(&mut y, &q, first), s[6]);
+}
+
 #[test]
 fn manual_mode_and_closing_stops() {
     let (mut y, p, s) = ring(8);

@@ -139,6 +139,11 @@ public final class PlacingClientTest implements FabricClientGameTest {
 			scenes.put("areas", this::areas);
 			scenes.put("under", this::under);
 			scenes.put("gathers", this::gathers);
+			scenes.put("betterBelts", this::betterBelts);
+			scenes.put("betterChest", this::betterChest);
+			scenes.put("betterBench", this::betterBench);
+			scenes.put("sameAgain", this::sameAgain);
+			// The last one: it stays in the other world.
 			scenes.put("badGround", this::badGround);
 			Map<String, Throwable> failed = new LinkedHashMap<>();
 			scenes.forEach((name, scene) -> {
@@ -565,6 +570,7 @@ public final class PlacingClientTest implements FabricClientGameTest {
 
 	private int[] shown() {
 		this.context.waitTicks(4);
+		this.context.waitFor(mc -> Interaction.settled());
 		return this.context.computeOnClient(mc -> Interaction.areas());
 	}
 
@@ -689,6 +695,156 @@ public final class PlacingClientTest implements FabricClientGameTest {
 		look(-45.5, row + 3.5, -45.5, 0.2, row + 0.5);
 		pick();
 		same("a tap on a belt picks nothing one has not, and gathers nothing", "43 in the bag, 3 on the ground", plates());
+	}
+
+	// ---- straight over what stands there ----
+
+	/** Puts things up as robots do: nobody asks. By the tile of the middle. */
+	private void put(String name, int dir, int... at) {
+		this.game.getServer().runOnServer(s -> {
+			SimHost h = SimHost.active();
+			int proto = IntStream.range(0, h.protos().entities.size()).filter(i -> h.protos().entity(i).name().equals(name)).findFirst().orElseThrow();
+
+			for (int i = 0; i < at.length; i += 2) {
+				h.tell(Action.build(0, proto, at[i] * 256 + 128, at[i + 1] * 256 + 128, dir, h.protos().baseQuality, 255));
+			}
+		});
+		settle();
+	}
+
+	private void fill(int x, int z, int role, String item, int count) {
+		this.game.getServer().runOnServer(s -> {
+			SimHost h = SimHost.active();
+			h.tell(Action.putStack(h.at(0, x, z).id(), role, Layout.ANY_SLOT, h.protos().itemId(item), h.protos().baseQuality, count));
+		});
+		settle();
+	}
+
+	/** How many of an item one has, wherever in the bag. */
+	private int carried(String item) {
+		return this.game.getServer().computeOnServer(s -> {
+			int n = 0;
+
+			for (ItemStack i : s.getPlayerList().getPlayers().getFirst().getInventory()) {
+				n += item.equals(i.get(Throughput.SIM_ITEM)) ? i.getCount() : 0;
+			}
+
+			return n;
+		});
+	}
+
+	private void noMenu() {
+		check(this.context.computeOnClient(mc -> mc.gui.screen() == null), "no menu opens");
+	}
+
+	private void north(double x, double z) {
+		look(x, z, x, z - 2);
+
+		for (int i = 0; i < 3 && ghost().dir() != NORTH; i++) {
+			this.input.pressKey(Interaction.ROTATE);
+			this.context.waitTicks(2);
+		}
+
+		same("one faces north", NORTH, ghost().dir());
+	}
+
+	/** A better belt over a lesser one lies as that did, whichever way one looks, and the button held goes on along the line. */
+	private void betterBelts() {
+		String swift = "yard-slatway-swift";
+		put("slatway", EAST, 5, 80, 6, 80, 7, 80, 8, 80, 9, 80, 10, 80);
+		hold(swift, 20);
+		north(7.5, 86.5);
+		// At the top of the belt, half a block up: at the ground below it one would point at the side of the one before.
+		look(7.5, 82.5, 5.5, 0.5, 80.5);
+		Placing.Ghost g = ghost();
+		check(g != null && g.clear() && g.over(), "the outline lies over the lesser one, not " + g);
+		same("where, and which way", "5,80 " + EAST, tile(g) + " " + g.dir());
+		shot("better-belt");
+		this.input.pressKey(o -> o.keyUse);
+		settle();
+		noMenu();
+		same("the better one lies there, the same way round", "slatway-swift " + EAST, name(on(5, 80)) + " " + dir(5, 80));
+		same("one was spent, and the lesser one came into the bag", List.of(19, 1), List.of(inHand(), carried(BELT)));
+		same("the next click goes on along the line", "6,80 " + EAST, tile(ghost()) + " " + ghost().dir());
+
+		this.input.holdKey(o -> o.keyUse);
+		held(2);
+		aim(10.5, 80.5);
+		held(4);
+		this.input.releaseKey(o -> o.keyUse);
+		settle();
+		shot("better-belts");
+
+		for (int x = 5; x <= 10; x++) {
+			same("at " + x, "slatway-swift " + EAST, name(on(x, 80)) + " " + dir(x, 80));
+		}
+
+		same("each paid for once, each lesser one back", List.of(14, 6), List.of(inHand(), carried(BELT)));
+		check(on(5, 79) == null && on(6, 79) == null && on(11, 80) == null, "and nothing beside them");
+	}
+
+	/** A deeper crate over a small one has what lay in it. */
+	private void betterChest() {
+		put("crate", NORTH, 15, 80);
+		fill(15, 80, Layout.ROLE_MAIN, PLATE, 40);
+		hold("yard-bin", 5);
+		look(15.5, 83, 15.5, 0.7, 80.9);
+		Placing.Ghost g = ghost();
+		check(g != null && g.clear() && g.over(), "pointed at from the side, it goes over it, not " + g);
+		same("where", "15,80", tile(g));
+		this.input.pressKey(o -> o.keyUse);
+		settle();
+		noMenu();
+		same("the deeper one with what was in the other", "bin 40", name(on(15, 80)) + " " + left(15, 80));
+		same("spent and got back", List.of(4, 1, 0), List.of(inHand(), carried(CRATE), carried(PLATE)));
+		// The same once more is no better: from the side it goes beside it, as ever, once one has looked away from what was just built.
+		look(15.5, 83, 18.5, 83);
+		look(15.5, 83, 15.5, 0.7, 80.9);
+		same("and the next one beside it", "15,81", tile(ghost()));
+	}
+
+	/** A quicker bench goes on with the recipe and what lies ready for it. */
+	private void betterBench() {
+		put("bench-mid", NORTH, 21, 80);
+		this.game.getServer().runOnServer(s -> {
+			SimHost h = SimHost.active();
+			int recipe = IntStream.range(0, h.protos().recipes.size()).filter(i -> h.protos().recipes.get(i).name().equals("press-ratchet")).findFirst().orElseThrow();
+			h.tell(Action.setRecipe(h.at(0, 21, 80).id(), recipe, h.protos().baseQuality));
+		});
+		settle();
+		fill(21, 80, Layout.ROLE_INPUT, PLATE, 20);
+		hold("yard-bench-quick", 2);
+		look(21.5, 84.5, 21.5, 1, 81.9);
+		Placing.Ghost g = ghost();
+		check(g != null && g.clear() && g.over(), "over the bench, not " + g);
+		this.input.pressKey(o -> o.keyUse);
+		settle();
+		noMenu();
+		shot("better-bench");
+		String now = this.game.getServer().computeOnServer(s -> {
+			SimHost h = SimHost.active();
+			EntityDetail d = h.entity(h.at(0, 21, 80).id());
+			return h.protos().entity(d.entity().proto()).name() + " " + (d.recipe() < 0 ? "nothing" : h.protos().recipes.get(d.recipe()).name());
+		});
+		same("the quicker one, making the same", "bench-quick press-ratchet", now);
+		same("spent and got back, and no plates", List.of(1, 1, 0), List.of(inHand(), carried("yard-bench-mid"), carried(PLATE)));
+	}
+
+	/** The same belt once more, pointed at from above, is only turned, and costs nothing. */
+	private void sameAgain() {
+		put("slatway", EAST, 26, 80);
+		int id = on(26, 80).id();
+		hold(BELT, 5);
+		north(26.5, 86.5);
+		look(26.5, 82.5, 26.5, 0.5, 80.5);
+		Placing.Ghost g = ghost();
+		check(g != null && g.clear() && g.over(), "over the belt, not " + g);
+		same("the way one looks", NORTH, g.dir());
+		this.input.pressKey(o -> o.keyUse);
+		settle();
+		noMenu();
+		same("it is the one that lay there, turned", List.of(id, NORTH), List.of(on(26, 80).id(), dir(26, 80)));
+		same("and none was spent", 5, inHand());
 	}
 
 	/** Pieces in what stands on a tile. */

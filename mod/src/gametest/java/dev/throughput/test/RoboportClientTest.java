@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.throughput.Throughput;
 import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
+import dev.throughput.client.render.DynamicRenderer;
 import dev.throughput.client.screen.SimScreen;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
@@ -32,6 +33,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.levelgen.Heightmap;
 
@@ -149,6 +151,8 @@ public final class RoboportClientTest implements FabricClientGameTest {
 			for (int i = 1; i < spots.length; i++) {
 				down(spots[i]);
 				String where = spots[i][1] - home[1] + " blocks above the roboport's ground";
+				BlockPos under = new BlockPos(spots[i][0], home[1], spots[i][2]);
+				check(spots[i][1] <= home[1] || this.context.computeOnClient(mc -> LightCoordsUtil.getLightCoords(mc.level, under)) == 0, "in the hill it is dark " + where);
 				letGo(i + 1, where);
 				home(i + 1, where);
 			}
@@ -201,6 +205,18 @@ public final class RoboportClientTest implements FabricClientGameTest {
 		check(this.context.computeOnClient(mc -> Interaction.ghost(mc) != null && Interaction.ghost(mc).clear()), "an outline " + where);
 		this.input.pressKey(o -> o.keyUse);
 		same("it leaves the hand " + where, 20 - n, () -> inBar(0));
+
+		// It rises over what stands higher than the machines' ground, and has its colours there too: it is noon.
+		int seen = 0;
+
+		for (int i = 0; i < 30; i++) {
+			this.context.waitTick();
+			int[] now = this.context.computeOnClient(mc -> DynamicRenderer.INSTANCE.robotCounts());
+			seen += now[0];
+			check(now[3] == 0, "light falls on a robot let go " + where);
+		}
+
+		Throughput.LOG.info("ROBOPORT let go {}: drawn in {} of 30 pictures, never black", where, seen);
 	}
 
 	/** So many robots are home some time after. */

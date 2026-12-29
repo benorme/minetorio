@@ -17,14 +17,17 @@ mod read;
 mod fire;
 mod ground;
 mod hunt;
+mod over;
+pub(crate) use over::Kept;
 
 use crate::action::Reject;
-use crate::belts::{drop_place, stack_of, token, SurfaceBelts};
+use crate::belts::{drop_place, past_mouth, stack_of, token, SurfaceBelts};
 use crate::entity::{Class, WaitKind};
 use crate::ground::{packed, pile_of, GROUND};
 use crate::inventory::RangePool;
 use crate::job::{ClockId, Job, CLOCK_ONE};
 use crate::proto::*;
+use crate::settings::Setting;
 use crate::tune;
 use crate::wheel::BLOCK;
 use crate::world::World;
@@ -165,6 +168,16 @@ impl Hot {
     #[inline]
     fn is_patient(&self) -> bool {
         self.flags & PATIENT != 0 && (self.flags & DST_LANE != 0 || self.dst < GROUND)
+    }
+    /// Whether it stands over a belt to take from it, or has just come there.
+    #[inline]
+    pub(crate) fn hunts(&self) -> bool {
+        self.flags & SRC_LANE != 0 && (self.state == AtPickup as u8 || self.state == ToPickup as u8 && self.flags & DONE != 0)
+    }
+    /// Whether it stands over a belt to lay something there, or has just come.
+    #[inline]
+    pub(crate) fn lays(&self) -> bool {
+        self.flags & DST_LANE != 0 && (self.state == AtDrop as u8 || self.state == ToDrop as u8 && self.flags & DONE != 0)
     }
     /// Both ends, as `ground::pile_of` reads them.
     pub(crate) fn ends(&self) -> [u32; 2] {
@@ -453,6 +466,11 @@ impl World {
         c.draw_home = c.draw_idle + hunt::effort(to, from, steps, c) / steps.max(1) as u64;
     }
 
+    /// What every arm derives from the rules, derived once more: for older worlds.
+    pub(crate) fn arms_anew(&mut self) {
+        (0..self.inserters.hot.len()).for_each(|i| self.inserter_refresh(i));
+    }
+
     pub(crate) fn inserter_draw(&self, i: usize) -> u64 {
         self.inserters.cold[i].draw
     }
@@ -581,7 +599,24 @@ impl World {
         } else {
             h.flags &= !TIMER;
         }
-        self.ents.enqueue(id);
+        self.inserter_enqueue(i);
+    }
+    /// Those at belts have an order of their own: see `World::stage_wake`.
+    #[inline]
+    pub(crate) fn inserter_enqueue(&mut self, i: usize) {
+        let h = &self.inserters.hot[i];
+        if h.hunts() {
+            self.ents.enqueue_on(h.id, &mut self.hunting);
+        } else if h.lays() {
+            self.ents.enqueue_on(h.id, &mut self.laying);
+        } else {
+            self.ents.enqueue(h.id);
+        }
+    }
+    /// Whether what it lays comes to lie at the mouth of an underground belt.
+    pub(crate) fn lays_at_mouth(&self, i: usize) -> bool {
+        let h = &self.inserters.hot[i];
+        h.lays() && past_mouth(&self.belts[h.surface.idx()].net, h.dst, h.dst_at)
     }
 
     #[inline]
@@ -669,7 +704,8 @@ impl World {
         let ticks = if h.flags & SRC_LANE != 0 { hunt::swing_ticks(from, to, c) } else { h.swing as u32 };
         let d = hunt::way(from.0, to.0, true);
         let u = &mut self.inserters.hunts[i];
-        // Half turns go one way and the next time the other.
+        // A half turn goes on the way the hand turned last (recorded): between
+        // chests that is one way round and the next time the other.
         u.clockwise = if hunt::is_half(d) { !u.clockwise } else { d > 0 };
         ticks
     }
@@ -913,6 +949,44 @@ impl World {
         }
         self.inserter_refresh(i);
         self.ents.enqueue(id);
+        Ok(())
+    }
+
+    /// What a player has set on an arm.
+    pub(crate) fn arm_given(&self, id: EntityId) -> Option<Setting> {
+        let i = self.inserter_row(id)?;
+        let h = &self.inserters.hot[i];
+        let list = self.inserters.filters.data.get(h.filters as usize).filter(|_| h.filters != NOTHING);
+        let filters = list.map_or(vec![], |head| {
+            let from = h.filters as usize + 1;
+            let named = |f: &Filter| (f.item, if f.any { QualityId::NONE } else { f.quality });
+            self.inserters.filters.data[from..from + head.item.0 as usize].iter().map(named).collect()
+        });
+        Some(Setting::Arm {
+            limit: self.inserters.cold[i].limit,
+            leave_listed: list.is_some_and(|f| f.any),
+            lanes: h.lanes & circuit::LANES,
+            filtering: self.arm_filtering(id),
+            filters,
+        })
+    }
+
+    /// The same given to another. A list longer than its own is cut, a shorter one leaves the rest empty.
+    pub(crate) fn arm_give(&mut self, id: EntityId, limit: u8, leave_listed: bool, lanes: u8, filtering: bool, filters: &[(ItemId, QualityId)]) -> Result<(), Reject> {
+        let i = self.inserter_row(id).ok_or(Reject::NotSupported)?;
+        let (items, qualities) = (self.protos.items.len(), self.protos.qualities.len());
+        if filters.iter().any(|(f, q)| f.is_some() && f.idx() >= items || q.is_some() && q.idx() >= qualities) {
+            return Err(Reject::BadPrototype);
+        }
+        self.inserter_set(id, limit, leave_listed, lanes)?;
+        let list = self.inserters.hot[i].filters;
+        if list != NOTHING {
+            for k in 0..self.inserters.filters.data[list as usize].item.0 {
+                let (item, quality) = filters.get(k as usize).copied().unwrap_or((ItemId::NONE, QualityId::NONE));
+                self.inserter_set_filter(i, k, item, quality.is_some().then_some(quality))?;
+            }
+            self.inserter_filtering(id, filtering)?;
+        }
         Ok(())
     }
 

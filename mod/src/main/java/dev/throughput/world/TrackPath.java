@@ -144,6 +144,18 @@ public final class TrackPath {
 		return UNDER.computeIfAbsent(new Shape(r.bx() - r.ax(), r.bz() - r.az(), r.ax() & Layout.FX - 1, r.az() & Layout.FX - 1, r.aDir(), r.bDir()), TrackPath::under);
 	}
 
+	/** Every tile a piece lies on, x and z in turn. */
+	public static int[] tiles(ChunkData.Rail r) {
+		int[] out = under(r).clone();
+
+		for (int i = 0; i < out.length; i += 2) {
+			out[i] += Math.floorDiv(r.ax(), Layout.FX);
+			out[i + 1] += Math.floorDiv(r.az(), Layout.FX);
+		}
+
+		return out;
+	}
+
 	/** The piece of track, of those given, that lies on or over a tile, or null. */
 	public static ChunkData.@Nullable Rail on(ChunkData.Rail[] rails, int x, int z) {
 		for (ChunkData.Rail r : rails) {

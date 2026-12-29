@@ -39,6 +39,7 @@ pub mod control;
 pub mod signals;
 pub mod testing_circuits;
 pub mod wire_view;
+pub mod settings;
 pub mod crafter;
 mod deeds;
 pub mod drill;
@@ -53,6 +54,7 @@ pub mod job;
 pub mod lab;
 pub mod land;
 pub mod outlet;
+mod over;
 pub mod port;
 pub mod power;
 pub mod proto;
@@ -100,6 +102,7 @@ pub use plumbing::{FluidView, HeatProto, Plumbing};
 pub use steam::{BoilerState, BoilerView, GeneratorView};
 
 // --- robots ---
+pub mod carried;
 pub mod construct;
 pub mod robot_build;
 pub mod robot_testing;

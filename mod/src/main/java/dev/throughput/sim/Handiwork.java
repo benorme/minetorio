@@ -260,6 +260,47 @@ public final class Handiwork {
 		}
 	}
 
+	/** Makes so many turns less of a job. What it holds is planned anew for the rest, and what is over goes back. */
+	void less(Book book, int job, int turns, Hands hands) {
+		if (job < 0 || job >= this.jobs.size() || turns <= 0) {
+			return;
+		}
+
+		Job old = this.jobs.get(job);
+		int left = left(old) - turns;
+
+		if (left <= 0) {
+			end(job, hands);
+			return;
+		}
+
+		Map<Integer, Integer> over = held(old);
+		Plan plan = plan(book, old.last().recipe, left, over);
+
+		if (plan == null) {
+			return;
+		}
+
+		// The turn under way goes on if it is still needed.
+		if (job == 0 && plan.steps.getFirst().recipe != old.plan.steps.get(old.step).recipe) {
+			this.spent = 0;
+		}
+
+		Job now = new Job(plan, old.done + plan.ticks(book));
+		now.done = old.done;
+		this.jobs.set(job, now);
+		plan.takes.forEach((item, n) -> over.merge(item, -n, Integer::sum));
+		over.forEach((item, n) -> {
+			if (n > 0) {
+				hands.give(item, n);
+			}
+		});
+	}
+
+	private static int left(Job j) {
+		return j.last().times - (j.step == j.plan.steps.size() - 1 ? j.turns : 0);
+	}
+
 	private static Map<Integer, Integer> held(Job job) {
 		Map<Integer, Integer> out = new HashMap<>(job.held);
 		out.values().removeIf(n -> n <= 0);
@@ -282,8 +323,7 @@ public final class Handiwork {
 
 		for (Job j : this.jobs) {
 			boolean first = out.isEmpty();
-			int left = j.last().times - (j.step == j.plan.steps.size() - 1 ? j.turns : 0);
-			out.add(new Shown(j.last().recipe, left, (int) Math.min(65535, (j.done + (first ? this.spent : 0)) * 65536 / j.all)));
+			out.add(new Shown(j.last().recipe, left(j), (int) Math.min(65535, (j.done + (first ? this.spent : 0)) * 65536 / j.all)));
 		}
 
 		return out;

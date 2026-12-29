@@ -311,6 +311,7 @@ impl Rail {
         let next = tr.route[tr.tail as usize].dart;
         self.motion[t as usize].leave = tr.tail_start + self.nodes[next as usize].len as i64 + tr.len;
         self.vacate(t, old >> 1);
+        self.end_left(t, old >> 1);
     }
 
     /// The head went past the authority, which only an edit can cause. The

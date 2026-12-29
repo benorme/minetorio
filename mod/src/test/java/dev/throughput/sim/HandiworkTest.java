@@ -128,6 +128,38 @@ class HandiworkTest {
 		assertEquals(4, has(PLATE), "only once");
 	}
 
+	/** At any moment, any number: the rest is made, and all plates are accounted for. */
+	@Test
+	void someLessAreMadeAndNothingIsLost() {
+		for (int less = 1; less <= 4; less++) {
+			for (int at = 0; at < 1200; at += 7) {
+				this.bag.clear();
+				this.bag.put(PLATE, 40);
+				Handiwork h = new Handiwork();
+				assertEquals(4, h.begin(BOOK, 3, 4, this.bag, this.hands));
+				h.work(BOOK.recipes(), at, this.hands);
+				int done = has(CLOCK);
+				int n = less;
+
+				if (h.idle()) {
+					break;
+				}
+
+				h.less(BOOK, 0, less, this.hands);
+				assertEquals(done + less >= 4, h.idle());
+				assertTrue(h.shown().stream().allMatch(s -> s.left() == 4 - done - n));
+
+				while (!h.idle()) {
+					h.work(BOOK.recipes(), 10, this.hands);
+				}
+
+				assertEquals(Math.max(done, 4 - less), has(CLOCK), less + " less after " + at);
+				// Two wires are of one plate; a gear is of two, a clock of three gears and three wires.
+				assertEquals(80, 2 * has(PLATE) + 4 * has(GEAR) + has(WIRE) + 15 * has(CLOCK), less + " less after " + at);
+			}
+		}
+	}
+
 	@Test
 	void jobsFollowEachOther() {
 		this.bag.put(PLATE, 5);

@@ -9,7 +9,8 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 /**
  * What a player asks of their own hands. The answer is a {@link HandsPayload}.
  *
- * @param what {@link #MAKE}: {@code times} turns of recipe {@code which}; {@link #DROP}: leave job {@code which}; {@link #LOOK}: only tell
+ * @param what {@link #MAKE}: {@code times} turns of recipe {@code which}; {@link #DROP}: {@code times} turns less of job {@code which}, or 0 for
+ *             none of it; {@link #LOOK}: only tell
  */
 public record HandPayload(int what, int which, int times) implements CustomPacketPayload {
 	public static final int LOOK = 0;

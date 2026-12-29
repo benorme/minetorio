@@ -125,7 +125,7 @@ public final class TrainRideClientTest implements FabricClientGameTest {
 		this.context = context;
 		Path yard = Path.of("ride-rail.tps").toAbsolutePath();
 
-		try (InputStream in = TrainRideClientTest.class.getResourceAsStream("/rail.tps")) {
+		try (InputStream in = TrainRideClientTest.class.getResourceAsStream("/railway.tps")) {
 			Files.copy(in, yard, StandardCopyOption.REPLACE_EXISTING);
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);

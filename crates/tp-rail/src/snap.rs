@@ -576,6 +576,14 @@ impl Rail {
         }
         let n = count as usize;
         ensure(self.stops.iter().all(|s| s.inbound.iter().all(|&t| (t as usize) < n)), "inbound")?;
+        for (i, s) in self.stops.iter().enumerate() {
+            for &t in &s.inbound {
+                let tr = &mut self.trains[t as usize];
+                if tr.goal.is_none_or(|g| g.stop != i as u32) {
+                    tr.past = i as u32;
+                }
+            }
+        }
         for _ in 0..r.u32()? {
             let (name, waiters) = (r.u32()?, read_list(r, n)?);
             for &t in &waiters {

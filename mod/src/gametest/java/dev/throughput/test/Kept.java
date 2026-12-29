@@ -37,12 +37,14 @@ import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
@@ -397,6 +399,11 @@ public final class Kept implements ClientModInitializer {
 		check(host != null, "a new world begins by the rules that are there");
 		Protos p = host.protos();
 		int chest = IntStream.range(0, p.entities.size()).filter(i -> p.entity(i).entityClass() == Layout.CLASS_CHEST && p.entity(i).w() == 1).findFirst().orElseThrow();
+
+		// One starts at another place each time, and beside it may be a slope or a pond.
+		for (BlockPos at : BlockPos.betweenClosed(player.blockPosition().offset(2, -1, -2), player.blockPosition().offset(12, 3, 3))) {
+			player.level().setBlockAndUpdate(at, at.getY() < player.getBlockY() ? Blocks.DIRT.defaultBlockState() : Blocks.AIR.defaultBlockState());
+		}
 
 		for (int i = 0; i < 3; i++) {
 			host.place(player, new PlacePayload(player.getBlockY(), chest, (Scale.tile(player.getBlockX()) + 2 + i) * 256 + 128, Scale.tile(player.getBlockZ()) * 256 + 128,

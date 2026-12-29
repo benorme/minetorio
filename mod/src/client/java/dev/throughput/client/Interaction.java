@@ -12,6 +12,7 @@ import dev.throughput.client.screen.StatisticsScreen;
 import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
+import dev.throughput.nat.Planned;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.sim.Action;
@@ -24,8 +25,10 @@ import dev.throughput.world.FieldBlock;
 import dev.throughput.world.Reach;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.TrackPlan;
 import dev.throughput.world.Volume;
 import java.util.Arrays;
+import java.util.List;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -79,6 +82,7 @@ public final class Interaction {
 		KeyMappingHelper.registerKeyMapping(ROTATE);
 		KeyMappingHelper.registerKeyMapping(STATISTICS);
 		Wiring.register();
+		CopySettings.register();
 		ClientTickEvents.START_CLIENT_TICK.register(Interaction::use);
 		// The server leaves a field of ore where it is dug, so it does not flicker here either.
 		ClientPlayerBlockBreakEvents.AFTER.register((level, player, pos, was) -> {
@@ -217,7 +221,9 @@ public final class Interaction {
 		statistics(mc);
 		rotate(mc);
 		Gathering.tick(mc);
+		CopySettings.begin(mc);
 		Wiring.begin(mc);
+		PlanHand.begin(mc);
 		Placing.begin(mc);
 		Flooring.begin(mc);
 
@@ -237,6 +243,10 @@ public final class Interaction {
 
 		if (view == null || view.sim().protos() == null) {
 			return false;
+		}
+
+		if (PlanHand.pick(mc)) {
+			return true;
 		}
 
 		int entity = carriage;
@@ -262,7 +272,7 @@ public final class Interaction {
 
 		// What is picked comes into the hand, so a wire that lay over the slot goes.
 		Wiring.putAway();
-		ClientPlayNetworking.send(new PickPayload(entity, view.surface(), x, z));
+		ClientPlayNetworking.send(new PickPayload(entity, view.surface(), x, z, -1, 0));
 		ChunkData.Entity e = entity < 0 ? null : view.statics().peekAt(view.surface(), x, z);
 		Protos.EntityProto p = e == null || e.id() != entity ? null : view.sim().entity(e.proto());
 
@@ -286,16 +296,23 @@ public final class Interaction {
 		carriage = view == null ? -1 : carriage(mc, view);
 		target = carriage >= 0 ? view.sim().detail(carriage) : on < 0 ? null : view.sim().detail(on);
 
+		CopySettings.tick(mc);
 		Wiring.tick(mc);
+		PlanHand.tick(mc);
 		Placing.tick(mc);
 		Flooring.tick(mc);
 		Beyond.tick(mc, looked());
-		OreLabel.tick(mc, target != null || Wiring.kind() != null);
+		OreLabel.tick(mc, target != null || covered());
 	}
 
 	/** What is looked at for its own sake. With a wire in hand one looks for an end, and what else a machine does would lie over that. */
 	private static @Nullable EntityDetail looked() {
-		return Wiring.kind() == null ? target : null;
+		return covered() ? null : target;
+	}
+
+	/** Whether a wire lies over what is in the slot, or settings are carried: what is there is then neither shown, turned nor built. */
+	static boolean covered() {
+		return Wiring.kind() != null || CopySettings.holding();
 	}
 
 	/** The machine turned last, the way it was asked to face, and when. What is known of it is a few ticks old, so the next press goes on from here. */
@@ -347,11 +364,16 @@ public final class Interaction {
 	}
 
 	/** What a click would build now, or null when it would build nothing. */
+	/** The track that a click would lay now, piece after piece; none if none is being laid. */
+	public static List<TrackPlan.Piece> track(Minecraft mc) {
+		return Laying.on() ? Laying.way(mc, ThroughputClient.sim().protos()) : List.of();
+	}
+
 	public static Placing.@Nullable Ghost ghost(Minecraft mc) {
 		return Placing.ghost(mc);
 	}
 
-	/** For tests: what the shapes before one builds take, in the middle of so many times: of a tick, and when all round has to be gathered anew. */
+	/** For tests: what the shapes before one builds take, in the middle of so many times: of a tick, and aside when all round has to be gathered anew. */
 	public static String cost(Minecraft mc) {
 		long[] same = new long[2000];
 		long[] anew = new long[60];
@@ -364,9 +386,8 @@ public final class Interaction {
 		}
 
 		for (int i = 0; i < anew.length; i++) {
-			Beyond.forget();
 			long t = System.nanoTime();
-			Beyond.tick(mc, target);
+			Beyond.again(ThroughputClient.any().protos());
 			anew[i] = System.nanoTime() - t;
 		}
 
@@ -378,6 +399,11 @@ public final class Interaction {
 	/** For tests: how many tiles of each {@code Layout.AREA_*} of what stands round here are shown, and turrets for their range. */
 	public static int[] areas() {
 		return Beyond.shown();
+	}
+
+	/** For tests: whether those are of what stands there now. */
+	public static boolean settled() {
+		return Beyond.settled();
 	}
 
 	/** For tests: how much of the shape of what is in hand is to be seen, from 0 to 1. */
@@ -403,8 +429,8 @@ public final class Interaction {
 
 		Protos.EntityProto p = e == null ? null : view.sim().entity(e.proto());
 
-		// With a wire in hand the end that is meant has an outline.
-		if (p != null && Wiring.kind() != null && Wiring.place() != null) {
+		// With a wire in hand the end that is meant has an outline, and with settings the machine.
+		if (p != null && (CopySettings.holding() || Wiring.kind() != null && Wiring.place() != null)) {
 			return false;
 		}
 
@@ -442,11 +468,13 @@ public final class Interaction {
 		Minecraft mc = Minecraft.getInstance();
 		Placing.Ghost g = ghost(mc);
 
-		if (g != null && !Placing.digs()) {
+		// Track has a way of its own to show what is laid next.
+		if (!Placing.track(mc, context) && g != null && !Placing.digs()) {
 			outline(mc, context, g, g.clear() ? Hologram.Tone.CLEAR : Hologram.Tone.BLOCKED, Placing.presence());
 		}
 
 		Placing.eachAsked(a -> outline(mc, context, a, Hologram.Tone.ASKED, 1));
+		PlanHand.outline(context);
 		Beyond.draw(mc, context, g, looked());
 		int stripes = Flooring.stripes(mc);
 		Vec3 cam = context.levelState().cameraRenderState.pos;
@@ -501,8 +529,16 @@ public final class Interaction {
 	/** Name and state of what the player looks at, at the top of the screen. */
 	private static void hud(GuiGraphicsExtractor out) {
 		Minecraft mc = Minecraft.getInstance();
-		EntityDetail d = target;
 		SimClient sim = ThroughputClient.sim();
+		Planned.Ghost planned = PlanHand.aimed();
+		Component plan = planned == null || sim == null || mc.gui.screen() != null ? null : PlanHand.state(mc);
+
+		if (plan != null) {
+			label(out, mc, Names.of(Names.Kind.ENTITY, sim.entity(planned.entity().proto()).name()), plan.getString(), PLANNED);
+			return;
+		}
+
+		EntityDetail d = target;
 		Protos.EntityProto p = d == null || sim == null ? null : sim.entity(d.entity().proto());
 
 		if (p == null || mc.gui.screen() != null) {
@@ -522,10 +558,17 @@ public final class Interaction {
 			state += " " + d.progress() * 100 / 65536 + "%";
 		}
 
+		label(out, mc, name, state, doing.color());
+	}
+
+	/** The dot before the name of something planned. */
+	private static final int PLANNED = 0xFF7CC8FF;
+
+	private static void label(GuiGraphicsExtractor out, Minecraft mc, Component name, String state, int dot) {
 		int w = 24 + mc.font.width(name) + (state.isEmpty() ? 0 : 10 + mc.font.width(state));
 		int x = (out.guiWidth() - w) / 2;
 		Grey.panel(out, x, 5, w, 20);
-		Grey.dot(out, x + 7, 11, doing.color());
+		Grey.dot(out, x + 7, 11, dot);
 		out.text(mc.font, name, x + 17, 11, Grey.TEXT, false);
 		out.text(mc.font, state, x + 27 + mc.font.width(name), 11, Grey.DIM, false);
 	}

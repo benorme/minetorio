@@ -17,8 +17,9 @@
  *                  reader sees the world between two ticks and never inside
  *                  one. tp_world_copy takes it for a moment to hand queued
  *                  actions to the world, then only reads.
- *   Read lock      tp_query_chunk, tp_query_entity, tp_query_force, tp_query_marks,
- *                  tp_query_marks_of, tp_query_seen, tp_query_wiring, tp_proto_table, tp_stats,
+ *   Read lock      tp_query_chunk, tp_query_planned, tp_query_entity, tp_query_force, tp_query_marks,
+ *                  tp_query_marks_of, tp_query_seen, tp_query_wiring,
+ *                  tp_query_copying, tp_proto_table, tp_stats,
  *                  tp_statistics, tp_checksum, and tp_world_copy while it copies.
  *                  They run beside each other and wait for at most the tick in progress; a tick
  *                  waits for the readers already inside. The two for marks are
@@ -59,7 +60,7 @@
 extern "C" {
 #endif
 
-#define TP_ABI_VERSION 65
+#define TP_ABI_VERSION 81
 #define TP_OK 0
 #define TP_E_ARG (-1)
 #define TP_E_SMALL (-2)
@@ -141,6 +142,7 @@ extern "C" {
 #define TP_SHAPE_STOPPED 0x8000
 #define TP_ORE 8
 #define TP_WIRE 28
+#define TP_PLANNED 23
 #define TP_WIRE_COPPER 0
 #define TP_WIRE_RED 1
 #define TP_WIRE_GREEN 2
@@ -334,6 +336,7 @@ extern "C" {
 #define TP_EV_GHOST_REMOVED 61
 #define TP_EV_DECONSTRUCT_MARKED 62
 #define TP_EV_ROBOT_LOST 63
+#define TP_EV_PLANS_CHANGED 64
 #define TP_EV_SIGNAL_CHANGED 70
 #define TP_EV_TRAIN_ARRIVED 71
 #define TP_EV_TRAIN_DEPARTED 72
@@ -402,6 +405,7 @@ extern "C" {
 #define TP_AC_SET_COMBINATOR 43
 #define TP_AC_SET_DEVICE 44
 #define TP_AC_SET_FILTERING 45
+#define TP_AC_COPY_SETTINGS 46
 #define TP_AC_SET_PUMP_FILTER 50
 #define TP_AC_FLUSH 51
 #define TP_ANY_BOX 255
@@ -502,6 +506,7 @@ extern "C" {
 #define TP_PF_FACES 8
 #define TP_PF_TURNS 16
 #define TP_PF_WIRED 32
+#define TP_PF_HIGH 64
 #define TP_IF_FUEL 1
 #define TP_IF_MODULE 2
 #define TP_RF_ENABLED 1
@@ -635,6 +640,9 @@ int32_t  tp_frame_acquire(void *w, uint32_t view, const uint8_t **ptr, uint32_t 
  * nothing on it; that is made without the lock, so no tick waits for it. */
 int32_t  tp_query_chunk(void *w, uint16_t surface, int32_t cx, int32_t cz, uint8_t *buf, uint32_t cap);
 int32_t  tp_query_entity(void *w, uint32_t entity, uint8_t *buf, uint32_t cap);
+/* What is to be built and to be taken away in a chunk (src/layout.rs).
+ * TP_EV_PLANS_CHANGED says when it is another. */
+int32_t  tp_query_planned(void *w, uint16_t surface, int32_t cx, int32_t cz, uint8_t *buf, uint32_t cap);
 /* The tail of an entity's answer, for a force: TP_PART_RESEARCH, and as
  * TP_PART_RECIPES what its players can make with their hands. */
 int32_t  tp_query_force(void *w, uint32_t force, uint8_t *buf, uint32_t cap);
@@ -647,6 +655,9 @@ int32_t  tp_query_marks_of(void *w, const uint32_t *ids, uint32_t n, uint8_t *bu
  * one, and what a click there would do if the wire has begun at `from`
  * (TP_NO_ENTITY if it has not). One look at two entities. */
 int32_t  tp_query_wiring(void *w, uint32_t kind, uint32_t from, uint32_t to, uint8_t *buf, uint32_t cap);
+/* Whether TP_AC_COPY_SETTINGS from the one to the other gives anything: 1 or 0.
+ * Of one and itself: whether it has anything to give. */
+int32_t  tp_query_copying(void *w, uint32_t from, uint32_t to);
 int32_t  tp_proto_table(void *w, uint32_t kind, uint8_t *buf, uint32_t cap);
 /* The force a player belongs to, a row of TP_TABLE_FORCES. One the world was not
  * told about is in the force marked there as the players' own. */

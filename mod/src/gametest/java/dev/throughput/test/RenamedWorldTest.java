@@ -17,13 +17,19 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -59,6 +65,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.storage.LevelStorageSource;
 
 /**
  * Worlds from the time when the mod had another name. {@code -Prenamed=<folder>}: before the mod is renamed this leaves a world there,
@@ -167,6 +174,14 @@ public final class RenamedWorldTest implements FabricClientGameTest {
 			}
 		}
 
+		if (Files.exists(left.resolve("too-old"))) {
+			try (Stream<Path> worlds = Files.list(left.resolve("too-old"))) {
+				for (Path world : worlds.filter(Files::isDirectory).sorted().toList()) {
+					old(world);
+				}
+			}
+		}
+
 		check(n > 0, "there are worlds in " + left);
 		Throughput.LOG.info("RENAMED all well");
 	}
@@ -248,6 +263,7 @@ public final class RenamedWorldTest implements FabricClientGameTest {
 		WorldKind kind = WorldKind.read(here);
 
 		if (first) {
+			refused(save);
 			stuck(save);
 			// Killed after the first folder: that is what then lies there.
 			Path lands = here.resolve("dimensions");
@@ -272,10 +288,108 @@ public final class RenamedWorldTest implements FabricClientGameTest {
 		}
 	}
 
+	/** Tries to open a world that does not open, as a player does from the list of worlds. Every folder and every byte of it stays. */
+	private void shut(TestWorldSave save, String why, String picture) throws IOException {
+		Path world = save.getSaveDirectory();
+		// Minecraft makes this one itself whenever it looks at a world. Git leaves empty folders out.
+		Files.createDirectories(world.resolve("datapacks"));
+		Map<String, String> was = bytes(world);
+		String id = world.getFileName().toString();
+		this.context.runOnClient(mc -> mc.createWorldOpenFlows().openWorld(id, () -> mc.gui.setScreen(new TitleScreen())));
+		until("one is told that it stays shut", () -> this.context.computeOnClient(mc -> mc.gui.screen() instanceof AlertScreen));
+		String told = this.context.computeOnClient(mc -> mc.gui.screen().getNarrationMessage().getString());
+		check(told.contains(why), "one is told why, " + why + ": " + told);
+
+		if (picture != null) {
+			shot(picture);
+		}
+
+		check(this.context.computeOnClient(mc -> mc.level == null && !mc.hasSingleplayerServer()), "nothing runs");
+		Map<String, String> is = bytes(world);
+		was.forEach((f, sum) -> check(sum.equals(is.get(f)), f + " is as it was"));
+		is.keySet().removeAll(was.keySet());
+		check(is.isEmpty(), "and nothing new is there: " + is.keySet());
+		this.context.setScreen(TitleScreen::new);
+	}
+
+	/**
+	 * The step of a server without a game of its own, with a world that is locked and not yet written to. Only that step:
+	 * a whole server starts when somebody has agreed to Minecraft's licence.
+	 */
+	private static void server(Path world, String why) throws IOException {
+		Map<String, String> was = bytes(world);
+
+		try {
+			Method step = Stream.of(net.minecraft.server.Main.class.getDeclaredMethods()).filter(m -> m.getName().contains("renamed")).findFirst().orElseThrow();
+			step.setAccessible(true);
+			step.invoke(null, LevelStorageSource.createDefault(world.getParent()).validateAndCreateAccess(world.getFileName().toString()));
+			throw new AssertionError("a server goes on with a world that is " + why);
+		} catch (InvocationTargetException e) {
+			check(e.getCause() instanceof UncheckedIOException && e.getCause().getMessage().contains(why), "a server does not start, and why: " + e.getCause());
+		} catch (ReflectiveOperationException | net.minecraft.world.level.validation.ContentValidationException e) {
+			throw new AssertionError(e);
+		}
+
+		check(was.equals(bytes(world)), "nor does a server touch it");
+		Throughput.LOG.info("RENAMED refused on a server: passed");
+	}
+
+	/** Every folder, and every file with what it holds. Minecraft's own lock is taken and given back whenever somebody looks. */
+	private static Map<String, String> bytes(Path in) throws IOException {
+		Map<String, String> all = new TreeMap<>();
+
+		try (Stream<Path> walk = Files.walk(in)) {
+			for (Path p : walk.filter(p -> !p.endsWith("session.lock")).toList()) {
+				try {
+					all.put(in.relativize(p).toString(), Files.isDirectory(p) ? "a folder"
+							: HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(p))));
+				} catch (NoSuchAlgorithmException e) {
+					throw new AssertionError(e);
+				}
+			}
+		}
+
+		return all;
+	}
+
+	/** The version that made such a world must still find all of it. */
+	private void refused(TestWorldSave save) throws IOException {
+		Path core = save.getSaveDirectory().resolve(OldName.ID).resolve("core.tps");
+		byte[] good = Files.readAllBytes(core);
+		byte[] newer = good.clone();
+		newer[4] = 127;
+
+		try (InputStream in = RenamedWorldTest.class.getResourceAsStream("/older.tps")) {
+			Files.write(core, in.readAllBytes());
+			shut(save, "too old for this one to open", "refused-too-old");
+			server(save.getSaveDirectory(), "too old for this one to open");
+			Files.write(core, newer);
+			shut(save, "put the newer mod file back", null);
+			Files.write(core, Arrays.copyOf(good, good.length / 2));
+			shut(save, "is damaged", null);
+		} finally {
+			Files.write(core, good);
+		}
+
+		Throughput.LOG.info("RENAMED refused: passed");
+	}
+
+	/** Worlds that an earlier version really left and that are too old. */
+	private void old(Path world) throws IOException {
+		TestWorldSave save;
+
+		try (TestSingleplayerContext g = this.context.worldBuilder().create()) {
+			save = g.getWorldSave();
+		}
+
+		copy(world, save.getSaveDirectory());
+		shut(save, "too old for this one to open", null);
+		Throughput.LOG.info("RENAMED {}: too old, and all of its {} files and folders are as they were", world.getFileName(), bytes(save.getSaveDirectory()).size());
+	}
+
 	/** A folder that cannot be renamed: the world stays shut, one is told, and it opens when that has been put right. */
 	private void stuck(TestWorldSave save) throws IOException {
 		Path lands = save.getSaveDirectory().resolve("dimensions");
-		Map<String, Long> was = sizes(save.getSaveDirectory());
 
 		if (!lands.toFile().setWritable(false) || Files.isWritable(lands)) {
 			lands.toFile().setWritable(true);
@@ -284,18 +398,11 @@ public final class RenamedWorldTest implements FabricClientGameTest {
 		}
 
 		try {
-			String id = save.getSaveDirectory().getFileName().toString();
-			this.context.runOnClient(mc -> mc.createWorldOpenFlows().openWorld(id, () -> mc.gui.setScreen(new TitleScreen())));
-			until("one is told that it stays shut", () -> this.context.computeOnClient(mc -> mc.gui.screen() instanceof AlertScreen));
-			shot("stuck");
-			check(this.context.computeOnClient(mc -> mc.level == null && !mc.hasSingleplayerServer()), "nothing runs");
+			shut(save, "could not be renamed", "stuck");
 		} finally {
 			lands.toFile().setWritable(true);
 		}
 
-		check(sizes(save.getSaveDirectory()).keySet().containsAll(was.keySet()), "nothing is gone");
-		check(Files.notExists(lands.resolve(Throughput.MOD_ID)), "and nothing new is there");
-		this.context.setScreen(TitleScreen::new);
 		Throughput.LOG.info("RENAMED stuck: passed");
 	}
 
@@ -327,8 +434,18 @@ public final class RenamedWorldTest implements FabricClientGameTest {
 		check(n > 0, "there are finished chunks to compare");
 		Throughput.LOG.info("RENAMED parts of machines that are drawn otherwise now: {}", redrawn);
 		redrawn.clear();
+		check(wrong.isEmpty(), "blocks of machines whose drawing is the same: " + wrong);
 		return n;
 	}
+
+	private static boolean part(String block) {
+		return block.startsWith(Throughput.MOD_ID + ":part[");
+	}
+
+	/** The only machine that has another drawing than in the fourth build. */
+	private static final String REDRAWN = "roboport";
+	/** Blocks that came or went at any other. */
+	private static final Map<String, Integer> wrong = new TreeMap<>();
 
 	/** Parts that look different now, and how many of each. */
 	private static final Map<String, Integer> redrawn = new TreeMap<>();
@@ -349,6 +466,11 @@ public final class RenamedWorldTest implements FabricClientGameTest {
 				// a redrawn machine has others. Which machine it is, the core is asked further down.
 				if (!now.equals(blocks[i]) && chunk.getBlockState(p).getBlock() instanceof PartBlock && blocks[i].startsWith(now.substring(0, now.indexOf('[') + 1))) {
 					redrawn.merge(blocks[i] + " -> " + now.substring(now.indexOf('[')), 1, Integer::sum);
+				} else if (!now.equals(blocks[i]) && (part(now) || part(blocks[i])) && (part(now) ? blocks[i] : now).equals("minecraft:air")) {
+					// One that is drawn otherwise is also higher or lower in places.
+					ChunkData.Entity e = SimHost.active().at(level, p);
+					String machine = e == null ? "nothing" : SimHost.active().protos().entity(e.proto()).name();
+					(machine.equals(REDRAWN) ? redrawn : wrong).merge(machine + (part(now) ? " is higher" : " is lower"), 1, Integer::sum);
 				} else if (!now.equals(blocks[i]) && (now + blocks[i]).contains(Throughput.MOD_ID)) {
 					return "at " + p.toShortString() + " was " + blocks[i] + ", is " + now;
 				}
@@ -484,9 +606,44 @@ public final class RenamedWorldTest implements FabricClientGameTest {
 			Set<String> stood = stand(was);
 			Set<String> stands = stand(is);
 			check(stood.equals(stands), "machines: " + stood.size() + ", now " + stands.size());
-			check(is.stats().entities() == was.stats().entities() && is.stats().tick() >= was.stats().tick(), "all of them: " + is.stats());
+			check(is.stats().tick() >= was.stats().tick(), "it went on: " + is.stats());
+
+			if (is.stats().entities() != was.stats().entities()) {
+				// The original's biters found new nests far away while it runs. Nothing else may have come or gone.
+				Map<String, Integer> before = kinds(was);
+				Map<String, Integer> after = kinds(is);
+				Throughput.LOG.info("RENAMED {}: {} things were there and {} are; without nests and worms {} and {}", name, was.stats().entities(), is.stats().entities(), sum(before), sum(after));
+				check(before.equals(after), "of each kind as many as before: " + before + ", now " + after);
+			}
+
 			Throughput.LOG.info("RENAMED {}: {} things of the factory stand as they did, {} of them looked at one by one", name, was.stats().entities(), stood.size());
 		}
+	}
+
+	private static int sum(Map<String, Integer> kinds) {
+		return kinds.values().stream().mapToInt(n -> n).sum();
+	}
+
+	/** How many of each kind stand on the whole map; what lies in two chunks counts twice. */
+	private static Map<String, Integer> kinds(NativeWorld w) {
+		Protos p = new Protos(w);
+		Map<String, Integer> all = new TreeMap<>();
+
+		for (int s = 0; s < p.surfaces.size(); s++) {
+			for (int x = -400; x < 400; x++) {
+				for (int z = -400; z < 400; z++) {
+					for (ChunkData.Entity e : w.queryChunk(s, x, z).entities) {
+						String kind = p.entity(e.proto()).name();
+
+						if (!kind.endsWith("-spawner") && !kind.endsWith("-worm-turret")) {
+							all.merge(kind, 1, Integer::sum);
+						}
+					}
+				}
+			}
+		}
+
+		return all;
 	}
 
 	private static Set<String> stand(NativeWorld w) {
@@ -639,18 +796,6 @@ public final class RenamedWorldTest implements FabricClientGameTest {
 				Files.copy(p, q);
 			}
 		}
-	}
-
-	private static Map<String, Long> sizes(Path in) throws IOException {
-		Map<String, Long> all = new TreeMap<>();
-
-		try (Stream<Path> walk = Files.walk(in)) {
-			for (Path p : walk.filter(Files::isRegularFile).toList()) {
-				all.put(in.relativize(p).toString(), Files.size(p));
-			}
-		}
-
-		return all;
 	}
 
 	private <T> T host(Function<MinecraftServer, T> f) {

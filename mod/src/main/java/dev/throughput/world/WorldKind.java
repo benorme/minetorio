@@ -83,6 +83,13 @@ public record WorldKind(Kind kind, @Nullable String save, long played, long copi
 		}
 	}
 
+	public static final String LATER = "This world was made with a later version of Throughput, which this one cannot go on with.";
+
+	/** Whether this version lays fields of ore as they were begun there. If not, they would go on elsewhere. */
+	public boolean known() {
+		return this.land >= 0 && this.land <= Layout.LAND_NEWEST;
+	}
+
 	/** Whether the land of a world is ours, by what Minecraft itself keeps of it. */
 	private static boolean flat(Path world) {
 		Path file = world.resolve("data").resolve("minecraft").resolve("world_gen_settings.dat");
@@ -137,9 +144,8 @@ public record WorldKind(Kind kind, @Nullable String save, long played, long copi
 
 		now = said != null ? said : read(world);
 
-		if (now.land < 0 || now.land > Layout.LAND_NEWEST) {
-			// Its fields would go on elsewhere than they began.
-			throw new IllegalStateException("This world was made with a later version of Throughput, which this one cannot go on with");
+		if (!now.known()) {
+			throw new IllegalStateException(LATER);
 		}
 	}
 

@@ -704,14 +704,21 @@ fn drops_line_up_behind_what_is_ahead() {
         let new = net.items(at.seg, 0, 256).find(|i| i.payload == payload(2)).map(|i| i.pos);
         assert_eq!(new, want, "{items:?}");
     }
-    // A floor may come before the usual distance.
-    let mut net = BeltNet::new();
-    let v = chain(&mut net, 1, 256, 8, false);
-    put(&mut net, v[0], 140, 1);
-    let at = net.locate(v[0], 128);
-    assert!(net.wait(at.seg, WaitKind::Gap { pos: at.pos, floor: 77 }, 7));
-    assert!(!net.drop_near(at.seg, at.pos, 77, payload(2)));
-    assert!(net.drop_near(at.seg, at.pos, 76, payload(2)));
+    // Past the mouth of a tunnel, here at 100: right at the mouth, however near the next is, or not at all.
+    for (items, want) in [(&[][..], true), (&[101], true), (&[140, 99], true), (&[100], false), (&[164, 100], false)] {
+        let mut net = BeltNet::new();
+        let v = chain(&mut net, 1, 256, 8, false);
+        items.iter().for_each(|p| net.seed_item(v[0], *p, payload(1)).unwrap());
+        net.commit();
+        let at = net.locate(v[0], 128);
+        assert_eq!(net.wait(at.seg, WaitKind::Gap { pos: at.pos, floor: 100 }, 7), !want, "{items:?}");
+        assert_eq!(net.drop_near(at.seg, at.pos, 100, payload(2)), want, "{items:?}");
+        let new = net.items(at.seg, 0, 256).find(|i| i.payload == payload(2)).map(|i| i.pos);
+        assert_eq!(new, want.then_some(100), "{items:?}");
+        if !want {
+            assert_eq!(net.tick(), [7], "the mouth is free again: {items:?}");
+        }
+    }
     // The waiter is told when the lane has moved on.
     let mut net = BeltNet::new();
     let v = chain(&mut net, 1, 256, 8, false);

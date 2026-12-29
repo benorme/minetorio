@@ -5,7 +5,7 @@
 //! it crosses unchanged. The constants below only name its tags. Tests check
 //! them against `tp-sim`, `include/throughput.h` and `mod/.../nat/Layout.java`.
 
-pub const ABI_VERSION: u32 = 65;
+pub const ABI_VERSION: u32 = 81;
 
 // ---- return codes (>= 0 is success, usually a byte count) ----
 pub const OK: i32 = 0;
@@ -162,6 +162,13 @@ pub const NO_ITEM: u16 = u16::MAX;
 pub const MAX_VIEWS: usize = 4;
 /// Larger radii, in chunks, are cut to this.
 pub const MAX_NEAR: u16 = 16;
+
+// ---- what is planned in a chunk ----
+// What is to be built there and what is to be taken away: two lists, each a count u32 and its
+// records, the first of PLANNED, the second of entity ids u32. A thing is in every chunk it touches.
+// PLANNED: an ENTITY whose id is that of the ghost, then item u16 (what builds it), recipe u16
+// (what it is to make, or 0xFFFF), force u8. Packed: 23 bytes.
+pub const PLANNED: usize = 23;
 
 // ---- chunk query ----
 // 1024 tile ids u16, row-major (z * 32 + x); then five lists, each a count u32
@@ -551,6 +558,8 @@ pub const EV_GHOST_REMOVED: u8 = 61;
 pub const EV_DECONSTRUCT_MARKED: u8 = 62;
 /// robot, then cargo, each item u16, quality u8, count u32
 pub const EV_ROBOT_LOST: u8 = 63;
+/// surface u16, cx i32, cz i32: `tp_query_planned` has another answer. Once in a tick at most.
+pub const EV_PLANS_CHANGED: u8 = 64;
 // --- rail ---
 /// entity u32, state u8: 0 closed, 1 shut by its wires, 2 reserved, 3 some ways open, 4 open
 pub const EV_SIGNAL_CHANGED: u8 = 70;
@@ -694,6 +703,8 @@ pub const AC_SET_COMBINATOR: u8 = 43;
 pub const AC_SET_DEVICE: u8 = 44;
 /// entity u32, on u8 (bool)
 pub const AC_SET_FILTERING: u8 = 45;
+/// from u32, to u32
+pub const AC_COPY_SETTINGS: u8 = 46;
 // --- fluids ---
 /// entity u32, fluid u16 (0xFFFF for any)
 pub const AC_SET_PUMP_FILTER: u8 = 50;
@@ -835,6 +846,11 @@ pub const TABLE_ITEMS: u32 = 1;
 /// filter_slots u16, mask u64 (the ground it cannot stand on, see TABLE_TILES),
 /// speed u16 (of a belt, 1/256 tile a tick, else 0), points u8 (where an arrow on
 /// one that faces north points, in sixteenths; 255 = it has no front),
+/// group u16 (things of one group and size are built straight over each other,
+/// 0 = it is in none), turns_over u8 (by how many quarters to the right it may be
+/// turned by building the same thing over it, a bit for each; bit 0 is never set),
+/// gives u16, given u16 (the item, and how many of it, one gets for taking it away;
+/// 65535 = none),
 /// from_x i16, from_z i16, to_x i16, to_z i16 (1/256 tile from the middle of one
 /// that faces north: where an arm takes from and where it puts down, else 0),
 /// under u8 (tiles to the other end of what goes on under the ground, at most;
@@ -931,6 +947,8 @@ pub const PF_FACES: u8 = 8;
 pub const PF_TURNS: u8 = 16;
 /// It belongs in the supply area of a pole: it takes electricity or gives some.
 pub const PF_WIRED: u8 = 32;
+/// Track that stands on pillars.
+pub const PF_HIGH: u8 = 64;
 
 pub const IF_FUEL: u8 = 1;
 pub const IF_MODULE: u8 = 2;

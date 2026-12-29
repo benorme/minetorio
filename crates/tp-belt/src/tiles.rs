@@ -9,6 +9,7 @@
 use crate::geom::*;
 use crate::{BeltNet, LineDesc, LineId, SplitterConfig, SplitterId};
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use tp_base::{Dir, EntityId, Hasher64, Reader, SnapError, Snapshot, StateHash, SurfaceId, Writer};
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -62,7 +63,32 @@ pub struct TileBuilder {
     nodes: Vec<Node>,
     free: Vec<u32>,
     at: HashMap<Tile, u32>,
-    by_entity: HashMap<u32, u32>,
+    by_entity: HashMap<u32, u32, BuildHasherDefault<ById>>,
+}
+
+/// Entity numbers are small and all different, and they are looked up for every arm
+/// over a belt in every tick: one multiplication spreads them well enough.
+#[derive(Default)]
+struct ById(u64);
+impl Hasher for ById {
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|&b| self.write_u32(b as u32));
+    }
+    fn write_u32(&mut self, n: u32) {
+        self.0 = (self.0.rotate_left(5) ^ n as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+/// How a piece lies, for whoever follows an item over it.
+#[derive(Clone, Copy, Debug)]
+pub struct Lie {
+    pub shape: BeltShape,
+    pub splitter: bool,
+    /// An entrance with an exit.
+    pub buried: bool,
 }
 
 const SIDES: [Dir; 4] = [Dir::N, Dir::E, Dir::S, Dir::W];
@@ -180,6 +206,10 @@ impl TileBuilder {
     /// together, until another exit appears. `lines` leaves them out.
     pub fn stub(&self, entity: EntityId) -> Option<[LineId; 2]> {
         self.by_entity.get(&entity.0).map(|&i| self.nodes[i as usize].stub).filter(|s| s[0].is_some())
+    }
+    pub fn lie(&self, entity: EntityId) -> Option<Lie> {
+        let n = &self.nodes[*self.by_entity.get(&entity.0)? as usize];
+        Some(Lie { shape: n.shape, splitter: n.splitter.is_some(), buried: n.lines[2].is_some() })
     }
     pub fn shape(&self, entity: EntityId) -> Option<BeltShape> {
         self.by_entity.get(&entity.0).map(|&i| self.nodes[i as usize].shape)

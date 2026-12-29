@@ -81,9 +81,18 @@ public final class Protos {
 		}
 	}
 
-	/** {@code entityClass} is a {@code Layout.CLASS_*}; {@code variant} a {@code Layout.BELT_*} for belts, {@code speed} theirs in 1/256 tile a tick. */
+	/**
+	 * {@code entityClass} is a {@code Layout.CLASS_*}; {@code variant} a {@code Layout.BELT_*} for belts, {@code speed} theirs in 1/256 tile a tick.
+	 * {@code group} and {@code turnsOver} say what it may be built straight over, see {@link Over}. {@code given} is how many of the item
+	 * {@code gives} one gets for it.
+	 */
 	public record EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories,
-			int variant, int filterSlots, long mask, int speed, int points, Around around) {
+			int variant, int filterSlots, long mask, int speed, int points, int group, int turnsOver, int gives, int given, Around around) {
+		public EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories,
+				int variant, int filterSlots, long mask, int speed, int points, Around around) {
+			this(name, w, h, height, flags, entityClass, moduleSlots, categories, variant, filterSlots, mask, speed, points, 0, 0, -1, 0, around);
+		}
+
 		public EntityProto(String name, int w, int h, int height, int flags, int entityClass, int moduleSlots, long categories,
 				int variant, int filterSlots, long mask, int speed, int points) {
 			this(name, w, h, height, flags, entityClass, moduleSlots, categories, variant, filterSlots, mask, speed, points, Around.NONE);
@@ -213,7 +222,9 @@ public final class Protos {
 		this.entities = rows(w.protoTable(Layout.TABLE_ENTITIES), (n, s) -> new EntityProto(n, u8(s, 0), u8(s, 1), u8(s, 2), u8(s, 3), u8(s, 4),
 				Short.toUnsignedInt(s.get(Layout.U16, 5)), s.get(Layout.I64, 7), u8(s, 15), Short.toUnsignedInt(s.get(Layout.U16, 16)), mask(s, 18),
 				s.byteSize() < 28 ? 0 : Short.toUnsignedInt(s.get(Layout.U16, 26)),
-				s.byteSize() < 29 || u8(s, 28) == 0xFF ? -1 : u8(s, 28), Around.read(s, 29)));
+				s.byteSize() < 29 || u8(s, 28) == 0xFF ? -1 : u8(s, 28), s.byteSize() < 32 ? 0 : Short.toUnsignedInt(s.get(Layout.U16, 29)),
+				s.byteSize() < 32 ? 0 : u8(s, 31), s.byteSize() < 36 ? -1 : id16(s, 32), s.byteSize() < 36 ? 0 : Short.toUnsignedInt(s.get(Layout.U16, 34)),
+				Around.read(s, 36)));
 		this.surfaces = rows(w.protoTable(Layout.TABLE_SURFACES), (n, s) -> new SurfaceProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4),
 				s.get(Layout.I32, 8), s.get(Layout.I32, 12)));
 		this.fluids = rows(w.protoTable(Layout.TABLE_FLUIDS), (n, s) -> new FluidProto(n, s.get(Layout.I32, 0), s.get(Layout.I32, 4)));

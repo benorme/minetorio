@@ -731,6 +731,7 @@ def arms(d):
             yield s.done()
     yield from arms_told(d)
     yield from arms_elsewhere(d)
+    yield from arms_after_arms(d)
     yield from bare_ground(d)
 
 
@@ -979,6 +980,86 @@ def arms_elsewhere(d):
         s.wrong = (a, {"q": "uncommon"}) if tile == "lava" else (c, {"holds": [["copper-plate", 100]]})
         yield s.done()
 
+    # What stands there takes nothing in, or nothing of this: does the arm take one all the same?
+    for thing, y in (("stone-wall", 0), ("medium-electric-pole", 0), ("pipe", 0), ("inserter", 0), ("straight-rail", 0), ("stone-furnace", 0), ("solar-panel", -1), ("lab", -1)):
+        s = Scene(d, "arm-before-%s" % thing, 4, "arm", "inserter from a chest of plates of copper, %s in front of it" % plain(thing))
+        c = s.chest(0, 0, "copper-plate", name="in")
+        s.arm(1, 0, W, "inserter", name="arm", look=600)
+        s.put(thing, 2, y, name="before")
+        s.wrong = (c, {"holds": [["iron-plate", 100]]})
+        yield s.done()
+
+
+def arms_after_arms(d):
+    """One arm lays onto a belt that backs up, and another takes in the same place: what it gets hangs on when each of them looks."""
+    # As it stands in many a factory: a tunnel from a wagon to the machines behind the first row.
+    for into in ("chests", "machines"):
+        s = Scene(d, "arm-tunnel-cell-%s" % into, 4, "arm", "a bulk inserter feeds a tunnel, arms take at its entry and at its end, into %s" % into, bonus="save")
+        s.chest(0, 0, "copper-plate", name="in")
+        s.arm(1, 0, W, "bulk-inserter", name="feeder", look=600)
+        s.put("express-underground-belt", 2, 0, E, type="input")
+        s.put("express-underground-belt", 7, 0, E, type="output")
+        a = s.arm(2, -2, S, "long-handed-inserter", name="arm", look=600)
+        s.arm(7, -2, S, "long-handed-inserter", name="far", look=600)
+        s.arm(6, 0, E, "bulk-inserter", name="near", look=600)
+        if into == "machines":
+            for name, x, y in (("arm", 1, -5), ("far", 5, -5), ("near", 3, -1)):
+                s.put("assembling-machine-3", x, y, recipe="copper-cable", modules=[["speed-module", 4]], name="made-" + name)
+            for name, x, y, frm in (("arm", 1, -6, S), ("far", 6, -6, S), ("near", 4, 2, N)):
+                s.arm(x, y, frm, "bulk-inserter")
+                s.chest(x, y - 1 if frm == S else y + 1, name="out-" + name)
+        else:
+            for name, x, y in (("arm", 2, -4), ("far", 7, -4), ("near", 5, 0)):
+                s.chest(x, y, name="out-" + name)
+        s.wrong = (a, {"q": "uncommon"})
+        yield s.done()
+
+    # And one thing after another different from that.
+    usual = {"place": "entry", "belt": BELTS[2], "feeder": "bulk-inserter", "taker": "long-handed-inserter", "side": "left"}
+    others = [("belt", BELTS[0]), ("belt", BELTS[1]), ("feeder", "inserter"), ("feeder", "fast-inserter"),
+              ("taker", "inserter"), ("taker", "fast-inserter"), ("taker", "bulk-inserter"), ("side", "right")]
+    cases = [{**usual, "place": place, k: v} for place in ("entry", "exit", "belt") for k, v in [("place", place)] + others if place != "exit" or k in ("place", "taker", "side")]
+    for c in cases:
+        name = "arm-after-arm-%s-%s" % (c["place"], c["taker"]) + "".join("-" + c[k] for k in ("belt", "feeder", "side") if c[k] != usual[k])
+        where = {"belt": "a plain %s", "entry": "the entry of a tunnel of %s", "exit": "the exit of a tunnel of %s"}[c["place"]] % plain(c["belt"])
+        s = Scene(d, name, 4, "arm", "%s takes at the %s of %s where a %s lays, and the belt backs up" % (plain(c["taker"]), c["side"], where, plain(c["feeder"])),
+                  ticks=(600, MINUTE), bonus="save")
+        s.chest(-2, 0, "copper-plate", name="in")
+        s.arm(-1, 0, W, c["feeder"], name="feeder", look=600)
+        under = c["belt"].replace("transport-belt", "underground-belt")
+        if c["place"] == "entry":
+            s.put(under, 0, 0, E, type="input")
+            s.put(under, 4, 0, E, type="output")
+        elif c["place"] == "exit":
+            s.put(under, -4, 0, E, type="input")
+            s.put(under, 0, 0, E, type="output")
+            s.belt(1, 0, E, 4, c["belt"])
+        else:
+            s.belt(0, 0, E, 5, c["belt"])
+        up, reach = (-1, S) if c["side"] == "left" else (1, N), 2 if c["taker"].startswith("long") else 1
+        a = s.arm(0, up[0] * reach, up[1], c["taker"], name="arm", look=600)
+        s.chest(0, up[0] * reach * 2)
+        s.arm(5, 0, W, "bulk-inserter", name="last", look=600)
+        s.chest(6, 0, name="end")
+        s.wrong = (a, {"q": "uncommon"})
+        yield s.done()
+
+    # A splitter right before the tunnels: the arm lays on it, others take where its pieces come to the mouths.
+    s = Scene(d, "arm-after-arm-splitter-entry", 4, "arm", "a bulk inserter lays on an express splitter with a tunnel at each of its ends, a long-handed inserter takes at one entry",
+              ticks=(600, MINUTE), bonus="save")
+    s.chest(-2, 0, "copper-plate", name="in")
+    s.arm(-1, 0, W, "bulk-inserter", name="feeder", look=600)
+    s.put("express-splitter", 0, 0, E)
+    for y in (0, 1):
+        s.put("express-underground-belt", 1, y, E, type="input")
+        s.put("express-underground-belt", 5, y, E, type="output")
+        s.arm(6, y, W, "bulk-inserter", name="last-%d" % y, look=600)
+        s.chest(7, y, name="end-%d" % y)
+    a = s.arm(1, -2, S, "long-handed-inserter", name="arm", look=600)
+    s.chest(1, -4)
+    s.wrong = (a, {"q": "uncommon"})
+    yield s.done()
+
 
 def bare_ground(d):
     """Nothing in front of the arm: it lays its pieces on the ground."""
@@ -1137,8 +1218,9 @@ def join_tank(s, x, y, way, fluid=None, amount=0, name=None, **more):
     return join_tanks(s, [(x, y, way, fluid, amount, name, more)])[0]
 
 
-def fluid_machine(d, what, recipe, *, modules=(), tag="", held=None, bonus=None, about=None, look=900, emptied=True):
-    """A machine with a full tank for every fluid it needs, an empty one for each it makes, and chests with arms."""
+def fluid_machine(d, what, recipe, *, modules=(), tag="", held=None, little=None, bonus=None, about=None, look=900, emptied=True):
+    """A machine with a full tank for every fluid it needs, an empty one for each it makes, and chests with arms.
+    `held`: what is in the tanks of its products; `little`: how much there is of a fluid, if not a full tank."""
     s = Scene(d, "%s-%s-%s%s" % ("fluid" if emptied else "unemptied", what, recipe, tag), 5, "fluid",
               about or plain("%s: %s" % (what, recipe)) + (", with " + with_modules(modules) if modules else "")
               + ("" if emptied else ", and nobody takes away its solid goods"), bonus=bonus)
@@ -1153,14 +1235,16 @@ def fluid_machine(d, what, recipe, *, modules=(), tag="", held=None, bonus=None,
     m = s.put(what, 0, 0, name="machine", recipe=recipe, modules=list(modules) or None)
     needs, gives = d.recipe(recipe)
     ins, outs = openings(d, what, "input"), openings(d, what, "output")
-    # A machine takes some crafts ahead; ours does so when it runs short, the game in every tick. What it makes
+    # A machine takes some crafts ahead; ours fills up at every craft, the game in every tick. What it makes
     # may just have left it or not yet.
     spare = s.head["spare"] = {}
     wanted = []
     for fluid, box, f in fluids_of(needs, len(ins)):
-        spare["in " + fluid] = f["amount"] * (f["fluidbox_multiplier"] + 1 if "fluidbox_multiplier" in f else 4)
+        # What a box holds that is a piece of the pipe is in the pipe, and it takes nothing ahead.
+        ahead = 1 if what == "electromagnetic-plant" else f["fluidbox_multiplier"] + 1 if "fluidbox_multiplier" in f else 4
+        spare["in " + fluid] = f["amount"] * ahead
         spare[fluid] = f["amount"]
-        wanted.append((*ins[box], fluid, 25000, "in " + fluid, {"look": look}))
+        wanted.append((*ins[box], fluid, (little or {}).get(fluid, 25000), "in " + fluid, {"look": look}))
     for fluid, box, f in fluids_of(gives, len(outs)):
         spare["out " + fluid] = spare[fluid] = f["amount"]
         full = (held or {}).get(fluid, 0)
@@ -1187,6 +1271,8 @@ def fluid_machine(d, what, recipe, *, modules=(), tag="", held=None, bonus=None,
         s.wrong = (m, {"recipe": None})
     if held:
         s.wrong = (next(t for t in tanks if t["name"][4:] in held), {"fluid": [*held, 1000]})
+    if little:
+        s.wrong = (next(t for t in tanks if t["name"][3:] in little), {"fluid": [*little, 1000]})
     return s.done()
 
 
@@ -1197,7 +1283,7 @@ def fluids(d):
                                " solid-fuel-from-light-oil solid-fuel-from-petroleum-gas thruster-fuel holmium-solution ice-melting acid-neutralisation"),
             ("foundry", "iron-ore-melting copper-ore-melting molten-iron-from-lava casting-iron casting-copper-cable casting-low-density-structure"
                         " concrete-from-molten-iron"),
-            ("cryogenic-plant", "fluoroketone sulfur fluoroketone-cooling cryogenic-science-pack fusion-power-cell"),
+            ("cryogenic-plant", "ammonia-rocket-fuel lithium solid-fuel-from-ammonia fluoroketone sulfur fluoroketone-cooling cryogenic-science-pack fusion-power-cell"),
             ("electromagnetic-plant", "processing-unit electrolyte superconductor supercapacitor quantum-processor"),
             ("assembling-machine-2", "concrete electric-engine-unit"),
             ("assembling-machine-3", "processing-unit rocket-fuel")):
@@ -1210,6 +1296,11 @@ def fluids(d):
     yield fluid_machine(d, "chemical-plant", "heavy-oil-cracking", modules=more, tag="+prod3")
     for recipe in ("molten-iron-from-lava", "casting-iron"):
         yield fluid_machine(d, "foundry", recipe, emptied=False)
+    # Their boxes are a piece of the pipe: what is anywhere in it counts, and so does the room there is.
+    yield fluid_machine(d, "electromagnetic-plant", "superconductor", tag="-little-light-oil", little={"light-oil": 23},
+                        about="electromagnetic plant: superconductor, with 23 of light oil in a whole tank")
+    yield fluid_machine(d, "electromagnetic-plant", "electrolyte", tag="-full-electrolyte", held={"electrolyte": 24900},
+                        about="electromagnetic plant: electrolyte, and its pipe is nearly full")
     # One product has nowhere to go.
     for fluid in ("heavy-oil", "petroleum-gas"):
         yield fluid_machine(d, "oil-refinery", "advanced-oil-processing", tag="-full-" + fluid, held={fluid: 24900},
@@ -1273,7 +1364,9 @@ def pipes(d):
     # One plant melts ice, three crack oil with the water and would need more than twice as much.
     for tag, about, gap in (("near", "side by side", 1), ("far", "with ten pipes between", 11)):
         s = Scene(d, "pipe-users-" + tag, 5, "fluid", "three plants share too little water, " + about)
-        s.head["spare"] = {"heavy-oil": 40, "water": 30, "light-oil": 30, **{"heavy " + k: 160 for k in "abc"}, **{"light " + k: 30 for k in "abc"}}
+        # A plant keeps four crafts of 40 in its own box, which the game fills all the time and ours at every craft;
+        # and one of them may be a craft ahead.
+        s.head["spare"] = {"heavy-oil": 40, "water": 30, "light-oil": 30, **{"heavy " + k: 200 for k in "abc"}, **{"light " + k: 30 for k in "abc"}}
         m = s.put("chemical-plant", -4, -5, recipe="ice-melting")
         s.arm(-5, -5, W, "fast-inserter")
         s.chest(-6, -5, "ice", name="in-ice")

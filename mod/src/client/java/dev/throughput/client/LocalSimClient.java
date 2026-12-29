@@ -6,6 +6,7 @@ import dev.throughput.nat.ForceDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
+import dev.throughput.nat.Planned;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.Seen;
 import dev.throughput.nat.SectionFrame;
@@ -20,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import org.jspecify.annotations.Nullable;
 
@@ -95,12 +97,15 @@ final class LocalSimClient implements SimClient {
 		return w != null && w.known && w.detail == null;
 	}
 
+	/** {@code kind} is that of a wire, or {@link #SETTINGS}. */
 	private record Pair(int kind, int from, int to) {
 	}
 
-	/** One pair of ends somebody with a wire in hand is looking at. */
+	private static final int SETTINGS = -1;
+
+	/** What was asked last of two entities somebody is looking at. */
 	private static final class Ends {
-		volatile @Nullable WireAnswer answer;
+		volatile @Nullable Object answer;
 		volatile boolean pending;
 		volatile long asked;
 		volatile long read;
@@ -110,14 +115,27 @@ final class LocalSimClient implements SimClient {
 
 	@Override
 	public @Nullable WireAnswer wiring(int kind, int from, int to) {
+		return (WireAnswer) ask(new Pair(kind, from, to), () -> new WireAnswer(this.host.wiring(kind, from, to)));
+	}
+
+	@Override
+	public @Nullable Copies copying(int from, int to) {
+		return (Copies) ask(new Pair(SETTINGS, from, to), () -> switch (this.host.copying(from, to)) {
+		case 1 -> Copies.SOMETHING;
+		case 0 -> Copies.NOTHING;
+		default -> Copies.GONE;
+		});
+	}
+
+	private @Nullable Object ask(Pair pair, Supplier<Object> read) {
 		long now = System.nanoTime();
-		Ends e = this.ends.computeIfAbsent(new Pair(kind, from, to), k -> new Ends());
+		Ends e = this.ends.computeIfAbsent(pair, k -> new Ends());
 		e.asked = now;
 
 		if (!e.pending && (e.answer == null || now - e.read > REFRESH) && !this.reader.isShutdown()) {
 			e.pending = true;
 			this.reader.execute(() -> {
-				e.answer = new WireAnswer(this.host.wiring(kind, from, to));
+				e.answer = read.get();
 				e.read = System.nanoTime();
 				e.pending = false;
 				this.ends.values().removeIf(o -> System.nanoTime() - o.asked > FORGET);
@@ -186,6 +204,11 @@ final class LocalSimClient implements SimClient {
 	@Override
 	public Statics bare(int surface, int cx, int cz) {
 		return statics(this.host.bare(surface, cx, cz));
+	}
+
+	@Override
+	public Planned planned(int surface, int cx, int cz) {
+		return this.host.planned(surface, cx, cz);
 	}
 
 	@Override

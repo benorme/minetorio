@@ -2,10 +2,12 @@ package dev.throughput.test;
 
 import dev.throughput.Throughput;
 import dev.throughput.client.AltView;
+import dev.throughput.client.Interaction;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.render.AltIcons;
 import dev.throughput.client.render.Distance;
 import dev.throughput.client.render.DynamicRenderer;
+import dev.throughput.nat.ChunkData;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Marks;
 import dev.throughput.nat.Protos;
@@ -13,6 +15,9 @@ import dev.throughput.sim.Action;
 import dev.throughput.sim.SimHost;
 import dev.throughput.world.Scale;
 import dev.throughput.world.Surfaces;
+import dev.throughput.world.Tiles;
+import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import java.io.File;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
@@ -20,6 +25,7 @@ import java.lang.management.ThreadMXBean;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -36,6 +42,7 @@ import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
@@ -54,6 +61,8 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
  * With {@code -Palt=true} each of those places is measured and photographed without the Alt view, with it, and without again,
  * and the pictures are not handed to the screen, which would hold them up. {@code -Pgrades=true} gives what stands
  * there better qualities first.
+ * {@code -Phand=true} measures what a thing in the hand costs against an empty one, where the factory is densest: standing still and
+ * walking on, turn about.
  */
 public final class ViewCost implements ClientModInitializer {
 	/** Where to look from: tiles, blocks above the ground, degrees down. */
@@ -74,6 +83,16 @@ public final class ViewCost implements ClientModInitializer {
 	private static final String LOOK = System.getProperty("throughput.view.look");
 	private static final boolean ALT = Boolean.getBoolean("throughput.view.alt");
 	private static final boolean GRADES = Boolean.getBoolean("throughput.view.grades");
+	private static final String IN_HAND = System.getProperty("throughput.view.hand", "false");
+	private static final boolean HAND = !IN_HAND.equals("false");
+	private static final String[] THINGS = !IN_HAND.equals("true") ? IN_HAND.split(",")
+			: new String[] {"medium-electric-pole", "substation", "roboport", "gun-turret", "assembling-machine-3", "inserter", "underground-belt"};
+	/** Game ticks with a thing or without, how often, how fast one walks in blocks a tick, and how far in tiles. */
+	private static final int GO = 70;
+	private static final int ROUNDS = 3;
+	private static final double WALK = 0.22;
+	private static final int WAY = 24;
+	private static final int EMPTY = 8;
 	/** Pictures from a place, and game ticks from one to the next. */
 	private static final int SERIES = 8;
 	private static final int BETWEEN = 3;
@@ -90,7 +109,17 @@ public final class ViewCost implements ClientModInitializer {
 	private final long[] frames = new long[1 << 16];
 	private final long[] cpu = new long[1 << 16];
 	private final List<Runnable> steps = new ArrayList<>();
+	private final LongArrayList ticks = new LongArrayList();
+	private final Map<String, Took> took = new HashMap<>();
 	private PassTimer pass;
+	private long tickBegan;
+	/** The west end of the free row in the factory, in tiles. */
+	private int rowX;
+	private int rowZ;
+	private boolean walking;
+	private int walked;
+	private int shown;
+	private int clear;
 	private int step;
 	private int wait;
 	private boolean still;
@@ -122,7 +151,14 @@ public final class ViewCost implements ClientModInitializer {
 		// After the mod's own, which counts what the frame before has cost.
 		LevelRenderEvents.COLLECT_SUBMITS.addPhaseOrdering(Event.DEFAULT_PHASE, Throughput.id("view"));
 		LevelRenderEvents.COLLECT_SUBMITS.register(Throughput.id("view"), c -> frame());
-		ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+		// The whole of a tick, with all that the mod does in it.
+		ClientTickEvents.START_CLIENT_TICK.addPhaseOrdering(Throughput.id("view"), Event.DEFAULT_PHASE);
+		ClientTickEvents.START_CLIENT_TICK.register(Throughput.id("view"), mc -> this.tickBegan = System.nanoTime());
+		ClientTickEvents.END_CLIENT_TICK.addPhaseOrdering(Event.DEFAULT_PHASE, Throughput.id("view"));
+		ClientTickEvents.END_CLIENT_TICK.register(Throughput.id("view"), mc -> {
+			this.ticks.add(System.nanoTime() - this.tickBegan);
+			tick(mc);
+		});
 	}
 
 	private void plan(Minecraft mc) {
@@ -132,8 +168,14 @@ public final class ViewCost implements ClientModInitializer {
 			command(mc, "time set noon");
 			command(mc, "weather clear");
 			this.wait = 100;
-			HandsOff.unshown = ALT;
+			HandsOff.unshown = ALT || HAND;
 		});
+
+		if (HAND) {
+			hand(mc);
+			this.steps.add(mc::stop);
+			return;
+		}
 
 		if (LOOK != null) {
 			look(mc);
@@ -182,6 +224,176 @@ public final class ViewCost implements ClientModInitializer {
 		}
 
 		this.steps.add(mc::stop);
+	}
+
+	/** What was timed with a thing in the hand, or with none beside it. */
+	private static final class Took {
+		final LongArrayList cpu = new LongArrayList();
+		final LongArrayList frames = new LongArrayList();
+		final LongArrayList ticks = new LongArrayList();
+		final DoubleArrayList chip = new DoubleArrayList();
+		final DoubleArrayList sim = new DoubleArrayList();
+		String longest = "";
+		long most;
+		int shown;
+		int clear;
+	}
+
+	private void hand(Minecraft mc) {
+		this.steps.add(() -> go(mc, PLACES[4]));
+		this.steps.add(() -> {
+			mc.getSingleplayerServer().submit(this::row).join();
+			go(mc, this.rowX, this.rowZ + 0.5, 4, 50, -90);
+		});
+		this.steps.add(() -> {
+			command(mc, "gamemode creative @a");
+			mc.getSingleplayerServer().submit(() -> {
+				Inventory bag = mc.getSingleplayerServer().getPlayerList().getPlayers().getFirst().getInventory();
+				Protos protos = SimHost.active().protos();
+
+				for (int k = 0; k < THINGS.length; k++) {
+					bag.setItem(k, Throughput.stack(protos, protos.itemId(THINGS[k]), protos.baseQuality, 50));
+				}
+			}).join();
+			this.wait = 40;
+		});
+		this.steps.add(() -> {
+			mc.player.getAbilities().flying = true;
+			mc.player.onUpdateAbilities();
+			mc.player.getInventory().setSelectedSlot(EMPTY);
+			this.wait = 100;
+			this.still = true;
+		});
+
+		for (int round = 0; round < ROUNDS; round++) {
+			for (int k = 0; k < THINGS.length; k++) {
+				for (int part = 0; part < 4; part++) {
+					boolean walks = part > 1;
+					// Turn about which of the two comes first, or what warms up meanwhile would count for one of them.
+					boolean full = (part + round & 1) == 1;
+					int slot = k;
+					int now = round;
+					this.steps.add(() -> {
+						mc.player.getInventory().setSelectedSlot(full ? slot : EMPTY);
+						this.walking = walks;
+						begin();
+						this.ticks.clear();
+						this.shown = this.clear = 0;
+						this.wait = GO;
+					});
+					this.steps.add(() -> {
+						keep(this.took.computeIfAbsent(THINGS[slot] + walks + full, n -> new Took()), now);
+
+						if (now == 0 && full) {
+							shot(mc, "hand " + THINGS[slot] + (walks ? " walking" : ""));
+							this.wait = 20;
+						}
+					});
+				}
+			}
+		}
+
+		this.steps.add(() -> {
+			for (String thing : THINGS) {
+				for (boolean walks : new boolean[] {false, true}) {
+					Took with = this.took.get(thing + walks + true);
+					Took none = this.took.get(thing + walks + false);
+					log("%-36s picture %.3f ms of the processor against %.3f (%+.3f), whole %.3f against %.3f, on the chip %.3f against %.3f; one in a hundred %.2f against %.2f, longest %.2f (%s) against %.2f (%s); %d pictures",
+							thing + (walks ? ", walking" : ", standing"), middle(with.cpu, 0.5), middle(none.cpu, 0.5), middle(with.cpu, 0.5) - middle(none.cpu, 0.5), middle(with.frames, 0.5), middle(none.frames, 0.5),
+							at(with.chip.doubleStream().sorted().toArray(), 0.5), at(none.chip.doubleStream().sorted().toArray(), 0.5), middle(with.cpu, 0.99), middle(none.cpu, 0.99), with.most / 1e6, with.longest,
+							none.most / 1e6, none.longest, with.cpu.size());
+					log("%-36s tick %.3f ms against %.3f (%+.3f), longest %.2f against %.2f; tick of the core %.3f against %.3f; of %d ticks with a shape in %d, clear in %d", "", middle(with.ticks, 0.5),
+							middle(none.ticks, 0.5), middle(with.ticks, 0.5) - middle(none.ticks, 0.5), middle(with.ticks, 0.99999), middle(none.ticks, 0.99999), with.sim.doubleStream().average().orElse(0),
+							none.sim.doubleStream().average().orElse(0), with.ticks.size(), with.shown, with.clear);
+				}
+			}
+		});
+	}
+
+	/** The freest row of tiles in the densest part of the factory that has poles: what is in hand can stand there. Server thread. */
+	private void row() {
+		Protos protos = SimHost.active().protos();
+		Map<Long, Tiles> all = new HashMap<>();
+		int most = 0;
+
+		for (int cz = -20; cz <= 20; cz++) {
+			for (int cx = -20; cx <= 20; cx++) {
+				Tiles t = SimHost.active().read(0, cx, cz);
+				int poles = 0;
+
+				for (ChunkData.Entity e : t.data().entities) {
+					poles += protos.entity(e.proto()).around().areas().stream().anyMatch(a -> a.kind() == Layout.AREA_POWER) ? 1 : 0;
+				}
+
+				if (poles >= 3) {
+					all.put((long) cx << 32 | cz & 0xFFFFFFFFL, t);
+					most = Math.max(most, t.data().entities.length);
+				}
+			}
+		}
+
+		int best = -1;
+		int machines = 0;
+
+		for (var e : all.entrySet()) {
+			int cx = (int) (e.getKey() >> 32);
+			int cz = e.getKey().intValue();
+			int n = e.getValue().data().entities.length;
+
+			for (int z = 0; z < Layout.CHUNK && n >= most * 0.7; z++) {
+				int free = 0;
+
+				for (int x = 0; x < Layout.CHUNK; x++) {
+					free += e.getValue().entity((cx << 5) + x, (cz << 5) + z) == null ? 1 : 0;
+				}
+
+				if (free > best || free == best && n > machines) {
+					best = free;
+					machines = n;
+					this.rowX = (cx << 5) + 1;
+					this.rowZ = (cz << 5) + z;
+				}
+			}
+		}
+
+		log("the row %d, %d, %d of its 32 tiles free, among %d machines; the most in a chunk with poles are %d", this.rowX, this.rowZ, best, machines, most);
+	}
+
+	/** To and fro along the row, or still in its middle, and what is shown meanwhile. */
+	private void walk(Minecraft mc) {
+		if (mc.player.isSpectator()) {
+			return;
+		}
+
+		double way = Scale.blocks(WAY);
+		double at = this.walking ? this.walked++ * WALK % (2 * way) : way / 2;
+		mc.player.setDeltaMovement(0, 0, 0);
+		mc.player.setPos(Scale.blocks(this.rowX) + (at > way ? 2 * way - at : at), Surfaces.PART_Y + 4, Scale.blocks(this.rowZ + 0.5));
+		var ghost = Interaction.ghost(mc);
+		this.shown += ghost != null ? 1 : 0;
+		this.clear += ghost != null && ghost.clear() ? 1 : 0;
+	}
+
+	private void keep(Took to, int round) {
+		for (int i = 0; i < this.count; i++) {
+			to.cpu.add(this.cpu[i]);
+			to.frames.add(this.frames[i]);
+
+			if (this.cpu[i] > to.most) {
+				to.most = this.cpu[i];
+				to.longest = "the " + (i + 1) + ". of go " + (round + 1);
+			}
+		}
+
+		to.ticks.addAll(this.ticks);
+		to.chip.addElements(to.chip.size(), this.pass.sorted());
+		to.sim.add(ThroughputClient.sim().stats().avgTickNanos() / 1e6);
+		to.shown += this.shown;
+		to.clear += this.clear;
+	}
+
+	private static double middle(LongArrayList of, double part) {
+		return at(of.longStream().sorted().mapToDouble(t -> t / 1e6).toArray(), part);
 	}
 
 	private void herds(Minecraft mc) {
@@ -345,13 +557,17 @@ public final class ViewCost implements ClientModInitializer {
 		}
 
 		// The factory's own hour comes back once a second.
-		if ((HERDS != null || LOOK != null) && this.step > 1 && mc.getSingleplayerServer() != null && mc.level != null) {
+		if ((HERDS != null || LOOK != null || HAND) && this.step > 1 && mc.getSingleplayerServer() != null && mc.level != null) {
 			command(mc, "time of throughput:surface_0 set " + this.hour);
 		}
 
 		if (this.flying > 0) {
 			this.flying--;
 			mc.player.setPos(mc.player.getX() + SPEED, mc.player.getY(), mc.player.getZ());
+		}
+
+		if (HAND && (this.rowX | this.rowZ) != 0 && mc.player != null) {
+			walk(mc);
 		}
 
 		if (this.wait > 0) {
@@ -370,7 +586,8 @@ public final class ViewCost implements ClientModInitializer {
 	private static void open(Minecraft mc) {
 		mc.options.pauseOnLostFocus = false;
 
-		if (!mc.gui.hud.isHidden()) {
+		// Without it there is no hand to be seen either.
+		if (!HAND && !mc.gui.hud.isHidden()) {
 			mc.gui.hud.toggle();
 		}
 

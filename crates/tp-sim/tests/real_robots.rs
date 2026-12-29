@@ -102,7 +102,7 @@ fn protos(root: &Json) -> Prototypes {
             };
             let b = v.get("collision_box");
             let edge = |i: usize| (b.at(1).at(i).num().unwrap_or(0.5) - b.at(0).at(i).num().unwrap_or(-0.5)).ceil().max(1.0) as u8;
-            let e = EntityProto { w: edge(0), h: edge(1), solid: true, mask: 0, mined: vec![], fluid_boxes: vec![], data, kind: Default::default(), turns: Default::default() };
+            let e = EntityProto { w: edge(0), h: edge(1), solid: true, mask: 0, mined: vec![], fluid_boxes: vec![], group: 0, data, kind: Default::default(), turns: Default::default() };
             entities.push((name.clone(), e));
         }
     }

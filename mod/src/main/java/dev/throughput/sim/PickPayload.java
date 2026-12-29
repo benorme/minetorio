@@ -29,12 +29,13 @@ import net.minecraft.world.item.ItemStack;
 /**
  * Asks for what builds the thing pointed at: into the hand from wherever in the bag it is, in
  * creative from nowhere, and if there is none the player is told so. {@code entity} is -1 to
- * ask for what lays the floor of a tile, or mines the ore on it.
+ * ask for what lays the floor of a tile, or mines the ore on it; or for {@code item}, if that is not -1, which something planned is built from.
  */
-public record PickPayload(int entity, int surface, int x, int z) implements CustomPacketPayload {
+public record PickPayload(int entity, int surface, int x, int z, int item, int quality) implements CustomPacketPayload {
 	public static final Type<PickPayload> TYPE = new Type<>(Throughput.id("pick"));
 	public static final StreamCodec<RegistryFriendlyByteBuf, PickPayload> CODEC = StreamCodec.composite(ByteBufCodecs.INT, PickPayload::entity,
-			ByteBufCodecs.INT, PickPayload::surface, ByteBufCodecs.INT, PickPayload::x, ByteBufCodecs.INT, PickPayload::z, PickPayload::new);
+			ByteBufCodecs.INT, PickPayload::surface, ByteBufCodecs.INT, PickPayload::x, ByteBufCodecs.INT, PickPayload::z,
+			ByteBufCodecs.INT, PickPayload::item, ByteBufCodecs.INT, PickPayload::quality, PickPayload::new);
 	/** Blocks from which one may ask. Looking gives nothing away, so it is further than one can build. */
 	public static final int FAR = 64;
 
@@ -43,6 +44,15 @@ public record PickPayload(int entity, int surface, int x, int z) implements Cust
 		SimHost host = SimHost.active();
 
 		if (host == null || player.isSpectator()) {
+			return;
+		}
+
+		if (ask.item >= 0) {
+			// It names nothing but what is in the player's own bag, so it matters not where they stand.
+			if (ask.item < host.protos().items.size() && !take(player, host.protos(), List.of(ask.item), ask.quality)) {
+				tell(player, "You have no " + Names.of(Names.Kind.ITEM, host.protos().item(ask.item).name()).getString() + " with you");
+			}
+
 			return;
 		}
 

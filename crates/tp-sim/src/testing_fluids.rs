@@ -15,7 +15,7 @@ fn ports(at: &[(i32, i32, Dir)]) -> Vec<PipePort> {
     at.iter().map(|&(x, y, dir)| PipePort { pos: Pos::new(x * FX / 2, y * FX / 2), dir, underground: 0 }).collect()
 }
 fn fluid_box(units: u64, role: u8, filter: FluidId, at: &[(i32, i32, Dir)]) -> FluidBox {
-    FluidBox { volume: units * FLUID_ONE, role, filter, ports: ports(at) }
+    FluidBox { volume: units * FLUID_ONE, role, filter, through: false, ports: ports(at) }
 }
 
 pub fn protos() -> Prototypes {
@@ -71,7 +71,7 @@ pub fn protos() -> Prototypes {
     let cross = [(0, 0, n), (0, 0, e), (0, 0, s), (0, 0, w)];
     let ent = |name: &str, w: u8, h: u8, fluid_boxes: Vec<FluidBox>, data: EntityData| {
         let mined = vec![Product::plain(ItemId(0), 1)];
-        (name.to_string(), EntityProto { w, h, kind: KindId::NONE, turns: true, solid: true, mask: 1, mined, fluid_boxes, data })
+        (name.to_string(), EntityProto { w, h, kind: KindId::NONE, turns: true, solid: true, mask: 1, mined, fluid_boxes, group: 0, data })
     };
     let mut dive = fluid_box(100, 0, none, &[(0, 0, n), (0, 0, s)]);
     dive.ports[1].underground = 10;
@@ -211,4 +211,26 @@ pub fn pour(w: &mut crate::World, id: EntityId, b: usize, fluid: FluidId, amount
 /// Take fluid straight out of what box `b` of an entity is joined to.
 pub fn drain(w: &mut crate::World, id: EntityId, b: usize, amount: u64) -> u64 {
     w.drain_box(id, b, amount)
+}
+/// All there is of each fluid in pipes, tanks and machines, by its number.
+pub fn all_fluid(w: &crate::World) -> Vec<u64> {
+    let mut sum = vec![0; w.protos.fluids.len()];
+    let net = w.fluid_net();
+    for s in net.segments().map(|s| net.info(s)).filter(|s| s.amount > 0) {
+        sum[s.fluid.idx()] += s.amount;
+    }
+    for i in 0..w.crafters.hot.len() {
+        let (from, n) = w.crafter_tanks(i);
+        let Some(r) = w.protos.recipes.get(w.crafter_recipe(i).idx()) else { continue };
+        let fluids = r.fluids_in.iter().map(|f| f.fluid).chain(r.fluids_out.iter().map(|f| f.fluid));
+        fluids.zip(&w.fluids.data[from..from + n]).for_each(|(f, have)| sum[f.idx()] += have);
+    }
+    sum
+}
+/// Goes on with a world by rules in which other fluid boxes are a piece of their
+/// pipe, as one does that was stored before `form::FLUIDS`.
+pub fn join_anew(w: &mut crate::World, rules: Prototypes) {
+    w.protos = std::sync::Arc::new(rules);
+    w.join_pipes_anew();
+    w.restock();
 }

@@ -10,7 +10,7 @@ mod circuit;
 // --- importer ---
 mod shared;
 
-use crate::control::WireEnd;
+use crate::control::{WireEnd, WireLine};
 use crate::entity::{Class, EntityInfo};
 use crate::job::{ClockId, Clocks};
 use crate::proto::*;
@@ -432,11 +432,13 @@ impl World {
         v
     }
 
-    /// Wire a new pole to those round it.
+    /// Wire a new pole to those round it, as far as it is not wired yet.
     pub(crate) fn auto_wire(&mut self, id: EntityId) {
         let info = *self.ents.info(id).expect("a pole");
         let pole = self.pole_of(id).expect("a pole");
-        for e in self.wires_for(info.surface, info.pos, info.proto, info.quality, id) {
+        let got: Vec<_> = self.copper_ends(id).map(|w| w.b.0).collect();
+        let n = got.len();
+        for e in self.wires_beside(&info, id, got).into_iter().skip(n) {
             let other = self.pole_of(e).expect("a pole");
             self.grid.net.connect(pole, other);
             self.sync_net(self.grid.net.network_of(pole));
@@ -451,7 +453,12 @@ impl World {
     /// in the earlier cell of 2 x 2 tiles comes first, row by row, and in one cell
     /// the newer one. Held against the game's own choice for some 6,800 poles.
     pub fn wires_for(&self, surface: SurfaceId, pos: Pos, proto: EntityProtoId, quality: QualityId, but: EntityId) -> Vec<EntityId> {
-        let (reach, _) = self.protos.pole_reach(proto, quality);
+        self.wires_beside(&EntityInfo { pos, proto, surface, dir: Dir::N, quality, force: ForceId(0) }, but, vec![])
+    }
+    /// The same for one that has a wire to all in `got`: these come first in what it gives back.
+    fn wires_beside(&self, new: &EntityInfo, but: EntityId, mut got: Vec<EntityId>) -> Vec<EntityId> {
+        let (pos, surface) = (new.pos, new.surface);
+        let (reach, _) = self.protos.pole_reach(new.proto, new.quality);
         let r = TileRect::footprint(pos, (1, 1)).grown(reach / FX + 1);
         let mut near = vec![];
         for e in self.surfaces[surface.idx()].poles_near(r) {
@@ -462,14 +469,14 @@ impl World {
             }
         }
         near.sort_unstable();
-        let (net, mut got) = (&self.grid.net, Vec::<EntityId>::with_capacity(tune::AUTO_WIRES));
+        let net = &self.grid.net;
         for (.., std::cmp::Reverse(e)) in near {
+            if got.len() >= tune::AUTO_WIRES {
+                break;
+            }
             let other = self.pole_of(e).expect("a pole");
-            if net.wires(other).count() < tune::AUTO_WIRES && !net.wires(other).any(|p| got.contains(&self.grid.pole_owner[p.idx()])) {
+            if !got.contains(&e) && net.wires(other).count() < tune::AUTO_WIRES && !net.wires(other).any(|p| got.contains(&self.grid.pole_owner[p.idx()])) {
                 got.push(e);
-                if got.len() == tune::AUTO_WIRES {
-                    break;
-                }
             }
         }
         got
@@ -484,7 +491,9 @@ impl World {
     /// cannot, as that wire is what a closed switch is.
     ///
     /// Before the pole is taken off, so a network stays the one it is where it can.
-    pub(crate) fn bridge(&mut self, id: EntityId) {
+    /// Returns the wires it added.
+    pub(crate) fn bridge(&mut self, id: EntityId) -> Vec<WireLine> {
+        let mut added = vec![];
         let lines: Vec<_> = self.wire_ends(id).chain(self.copper_ends(id)).filter(|w| w.b.0 != id).collect();
         for colour in [None, Some(Wire::Red), Some(Wire::Green)] {
             let mut ends: Vec<WireEnd> = lines.iter().filter(|w| w.colour == colour).map(|w| w.b).collect();
@@ -502,12 +511,16 @@ impl World {
                 if full || of_a.contains(&b) || of_a.iter().any(|e| of_b.contains(e)) {
                     continue;
                 }
-                match colour {
-                    None => drop(self.copper_wire(a, b, true, true)),
-                    Some(c) => drop(self.signal_wire(a, b, c, true, true)),
+                let done = match colour {
+                    None => self.copper_wire(a, b, true, true),
+                    Some(c) => self.signal_wire(a, b, c, true, true).is_ok(),
+                };
+                if done {
+                    added.push(WireLine { a, b, colour });
                 }
             }
         }
+        added
     }
 
     /// The other ends of the wires of one colour at an end, but for those at `but`.

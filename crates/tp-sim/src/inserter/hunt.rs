@@ -21,7 +21,9 @@ state_struct! {
         pub(super) reach: i32,
         /// Lane and position on its line of the item it follows.
         lane: u8,
-        /// Which way round the last half turn from pickup to drop went.
+        /// Which way round the hand went from pickup to drop. It comes back the
+        /// same side; whatever it turns over a belt after that is noted here as
+        /// the way it would have come from, for the next half turn.
         pub(super) clockwise: bool,
         at: u16,
         /// The last tick it was looked at, or one item was laid or picked up.
@@ -37,12 +39,33 @@ impl Hunt {
 }
 
 /// Direction and distance of a point from the base.
+#[inline]
 pub(super) fn aim(p: Pos) -> (u32, i32) {
+    // Nearly every arm takes and lays straight ahead of itself.
+    let ahead = |quarter: u32, len: i32| (quarter << 30, len * (TILE / FX));
+    match (p.x, p.y) {
+        (0, y) if y <= 0 => ahead(0, -y),
+        (x, 0) if x > 0 => ahead(1, x),
+        (0, y) => ahead(2, y),
+        (x, 0) => ahead(3, -x),
+        _ => aim_aside(p),
+    }
+}
+fn aim_aside(p: Pos) -> (u32, i32) {
     let (turns, len) = bearing(p);
-    (f2i(turns * 4294967296.0 + 0.5) as u32, f2i(len * (TILE / FX) as f64 + 0.5) as i32)
+    (single(f2i(turns * 4294967296.0 + 0.5) as u32), f2i(len * (TILE / FX) as f64 + 0.5) as i32)
+}
+/// A part of a turn as a number of 24 bits holds it. The original's hand turns in
+/// such numbers, and where it is exactly two steps from an item their rounding
+/// says whether it has it a tick sooner or later (seen over a turbo belt).
+fn single(turn: u32) -> u32 {
+    let n = 8u32.saturating_sub(turn.leading_zeros());
+    let (low, half) = (turn & ((1 << n) - 1), 1 << n >> 1);
+    let up = low > half || low == half && n > 0 && turn >> n & 1 == 1;
+    (turn - low).wrapping_add((up as u32) << n)
 }
 pub(super) fn turn_step(turns_per_tick: f64) -> u32 {
-    f2i(turns_per_tick * 4294967296.0 + 0.5).clamp(1, u32::MAX as i64 / 2) as u32
+    single(f2i(turns_per_tick * 4294967296.0 + 0.5).clamp(1, u32::MAX as i64 / 2) as u32)
 }
 pub(super) fn reach_step(tiles_per_tick: f64) -> i32 {
     f2i(tiles_per_tick * TILE as f64 + 0.5).clamp(1, i32::MAX as i64 / 4) as i32
@@ -86,7 +109,8 @@ pub(super) fn back_ticks(swing: u8, c: &Cold) -> u8 {
 
 /// `from` moved towards `to` by `ticks` (1/65536).
 pub(super) fn moved(from: (u32, i32), to: (u32, i32), clockwise: bool, ticks: u64, c: &Cold) -> (u32, i32) {
-    let most = |step: u64| (step as u128 * ticks as u128 >> 16).min(i64::MAX as u128) as i64;
+    // A step is below 2^32, and no way as long as what this may be cut off at.
+    let most = |step: u64| (step.saturating_mul(ticks) >> 16) as i64;
     let (t, r) = (most(c.turn_step as u64), most(c.reach_step as u64));
     let d = way(from.0, to.0, clockwise).clamp(-t, t);
     (from.0.wrapping_add(d as u32), (from.1 as i64 + (to.1 as i64 - from.1 as i64).clamp(-r, r)) as i32)
@@ -125,15 +149,15 @@ impl World {
         let half = (FX / 2) as f64;
         let lane = if k % 2 == 0 { -tune::LANE_OFFSET } else { tune::LANE_OFFSET } as f64;
         let t = pos as f64 / len;
-        let bend = b.tiles.shape(id).unwrap_or(BeltShape::Straight);
+        // A loader is no piece of the builder's.
+        let (bend, splitter, buried) = b.tiles.lie(id).map_or((BeltShape::Straight, false, false), |l| (l.shape, l.splitter, l.buried));
         let (along, right) = if bend != BeltShape::Straight {
             let m = if bend == BeltShape::FromLeft { 1.0 } else { -1.0 };
             let radius = half + lane * m;
             let (sin, cos) = crate::view::arc(t);
             (half - radius * cos, m * (radius * sin - half))
         } else {
-            let splitter = b.tiles.splitter(id).is_some();
-            let (exit, buried) = (self.is_exit(id), b.tiles.lines(id).is_some_and(|l| l[2].is_some()));
+            let exit = self.is_exit(id);
             let side = if !splitter { 0.0 } else if k & 2 == 0 { -half } else { half };
             let from = if exit || splitter && k >= 4 { 0.0 } else { -half };
             let run = if exit || splitter || buried { half } else { FX as f64 };
@@ -158,7 +182,12 @@ impl World {
         let u = &self.inserters.hunts[i];
         let steps = h.job.length() / CLOCK_ONE;
         let (from, to) = (aim(c.drop), aim(c.pickup));
-        let (angle, reach) = moved(from, to, !u.clockwise, steps.saturating_sub(1) << 16, &c);
+        // Step by step, for the rounding.
+        let (turn, reach) = (c.turn_step as i64, c.reach_step);
+        let (angle, reach) = (1..steps).fold(from, |(a, r), _| {
+            let d = way(a, to.0, !u.clockwise).clamp(-turn, turn);
+            (single(a.wrapping_add(d as u32)), r + (to.1 - r).clamp(-reach, reach))
+        });
         let u = &mut self.inserters.hunts[i];
         (u.angle, u.reach, u.lane) = (angle, reach, NO_LANE);
     }
@@ -235,8 +264,16 @@ impl World {
         } else if u.lane != NO_LANE {
             let k = u.lane as usize;
             let (seg, off, len, _) = line(k);
-            let (lo, hi) = (off + u.at as i32, off + (u.at as i32 + tp_belt::MAX_SPEED as i32).min(len));
-            target = net.items(seg, lo, hi).last().map(|it| (k, seg, it.index, it.pos - off, it.payload));
+            // The one that stood there a tick ago. Another may have been laid in
+            // its place meanwhile, behind it or where it was.
+            let (lo, mut it) = (off + u.at as i32, None);
+            for i in net.items(seg, lo, lo + tp_belt::MAX_SPEED as i32) {
+                it = Some(i);
+                if i.pos - i.velocity == lo {
+                    break;
+                }
+            }
+            target = it.filter(|i| i.pos <= off + len).map(|it| (k, seg, it.index, it.pos - off, it.payload));
             if target.is_none() {
                 // It left the piece. That costs a tick.
                 u.lane = NO_LANE;
@@ -282,18 +319,33 @@ impl World {
             }
             None => aim(c.pickup),
         };
-        // Exactly two steps to turn is near enough and exactly two to reach is
-        // not; both were seen. The slack is for the rounding of earlier steps.
-        let near = |left: i64, one: i64, slack: i64| left <= (one as i128 * step as i128 * tune::ARRIVE as i128 >> 16) as i64 + slack;
-        let there = near(way(from.0, to.0, true).abs(), c.turn_step as i64, 1 << 12)
+        // Exactly two steps to turn is near enough, by the sums of `single`, and
+        // exactly two to reach is not; both were seen.
+        let near = |left: i64, one: i64, slack: i64| left <= (one * step as i64 * tune::ARRIVE as i64 >> 16) + slack;
+        let there = near(way(from.0, to.0, true).abs(), c.turn_step as i64, 0)
             && near((from.1 - to.1).abs() as i64, c.reach_step as i64, -4);
         (u.angle, u.reach) = if there { to } else { moved(from, to, true, step, &c) };
-        u.owed += effort(from, (u.angle, u.reach), 1, &c) as i64 - ((c.draw - c.draw_idle) as u128 * step as u128 >> 16) as i64;
+        u.angle = single(u.angle);
+        let turn = way(from.0, to.0, true);
+        if turn != 0 && !is_half(turn) {
+            u.clockwise = turn < 0;
+        }
+        u.owed += effort(from, (u.angle, u.reach), 1, &c) as i64 - ((c.draw - c.draw_idle) * step >> 16) as i64;
         match target {
-            Some((_, seg, index, _, payload)) if there => {
+            Some((k, seg, index, pos, payload)) if there => {
                 u.lane = NO_LANE;
                 self.inserters.hunts[i] = u;
-                self.belts[s].net.take(seg, index);
+                let World { belts, ents, inserters, laying, .. } = self;
+                let stood = belts[s].net.locate(LineId(h.src[k]), pos).pos;
+                belts[s].net.take(seg, index);
+                // An arm that waits for the room lays in this very tick.
+                belts[s].net.gaps_made(seg, stood, |t| {
+                    let (id, bit) = crate::belts::token::split(t);
+                    let Some((Class::Inserter, k)) = ents.locate(id) else { return false };
+                    inserters.hot[k].waits &= !bit;
+                    ents.enqueue_on(id, laying);
+                    true
+                });
                 let st = stack_of(payload);
                 let h = &mut self.inserters.hot[i];
                 (h.item, h.quality) = (st.item, st.quality);
@@ -351,5 +403,20 @@ impl World {
         if last != [None; 2] {
             self.inserter_wait_target(&h);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn straight_ahead_is_where_the_sums_put_it() {
+        for d in (1..=4 * FX).chain([40 * FX]) {
+            for p in [Pos::new(0, -d), Pos::new(d, 0), Pos::new(0, d), Pos::new(-d, 0)] {
+                assert_eq!(aim(p), aim_aside(p), "{p:?}");
+            }
+        }
+        assert_eq!(aim(Pos::new(0, 0)), aim_aside(Pos::new(0, 0)));
     }
 }

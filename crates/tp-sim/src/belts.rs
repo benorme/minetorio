@@ -99,6 +99,12 @@ pub(crate) fn drop_place(net: &tp_belt::BeltNet, line: u32, at: u16) -> (tp_belt
     (tp_belt::Loc { seg: l.seg, pos: (l.pos + at).clamp(0, net.segment_len(l.seg)) }, floor)
 }
 
+/// Whether a point on a line lies past its end, as it does at a mouth.
+#[inline]
+pub(crate) fn past_mouth(net: &tp_belt::BeltNet, line: u32, at: u16) -> bool {
+    at as i16 as i32 > net.line_desc(LineId(line)).len as i32
+}
+
 fn dot(p: Pos, d: Dir) -> i32 {
     let (x, y) = d.step();
     p.x * x + p.y * y
@@ -382,7 +388,7 @@ impl World {
     // --- the tick --------------------------------------------------------------
 
     pub(crate) fn stage_belts(&mut self) {
-        let World { belts, ents, inserters, drills, crafters, loaders, .. } = self;
+        let World { belts, ents, inserters, drills, crafters, loaders, hunting, laying, .. } = self;
         // The nets of other surfaces stand still, their time too.
         for k in 0..ents.surfaces_in_use().len() {
             let s = ents.surfaces_in_use()[k] as usize;
@@ -391,7 +397,14 @@ impl World {
                 // Tokens of machines that are gone or have moved on are only
                 // hints and do no harm.
                 match ents.locate(id) {
-                    Some((Class::Inserter, i)) => inserters.hot[i].waits &= !bit,
+                    Some((Class::Inserter, i)) => {
+                        let h = &mut inserters.hot[i];
+                        h.waits &= !bit;
+                        if h.hunts() || h.lays() {
+                            ents.enqueue_on(id, if h.hunts() { hunting } else { laying });
+                            continue;
+                        }
+                    }
                     Some((Class::Drill, i)) => drills.hot[i].waits &= !bit,
                     Some((Class::Crafter, i)) => crafters.outlet_woken(i, bit),
                     Some((Class::Loader, i)) => loaders[i].waits &= !bit,

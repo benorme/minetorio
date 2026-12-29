@@ -11,6 +11,8 @@ const LIST: &str = "the list `forms!` in crates/tp-base/src/form.rs";
 
 const SPLIT: &str = "a splitter sends its first piece right, and arms lay on it by turns, so what lies behind it comes sooner or later";
 
+const ARMS: &str = "arms at belts have an order, turn on the way they turned last and by steps of 24 bits, so they come sooner or later and draw a little more or less";
+
 /// What is meant to be different when a scene comes from a file of an older form: files before
 /// this form (`form::X + 1` if those of X differ too), the scene or "" for all, the part of the
 /// world as in `World::sums`, and why.
@@ -51,6 +53,23 @@ const DIFFERENT: &[(u32, &str, &str, &str)] = &[
     (form::FLOORS, "yard.tps", "circ", "so there are more signals"),
     (form::FLOORS, "yard.tps", "robots", "and more that robots carry"),
     (form::FLOORS, "yard.tps", "stats", "and more to be counted"),
+    (form::OVER, "yard.tps", "rules", "the yard has five things more to build, and they are in groups"),
+    (form::OVER, "yard.tps", "circ", "so there are more signals"),
+    (form::OVER, "yard.tps", "robots", "and more that robots carry"),
+    (form::OVER, "yard.tps", "stats", "and more to be counted"),
+    (form::FLUIDS, "pipes.tps", "fluids", "a machine fills from its pipe while it works, and by other amounts"),
+    (form::FLUIDS, "pipes.tps", "pipes", "so other amounts are left in the pipes"),
+    (form::FLUIDS, "pipes.tps", "stats", "and on the way to the machines"),
+    (form::FLUIDS, "pipes.tps", "grid", "so they work, and draw, at other times"),
+    (form::FLUIDS, "pipes.tps", "inserters", ARMS),
+    (form::FLUIDS, "line.tps", "inserters", ARMS),
+    (form::FLUIDS, "line.tps", "grid", ARMS),
+    (form::FLUIDS, "line.tps", "stats", ARMS),
+    (form::FLUIDS, "factory.tps", "inserters", ARMS),
+    (form::FLUIDS, "factory.tps", "grid", ARMS),
+    (form::FLUIDS, "factory.tps", "stats", ARMS),
+    (form::FLUIDS, "flight.tps", "grid", ARMS),
+    (form::FLUIDS, "flight.tps", "stats", ARMS),
 ];
 
 fn all() -> PathBuf {

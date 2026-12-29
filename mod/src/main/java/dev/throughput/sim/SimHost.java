@@ -13,6 +13,7 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Marks;
 import dev.throughput.nat.NativeWorld;
 import dev.throughput.nat.Part;
+import dev.throughput.nat.Planned;
 import dev.throughput.nat.Protos;
 import dev.throughput.nat.SectionFrame;
 import dev.throughput.nat.Seen;
@@ -243,6 +244,15 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 		}
 	}
 
+	/** Opens a stored world as {@link #resume} does and lets it go again. An error says to a player why it does not open. */
+	public static void tried(Path file) throws IOException {
+		try (NativeWorld world = stored(file)) {
+			Throughput.LOG.info("The factory opens, so its world can go on with this version");
+		} catch (IOException e) {
+			throw new IOException(why(String.valueOf(e.getMessage()).replace(file.toString(), "core.tps")), e);
+		}
+	}
+
 	/** Replaces the running world. Call on the server thread. */
 	public static SimHost open(MinecraftServer server, String bundle) throws IOException {
 		// The core's own small world, for tests.
@@ -353,12 +363,12 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 			host.news = List.copyOf(news);
 		} catch (IOException e) {
 			Throughput.LOG.error("Could not resume the factory; its save is left untouched", e);
-			unopened = unopened(String.valueOf(e.getMessage()).replace(file.toString(), "core.tps"));
+			unopened = why(String.valueOf(e.getMessage()).replace(file.toString(), "core.tps"));
 		}
 	}
 
 	/** What a player is told, and what they can do. */
-	private static String unopened(String why) {
+	private static String why(String why) {
 		if (why.contains("newer snapshot version")) {
 			return "The factory in this world was saved by a newer version of Throughput than this one, which cannot open it. Its save is left as it is. To go on with it, put the newer mod file back.";
 		}
@@ -748,15 +758,20 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 		int id = this.players.id(player);
 		int force = forceOf(player);
 
+		Supplier<Handiwork.Book> book = () -> Handiwork.Book.of(this.protos, this.byHand.computeIfAbsent(force, f -> {
+			ForceDetail d = this.world.queryForce(f);
+			return d == null ? Set.of() : d.byHand();
+		}));
+
 		if (ask.what() == HandPayload.MAKE && ask.which() < this.protos.recipes.size()) {
 			wake();
-			Set<Integer> known = this.byHand.computeIfAbsent(force, f -> {
-				ForceDetail d = this.world.queryForce(f);
-				return d == null ? Set.of() : d.byHand();
-			});
-			this.hands.computeIfAbsent(id, k -> new Handiwork()).begin(Handiwork.Book.of(this.protos, known), ask.which(), ask.times(), this.purse.stock(player), handsOf(id));
+			this.hands.computeIfAbsent(id, k -> new Handiwork()).begin(book.get(), ask.which(), ask.times(), this.purse.stock(player), handsOf(id));
 		} else if (ask.what() == HandPayload.DROP && this.hands.containsKey(id)) {
-			this.hands.get(id).end(ask.which(), handsOf(id));
+			if (ask.times() == 0) {
+				this.hands.get(id).end(ask.which(), handsOf(id));
+			} else {
+				this.hands.get(id).less(book.get(), ask.which(), ask.times(), handsOf(id));
+			}
 		}
 
 		show(player, id, force);
@@ -914,6 +929,8 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 		case SimEvent.GhostRemoved g -> {
 		}
 		case SimEvent.DeconstructMarked d -> {
+		}
+		case SimEvent.PlansChanged p -> {
 		}
 		case SimEvent.RobotLost r -> {
 		}
@@ -1124,6 +1141,36 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 		return p != null && inReach(player, d.surface(), d.entity(), p);
 	}
 
+	/** Whether something planned is by the player and is their own side's. */
+	private boolean reaches(ServerPlayer player, int ghost) {
+		int force = forceOf(player);
+		int x = (int) Math.floor(Scale.tiles(player.getX()));
+		int z = (int) Math.floor(Scale.tiles(player.getZ()));
+		int far = (int) Math.ceil(reach(player));
+
+		for (int surface : surfaces(player)) {
+			for (int cz = z - far >> 5; cz <= z + far >> 5; cz++) {
+				for (int cx = x - far >> 5; cx <= x + far >> 5; cx++) {
+					for (Planned.Ghost g : planned(surface, cx, cz).ghosts()) {
+						Protos.EntityProto p = this.protos.entity(g.entity().proto());
+
+						if (g.entity().id() == ghost) {
+							return g.force() == force && p != null && inReach(player, surface, g.entity(), p);
+						}
+					}
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/** Those the player's level has: its own, or that of each of its sheets. */
+	private static int[] surfaces(ServerPlayer player) {
+		int own = Surfaces.of(player.level());
+		return own >= 0 ? new int[] {own} : Surfaces.in(player.level()).stream().mapToInt(Surfaces.Sheet::surface).toArray();
+	}
+
 	/**
 	 * The one way a player changes the sim. Whatever the action carries is taken
 	 * from the player first and held in the ledger until the core has answered;
@@ -1189,6 +1236,19 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 					Layout.AC_SET_PRIORITY, Layout.AC_LAUNCH_ROCKET, Layout.AC_SET_SILO,
 					Layout.AC_SET_SPACE_REQUESTS, Layout.AC_SET_COLLECTOR,
 					Layout.AC_SORT, Layout.AC_FLUSH, Layout.AC_SET_COLOUR -> {
+				if (mayTouch(player, b.getInt())) {
+					send(player, action);
+				}
+			}
+			case Layout.AC_CANCEL_GHOST -> {
+				if (reaches(player, b.getInt())) {
+					send(player, action);
+				}
+			}
+			case Layout.AC_COPY_SETTINGS -> {
+				// The one they come from may be far away by now; the core sees to it that it is their own side's.
+				b.getInt();
+
 				if (mayTouch(player, b.getInt())) {
 					send(player, action);
 				}
@@ -1294,6 +1354,12 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 
 		if (p == null || what.y() <= level.getMinY() || what.y() > level.getMaxY() || Math.abs(dy) > reach(player) || this.protos.surfaces.size() >= Surfaces.MOST
 				|| Math.hypot(Scale.tiles(player.getX()) - what.x() / 256.0, Scale.tiles(player.getZ()) - what.z() / 256.0) > reach(player) + Math.max(p.w(), p.h())) {
+			return;
+		}
+
+		if (p.entityClass() == Layout.CLASS_STOCK) {
+			// Nor does a carriage: there can be no track.
+			player.sendOverlayMessage(Component.literal(reason(Layout.REJECT_NO_TRACK)).withStyle(ChatFormatting.GOLD));
 			return;
 		}
 
@@ -1417,6 +1483,17 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 				}
 			}
 
+			if (cost == null && p.entityClass() == Layout.CLASS_TRACK && p.given() > 0) {
+				// No item places a bend of its own: it is made of as many as one gets for it.
+				int n = this.purse.take(player, p.gives(), quality, p.given(), false);
+
+				if (n == p.given()) {
+					cost = new Ledger.Stack(p.gives(), quality, n);
+				} else if (n > 0) {
+					this.purse.give(this.players.id(player), new Ledger.Stack(p.gives(), quality, n), false);
+				}
+			}
+
 			if (cost == null) {
 				// Their side shows something that is not there, as when a screen closes just as the bag changes.
 				player.containerMenu.sendAllDataToRemote();
@@ -1426,6 +1503,11 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 
 		// The force is not the client's to choose.
 		carry(player, Action.build(surface, proto, x, z, dir, quality, forceOf(player)), cost, false);
+	}
+
+	/** See {@link NativeWorld#queryCopying}. Any thread; may wait for a tick. */
+	public int copying(int from, int to) {
+		return this.world.queryCopying(from, to);
 	}
 
 	/** See {@link NativeWorld#queryWiring}. Any thread; may wait for a tick. */
@@ -1679,6 +1761,11 @@ public final class SimHost implements AutoCloseable, PartBlock.Finder {
 	/** What a force knows; null when there is no such force. */
 	public @Nullable ForceDetail force(int force) {
 		return this.world.queryForce(force);
+	}
+
+	/** What is to be built and taken away in a sim chunk, as the core has it this moment. Any thread; may wait for a tick. */
+	public Planned planned(int surface, int cx, int cz) {
+		return this.world.queryPlanned(surface, cx, cz);
 	}
 
 	/** What the Alt view shows in a sim chunk, or null if that still has the sum {@code known}. */

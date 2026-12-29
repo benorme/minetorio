@@ -272,8 +272,8 @@ public final class HandScreen extends AbstractContainerScreen<InventoryMenu> imp
 			Handiwork.Shown j = jobs.get(i);
 			int job = i;
 			this.ui.icon(i % columns * 18, 20 + i / columns * 18, Icons.recipe(p, j.recipe()), SimScreen.count((long) j.left() * made(p.recipes.get(j.recipe()))),
-					Ui.tip(name(p, j.recipe()) + ", " + j.left() * made(p.recipes.get(j.recipe())) + " to go", "Click to stop; you get back what is not used up"),
-					b -> Hands.ask(HandPayload.DROP, job, 0));
+					Ui.tip(name(p, j.recipe()) + ", " + j.left() * made(p.recipes.get(j.recipe())) + " to go", "Click: one less, right-click: five less, Shift-click: none of it", "You get back what is not used up"),
+					b -> Hands.ask(HandPayload.DROP, job, this.minecraft.hasShiftDown() ? 0 : b == 1 ? 5 : 1));
 		}
 
 		return 24 + Math.ceilDiv(jobs.size(), columns) * 18;

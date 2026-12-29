@@ -93,4 +93,24 @@ class DiveTest {
 		put(PIPE, 3, WEST, 0);
 		assertEquals(3, made(PIPE, 6, EAST).x() >> 8, "what looks the same way lies before it");
 	}
+
+	private int toward(int proto, int x, int dir) {
+		return Dive.toward(new ChunkData.Entity(-1, proto, x * 256 + 128, 128, dir, 0, 0), kind(proto),
+				(tx, tz) -> this.land.stream().filter(o -> o.x() >> 8 == tx && o.z() >> 8 == tz).findFirst().orElse(null), DiveTest::kind);
+	}
+
+	@Test
+	void theSecondEndTurnsToTheFirst() {
+		put(PIPE, 0, WEST, 0);
+
+		for (int dir = NORTH; dir <= WEST; dir += 4) {
+			assertEquals(EAST, toward(PIPE, 6, dir));
+			assertEquals(dir, toward(PIPE, 7, dir), "too far");
+			assertEquals(dir, toward(PIPE, -3, dir), "where the first does not look");
+		}
+
+		put(PIPE, 5, EAST, 0);
+		assertEquals(WEST, toward(PIPE, 3, WEST), "the first has its other end already");
+		assertEquals(NORTH, toward(PIPE, 3, NORTH));
+	}
 }

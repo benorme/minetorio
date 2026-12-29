@@ -524,6 +524,21 @@ pub unsafe extern "C" fn tp_query_chunk(
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn tp_query_planned(
+    w: *mut c_void, surface: u16, cx: i32, cz: i32, buf: *mut u8, cap: u32,
+) -> i32 {
+    code(on_world(w, |h| {
+        chunk_in_range(cx, cz)?;
+        if surface as usize >= h.surfaces.load(Relaxed) {
+            return fail(E_ARG, "no such surface");
+        }
+        let mut data = Writer::default();
+        h.read()?.planned(surface, cx, cz, &mut data);
+        output(&data.buf, buf, cap)
+    }))
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn tp_query_entity(w: *mut c_void, entity: u32, buf: *mut u8, cap: u32) -> i32 {
     code(on_world(w, |h| {
         let data = h.read()?.entity(entity);
@@ -577,6 +592,14 @@ pub unsafe extern "C" fn tp_query_wiring(w: *mut c_void, kind: u32, from: u32, t
         let Some(kind) = u8::try_from(kind).ok().filter(|k| *k <= WIRE_GREEN) else { return fail(E_ARG, "no such wire") };
         let data = h.read()?.wiring(kind, from, to);
         data.map_or_else(|| fail(E_NOT_FOUND, "no such entity"), |d| output(&d, buf, cap))
+    }))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tp_query_copying(w: *mut c_void, from: u32, to: u32) -> i32 {
+    code(on_world(w, |h| {
+        let over = h.read()?.copying(from, to);
+        over.map_or_else(|| fail(E_NOT_FOUND, "no such entity"), |o| Ok(o as i32))
     }))
 }
 

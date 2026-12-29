@@ -397,20 +397,26 @@ The middle of a frame is the middle of what it shows, except for five that stand
 
 **Smoke, steam, dust and sparks of machines.** `gives_off` in `tpmodels/index.json` says for each machine what leaves it, `at` which point of its model in pixels (32 to a
 tile, from the north-west corner of its footprint, to be turned with it), the `size` of a puff at first and at last, in blocks across, how high it `rise`s in blocks, of
-how many `faces` it is (sixteen at the most), the ticks of a puff's `life`, and how many sources may stand `alone` together. `Plumes.java` draws it so:
+how many `faces` it is (thirty-two at the most), the ticks of a puff's `life`, and how many sources may stand `alone` together. `Plumes.java` draws it so:
 
 1. One record for each source, and one draw for all. The list is written when a machine starts, stops or changes its load, six times a second at the most, or when the
    camera has gone eight blocks. In between nothing is done on the processor: the shader (`plume.vsh`) has each puff at an age of its own by the clock. They leave close
    together, swell, slow down, go with a wind that swings slowly, wear thin from their edges and are gone. A `life` must go into the clock's 9,600 ticks; `effects.py --check` asks that.
-2. Smoke, steam and dust are half see-through, so they are drawn after everything solid, and write no depth. Puffs of one source are of one colour, so none has to be
-   sorted. Sparks have hard edges as before.
-3. The nearest 512 sources, none beyond 64 blocks; the further off, the fewer puffs each, though larger ones.
+2. Smoke, steam and dust are half see-through, so they are drawn after everything solid, and write no depth. The furthest source comes first, so black smoke and white
+   steam hide each other as they should. Puffs of one source are of one colour, so those are not sorted. Sparks have hard edges as before.
+3. The nearest 512 sources, none beyond 64 blocks; the further off, the fewer puffs each, though larger ones. **Great ones**, whose puffs end wider than five blocks (steam engine,
+   steam turbine, boiler, heating tower), are seen sixteen times as far as they are wide, up to 160 blocks.
 4. Up to 20 blocks from the player each source gives all it has. From there to 44 blocks the many count: with `n` of a kind within 16 blocks the share of each is
-   `(alone / n)^0.7`, so that a hall of hundreds stays in sight.
+   `(alone / n)^0.7`, so that a hall of hundreds stays in sight. Of the great ones about three in such a circle go on giving all they have, and the rest is gone from 30
+   blocks on: fewer sources, not thinner ones, or there would be nothing massive about them. Which ones stay hangs on where they stand, so none comes or goes as one walks.
+   What they cost is the area they cover, layer upon layer; `COVER` in `Plumes.java` is the limit to that, and above it each has fewer puffs.
+   As a great puff widens every other one goes and the rest take over its density, and what is worn off its rim is not painted: from above that is half the
+   area for the same look. Who looks down from above sees
+   the machines through them.
 5. `dust` hardly climbs: it rolls away on all sides, a block or so. `sparks` stay where they are and turn their pages, one time in five.
 6. Only while it works. One that starts begins with its first puff at the chimney; when one stops, the last puffs still drift off. One that works slowly gives thinner,
    smaller puffs, in four steps; for boilers, engines and turbines that is the part of their output that is wanted. A step counts only once it is clearly left.
-7. Under a roof the puffs go aside below it. Blocks above a source are looked for up to the height it climbs, a few sources at a time, never all in one picture.
+7. Under a roof the puffs go aside below it and do not grow wider than the room. Blocks above a source are looked for up to the height it climbs, a few sources at a time, never all in one picture.
 8. An engine under way has a record of its own in every picture. How old a puff is hangs on the way it has gone, not on the clock, so each stays in the air where the
    engine left it. Cars and tanks have entries too.
 9. What gives off what tells something: dark smoke where fuel burns, steam where there is steam or cold vapour, dust where rock is broken, sparks where hot metal is worked.

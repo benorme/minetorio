@@ -212,21 +212,36 @@ public final class Tiles {
 			return 1;
 		}
 
-		// Curves leave the footprint of their piece: something has to carry them there.
-		if (this.track != null && this.track[at]) {
-			out[0] = Throughput.ORE.defaultBlockState().setValue(PartBlock.LOOK, Look.plain());
-			return 1;
-		}
-
-		return 0;
+		return bend(blockX, blockZ, out);
 	}
 
-	/** The same, but for a machine only: in an ordinary world ore is Minecraft's own. */
+	/** Bends leave the footprint of their piece: something has to carry them there. */
+	private int bend(int blockX, int blockZ, BlockState[] out) {
+		if (!bent(blockX, blockZ)) {
+			return 0;
+		}
+
+		out[0] = Throughput.ORE.defaultBlockState().setValue(PartBlock.LOOK, Look.plain());
+		return 1;
+	}
+
+	/** Whether at a block there is nothing but track that has left the footprint of its piece. */
+	boolean bent(int blockX, int blockZ) {
+		int at = ChunkData.index(Scale.tile(blockX), Scale.tile(blockZ));
+		return this.coverage[at] == 0 && this.track != null && this.track[at];
+	}
+
+	/** Whether the sim has built nothing in the chunk, and nothing reaches into it. */
+	boolean bare() {
+		return this.entities.length == 0 && this.track == null;
+	}
+
+	/** The same as {@link #stack}, but without ore: in an ordinary world that is Minecraft's own. */
 	int machine(int blockX, int blockZ, BlockState[] out) {
 		int i = this.coverage[ChunkData.index(Scale.tile(blockX), Scale.tile(blockZ))];
 
 		if (i == 0) {
-			return 0;
+			return bend(blockX, blockZ, out);
 		}
 
 		ChunkData.Entity e = this.entities[i - 1];

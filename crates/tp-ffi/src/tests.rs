@@ -501,6 +501,7 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (AC_SET_COMBINATOR, ActionKind::SetCombinator { entity: e, params }),
         (AC_SET_DEVICE, ActionKind::SetDevice { entity: e, settings }),
         (AC_SET_FILTERING, ActionKind::SetFiltering { entity: e, on: true }),
+        (AC_COPY_SETTINGS, ActionKind::CopySettings { from: e, to: o }),
         (AC_SET_PUMP_FILTER, ActionKind::SetPumpFilter { entity: e, fluid: FluidId(0x2122) }),
         (AC_FLUSH, ActionKind::Flush { entity: e, slot: ANY_BOX, all: true }),
         (AC_SET_REQUESTS, ActionKind::SetRequests { entity: e, sections }),
@@ -546,6 +547,7 @@ fn later_samples() -> (Vec<(u8, ActionKind)>, Vec<(u8, Event)>) {
         (EV_GHOST_REMOVED, Event::GhostRemoved { ghost: 0x25262728, built: o }),
         (EV_DECONSTRUCT_MARKED, Event::DeconstructMarked { entity: e, on: true }),
         (EV_ROBOT_LOST, Event::RobotLost { robot: stack(0x292A, 1), cargo: stack(0x2B2C, 0x2D2E) }),
+        (EV_PLANS_CHANGED, Event::PlansChanged { surface, cx: -2, cy: 3 }),
         (EV_SIGNAL_CHANGED, Event::SignalChanged { entity: e, state: 3 }),
         (EV_TRAIN_ARRIVED, Event::TrainArrived { train: e, stop: o }),
         (EV_TRAIN_DEPARTED, Event::TrainDeparted { train: e, stop: EntityId::NONE }),
@@ -719,7 +721,10 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
     ents.push(("stone-wall".into(), wall));
     ents.sort_by(|a, b| a.0.cmp(&b.0));
     let mut items = rows(&p.items);
-    let built = ["auger", "bench-mid", "claw", "claw-long", "crate", "kiln", "mast", "slat-dive", "slatway", "stone-wall", "trough", "vault"];
+    let built = [
+        "auger", "bench-mid", "bench-quick", "bin", "claw", "claw-long", "crate", "kiln", "mast", "mast-long", "slat-dive", "slat-fork", "slatway", "slatway-swift",
+        "stone-wall", "trough", "vault",
+    ];
     for name in built {
         let at = ents.iter().position(|e| e.0 == name).unwrap();
         items.push((format!("yard-{name}"), ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
@@ -775,8 +780,8 @@ fn yard_protos() -> tp_sim::proto::Prototypes {
             row += 1;
         }
     }
-    p.index();
-    p
+    // Better ones may be built straight over lesser ones.
+    tp_sim::testing::grouped(p)
 }
 
 /// What the original gives no direction stands one way, however it is built, planned or turned, and joins its
@@ -885,6 +890,33 @@ fn game_test_fixture_is_current() {
     assert_eq!(unsafe { tp_now(w.0) }, 90);
     let d = w.entity(3).unwrap();
     assert_eq!(d[22], CLASS_CHEST);
+}
+
+/// The ground on which the client lays track: an item that builds it, a row that lies there already, and a crate in the way.
+#[test]
+fn track_test_fixture_is_current() {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mod/src/gametest/resources/track.tps");
+    if blessing() {
+        let mut w = tp_sim::testing::builder(Arc::new(tp_sim::rail_testing::rail_protos()), 7).finish();
+        let mut kinds = vec![ActionKind::CreateSurface {}];
+        for c in 0..36 {
+            kinds.push(ActionKind::SetTiles { surface: SurfaceId(0), cx: c % 6 - 3, cy: c / 6 - 3, tiles: vec![tile("turf"); 1024] });
+        }
+        let at = (0..5).map(|i| ("tieway", -21 * FX, (-11 + 2 * i) * FX)).chain([("crate", 8 * FX + FX / 2, -11 * FX + FX / 2)]);
+        for (name, x, y) in at {
+            let proto = w.protos().entity(name).unwrap();
+            kinds.push(ActionKind::Build { surface: SurfaceId(0), proto, pos: Pos::new(x, y), dir: Dir::N, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
+        }
+        for (seq, kind) in kinds.into_iter().enumerate() {
+            w.push_action(Action { tick: w.now(), player: PlayerId(0), seq: seq as u32 + 1, kind }).unwrap();
+        }
+        w.tick();
+        std::fs::write(&file, w.save()).unwrap();
+    }
+    let w = open_with(tp_world_load, file.to_str().unwrap())
+        .unwrap_or_else(|e| panic!("error {e}, {}: run TP_BLESS=1 cargo test -p tp-ffi", last_error()));
+    assert_eq!(w.entity(4).unwrap()[22], CLASS_TRACK);
+    assert_eq!(w.entity(5).unwrap()[22], CLASS_CHEST);
 }
 
 /// The snapshot in which the client looks at the bars of machines: a drill that gets
@@ -1360,13 +1392,16 @@ fn tables_have_every_row() {
     let speeds: Vec<u32> = ents.iter().map(|r| u16_at(r, 26) as u32).collect();
     let belts = p.entities.iter().map(|e| if let tp_sim::proto::EntityData::Belt { speed, .. } = e.1.data { speed } else { 0 });
     assert_eq!(speeds, belts.collect::<Vec<_>>());
+    // What it may be built over, and by which quarters the same thing is turned so.
+    let over = |rows: &[Vec<u8>]| rows.iter().map(|r| (u16_at(r, 29), r[31])).collect::<Vec<_>>();
+    assert_eq!(over(&ents), p.entities.iter().map(|e| (e.1.group, e.1.turns_over())).collect::<Vec<_>>());
     // What reaches beyond it: from where to where an arm swings, how far a belt dives, and whom a mast supplies.
     let around = |name| {
         let r = row(name);
         let side = |o| u16_at(r, o) as i16 as i32;
-        let areas: Vec<_> = (0..r[39] as usize).map(|i| (r[40 + i * 9], u32_at(r, 41 + i * 9), u32_at(r, 45 + i * 9))).collect();
-        assert_eq!(r.len(), 40 + areas.len() * 9);
-        ([side(29), side(31), side(33), side(35)], (r[37], r[38]), areas)
+        let areas: Vec<_> = (0..r[46] as usize).map(|i| (r[47 + i * 9], u32_at(r, 48 + i * 9), u32_at(r, 52 + i * 9))).collect();
+        assert_eq!(r.len(), 47 + areas.len() * 9);
+        ([side(36), side(38), side(40), side(42)], (r[44], r[45]), areas)
     };
     assert_eq!(around("claw-long"), ([0, -2 * FX, 0, 2 * FX + FX / 5], (0, 0), vec![]));
     assert_eq!(around("slat-dive"), ([0; 4], (5, 0), vec![]));
@@ -1376,6 +1411,9 @@ fn tables_have_every_row() {
     let dig = around("auger").2;
     assert!(dig.len() == 1 && dig[0].0 == AREA_DIG && dig[0].1 >= 3 * FX as u32 / 2, "{dig:?}");
     assert!(speeds.contains(&8));
+    let gives: Vec<(u16, u16)> = ents.iter().map(|r| (u16_at(r, 32), u16_at(r, 34))).collect();
+    let mined = p.entities.iter().map(|e| e.1.mined.first().map_or((u16::MAX, 0), |m| (m.item.0, m.min as u16)));
+    assert_eq!(gives, mined.collect::<Vec<_>>());
 }
 
 #[test]
@@ -1583,10 +1621,14 @@ fn every_class_describes_itself() {
     assert!(d.facts.iter().filter(|f| f.0 == FACT_WIRE).count() >= 1);
     assert_eq!(d.fact(FACT_NET_SATISFACTION), 65536);
     assert!(d.fact(FACT_NET_DEMAND) > 0 && d.fact(FACT_NET_SUPPLY) >= d.fact(FACT_NET_DEMAND));
-    // What each says it draws is what the network is asked for, arms at rest included.
+    // What each says it draws is what the network is asked for in the next tick, arms at
+    // rest included.
     let draw = |id| w.entity(id).map_or(0, |b| u64_at(&b, 48) as i64);
     assert!(draw(part::CLAW) > 0);
-    assert_eq!((0..200).map(draw).sum::<i64>(), d.fact(FACT_NET_DEMAND));
+    let draws = (0..200).map(draw).sum::<i64>();
+    w.tick();
+    let d = at(part::MAST);
+    assert_eq!(draws, d.fact(FACT_NET_DEMAND));
     let c = at(part::CELL);
     assert_eq!(c.head[22], CLASS_SOURCE);
     assert_eq!((c.fact(FACT_CHARGE), c.fact(FACT_CHARGE_CAPACITY)), (d.fact(FACT_NET_STORED), d.fact(FACT_NET_CAPACITY)));
@@ -2060,6 +2102,121 @@ fn java_wires_fixture_is_current() {
     });
     let refused = w.events().iter().filter(|e| matches!(e, Event::ActionRejected { .. })).count();
     assert_eq!(refused, 0);
+}
+
+/// The world the client test of copied settings opens, with things that look like themselves in a row from the west: a machine that
+/// makes ratchets, three that make nothing yet, an arm, a chest that robots fill, a lamp and a pole.
+#[test]
+fn java_copying_fixture_is_current() {
+    use tp_sim::proto::Table;
+    let looks = [("bench-mid", "assembling-machine-2"), ("claw", "fast-inserter"), ("glim", "small-lamp"), ("mast", "medium-electric-pole")];
+    let w = fixture("copying.tps", || {
+        let mut p = tp_sim::testing_circuits::protos();
+        let rows = p.entities.iter().map(|(n, e)| (looks.iter().find(|l| l.0 == n).map_or(n, |l| l.1).to_string(), e.clone()));
+        let mut rows: Vec<_> = rows.collect();
+        let mut chest = rows.iter().find(|r| r.0 == "crate").unwrap().1.clone();
+        chest.data = tp_sim::proto::EntityData::Chest { slots: 48, logistic: 5 };
+        rows.push(("requester-chest".to_string(), chest));
+        // To have in hand. Its name is the last of all, so that no other item gets another id.
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        let at = rows.iter().position(|r| r.0 == "medium-electric-pole").unwrap();
+        let mut items: Vec<_> = p.items.iter().map(|(n, i)| (n.to_string(), i.clone())).collect();
+        items.push(("yard-pole".to_string(), tp_sim::proto::ItemProto { stack_size: 50, places: EntityProtoId(at as u16), ..Default::default() }));
+        p.items = Table::new(items).unwrap();
+        p.entities = Table::new(rows).unwrap();
+        p.index();
+        let mut w = tp_sim::testing::builder(Arc::new(p), 7).finish();
+        let mut seq = 0;
+        let mut act = |w: &mut World, kind| {
+            seq += 1;
+            w.push_action(Action { tick: w.now(), player: PlayerId(0), seq, kind }).unwrap();
+        };
+        act(&mut w, ActionKind::CreateSurface {});
+        w.tick();
+        tp_sim::testing::free_power(&mut w, SurfaceId(0));
+        for c in 0..36 {
+            act(&mut w, ActionKind::SetTiles { surface: SurfaceId(0), cx: c % 6 - 3, cy: c / 6 - 3, tiles: vec![tile("turf"); 1024] });
+        }
+        let row = [("assembling-machine-2", 0), ("assembling-machine-2", 4), ("assembling-machine-2", 8), ("assembling-machine-2", 12),
+            ("fast-inserter", 16), ("requester-chest", 18), ("small-lamp", 20), ("medium-electric-pole", 22)];
+        for (name, x) in row {
+            let proto = w.protos().entity(name).unwrap();
+            let (pw, ph) = w.protos().entities[proto.idx()].size(Dir::N);
+            let pos = Pos::new(x * FX + pw * FX / 2, ph * FX / 2);
+            act(&mut w, ActionKind::Build { surface: SurfaceId(0), proto, pos, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
+        }
+        w.tick();
+        let recipe = RecipeId(w.protos().recipes.find("press-ratchet").unwrap() as u16);
+        act(&mut w, ActionKind::SetRecipe { entity: EntityId(0), recipe, quality: tp_sim::testing::PLAIN });
+        w.tick();
+        let file = Temp::new("copying-fixture");
+        std::fs::write(&file.0, w.save()).unwrap();
+        open_with(tp_world_load, file.str()).unwrap()
+    });
+    let refused = w.events().iter().filter(|e| matches!(e, Event::ActionRejected { .. })).count();
+    assert_eq!(refused, 0);
+}
+
+/// The world of the window test of what is planned: a row in which all but one machine and a chest were destroyed and are to be built
+/// again, a machine with a recipe, an arm, a lamp and two poles with wires, and one more lamp; the chest is to be taken away.
+#[test]
+fn java_plans_fixture_is_current() {
+    use tp_sim::proto::{ItemProto, Table};
+    let looks = [("bench-mid", "assembling-machine-2"), ("claw", "fast-inserter"), ("glim", "small-lamp"), ("mast", "medium-electric-pole"), ("crate", "steel-chest")];
+    let row = [("assembling-machine-2", 0), ("fast-inserter", 4), ("steel-chest", 6), ("small-lamp", 8), ("medium-electric-pole", 10),
+        ("medium-electric-pole", 14), ("small-lamp", 16), ("assembling-machine-2", 18)];
+    let w = fixture("plans.tps", || {
+        let mut p = tp_sim::testing_circuits::protos();
+        let mut rows: Vec<_> = p.entities.iter().map(|(n, e)| (looks.iter().find(|l| l.0 == n).map_or(n, |l| l.1).to_string(), e.clone())).collect();
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        p.entities = Table::new(rows).unwrap();
+        p.index();
+        let mut p = tp_sim::testing_combat::add(p);
+        // What builds them. Their names are the last of all, so that no other item gets another id.
+        let mut items: Vec<_> = p.items.iter().map(|(n, i)| (n.to_string(), i.clone())).collect();
+        for (_, name) in looks {
+            items.push((format!("zzzz-{name}"), ItemProto { stack_size: 50, places: p.entity(name).unwrap(), ..Default::default() }));
+        }
+        p.items = Table::new(items).unwrap();
+        p.index();
+        let mut w = tp_sim::testing::builder(Arc::new(p), 7).finish();
+        let mut seq = 0;
+        let mut act = |w: &mut World, kind| {
+            seq += 1;
+            w.push_action(Action { tick: w.now(), player: PlayerId(0), seq, kind }).unwrap();
+        };
+        act(&mut w, ActionKind::CreateSurface {});
+        w.tick();
+        tp_sim::testing::free_power(&mut w, SurfaceId(0));
+        for c in 0..36 {
+            act(&mut w, ActionKind::SetTiles { surface: SurfaceId(0), cx: c % 6 - 3, cy: c / 6 - 3, tiles: vec![tile("turf"); 1024] });
+        }
+        for (name, x) in row {
+            let proto = w.protos().entity(name).unwrap();
+            let (pw, ph) = w.protos().entities[proto.idx()].size(Dir::N);
+            let pos = Pos::new(x * FX + pw * FX / 2, ph * FX / 2);
+            act(&mut w, ActionKind::Build { surface: SurfaceId(0), proto, pos, dir: Dir::N, quality: tp_sim::testing::PLAIN, force: tp_sim::testing::PLAYER });
+        }
+        w.tick();
+        let recipe = RecipeId(w.protos().recipes.find("press-ratchet").unwrap() as u16);
+        act(&mut w, ActionKind::SetRecipe { entity: EntityId(0), recipe, quality: tp_sim::testing::PLAIN });
+        act(&mut w, ActionKind::SetInserter { entity: EntityId(1), limit: 2, leave_listed: false, lanes: 0 });
+        act(&mut w, ActionKind::WireSignal { a: (EntityId(3), 0), b: (EntityId(4), 0), green: true, on: true });
+        act(&mut w, ActionKind::WireSignal { a: (EntityId(4), 0), b: (EntityId(5), 0), green: true, on: true });
+        act(&mut w, ActionKind::SetRebuild { force: tp_sim::testing::PLAYER, on: true });
+        act(&mut w, ActionKind::MarkDeconstruct { entity: EntityId(2), on: true });
+        w.tick();
+        for entity in [0, 1, 3, 4, 5, 6].map(EntityId) {
+            act(&mut w, ActionKind::DebugDamage { entity, kind: 0, amount: 1_000_000 });
+        }
+        w.tick();
+        let file = Temp::new("plans-fixture");
+        std::fs::write(&file.0, w.save()).unwrap();
+        open_with(tp_world_load, file.str()).unwrap()
+    });
+    let refused = w.events().iter().filter(|e| matches!(e, Event::ActionRejected { .. })).count();
+    let planned = w.query(|w, b, n| unsafe { tp_query_planned(w, 0, 0, 0, b, n) }).unwrap();
+    assert_eq!((refused, u32_at(&planned, 0), u32_at(&planned, 4 + 6 * PLANNED)), (0, 6, 1));
 }
 
 /// What is said of a wire in hand, byte for byte.
@@ -2923,10 +3080,10 @@ fn rail_yard() -> World {
 fn carriages_test_fixture_is_current() {
     use tp_sim::proto::{ItemProto, Table};
     use tp_sim::rail_geom::track;
-    use tp_sim::rail_testing::{rail_protos, Pen};
+    use tp_sim::rail_testing::{bare_rails, Pen};
     let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mod/src/gametest/resources/carriages.tps");
     checked_in(&file, || {
-        let mut p = rail_protos();
+        let mut p = bare_rails(tp_sim::testing::protos());
         let mut items: Vec<(String, ItemProto)> = p.items.iter().map(|(n, i)| (n.into(), i.clone())).collect();
         for name in ["hauler", "tub", "bowser"] {
             items.push((name.into(), ItemProto { stack_size: 5, places: p.entity(name).unwrap(), ..Default::default() }));
@@ -3129,7 +3286,7 @@ fn turrets_tell_what_they_did() {
 /// The snapshot the train of `SectionFrameTest.java` runs in.
 #[test]
 fn java_rail_fixture_is_current() {
-    let w = fixture("rail.tps", || {
+    let w = fixture("railway.tps", || {
         let file = Temp::new("rail");
         std::fs::write(&file.0, rail_yard().save()).unwrap();
         open_with(tp_world_load, file.str()).unwrap()
@@ -3319,6 +3476,48 @@ fn what_stands_off_the_grid_is_told_as_it_stands() {
     r.chunk(0, 0, 0, &mut k);
     let told: Vec<_> = (0..3).map(|i| CHUNK_TILES_BYTES + 4 + i * ENTITY).map(|e| (u32_at(&k.buf, e), u32_at(&k.buf, e + 6), u32_at(&k.buf, e + 10), u16_at(&k.buf, e + 16))).collect();
     assert_eq!(told, [(rim.0, 2701, 733, 11 | SHAPE_CLIFF_LOOSE_FROM | SHAPE_CLIFF_LOOSE_TO), (rock.0, 5133, 733, 0), (crate_.0, 7296, 640, 0)]);
+}
+
+/// What is planned is told with each chunk it touches, and a chunk is announced once in a tick, however much is planned there.
+#[test]
+fn what_is_planned_is_told_by_the_chunk() {
+    use tp_sim::testing::{PLAIN, PLAYER};
+    let mut d = tp_sim::testing::Driver::new(tp_sim::robot_testing::protos());
+    let s = SurfaceId(0);
+    let post = d.world.protos().entity("zz-post").unwrap();
+    let item = d.world.protos().items.iter().position(|(_, i)| i.places == post).unwrap();
+    d.build("crate", 7, 7);
+    d.run(1);
+    d.events();
+    for (x, y) in [(3, 3), (5, 3), (40, 3)] {
+        let pos = Pos::new(x * FX + FX / 2, y * FX + FX / 2);
+        d.act(ActionKind::PlaceGhost { surface: s, proto: post, pos, dir: Dir::N, quality: PLAIN, force: PLAYER });
+    }
+    let chest = d.at(7, 7);
+    d.act(ActionKind::MarkDeconstruct { entity: chest, on: true });
+    d.run(1);
+    let told = |d: &mut tp_sim::testing::Driver| -> Vec<_> {
+        d.events().iter().filter_map(|e| if let Event::PlansChanged { cx, cy, .. } = e { Some((*cx, *cy)) } else { None }).collect()
+    };
+    assert_eq!(told(&mut d), [(0, 0), (1, 0)]);
+    d.run(5);
+    assert_eq!(told(&mut d), [], "nothing is said while nothing changes");
+    let ghosts = d.world.ghosts_in(s, tp_sim::surface::TileRect { x0: 0, y0: 0, w: 64, h: 32 });
+    let read = |r: &real::Real, cx| {
+        let mut k = tp_base::Writer::default();
+        r.planned(0, cx, 0, &mut k);
+        let n = u32_at(&k.buf, 0) as usize;
+        let at = |i: usize| 4 + i * PLANNED;
+        let one = |i: usize| (u32_at(&k.buf, at(i)), u16_at(&k.buf, at(i) + 4), u32_at(&k.buf, at(i) + 6), u16_at(&k.buf, at(i) + ENTITY), u16_at(&k.buf, at(i) + ENTITY + 2), k.buf[at(i) + ENTITY + 4]);
+        let marked: Vec<u32> = (0..u32_at(&k.buf, at(n)) as usize).map(|i| u32_at(&k.buf, at(n) + 4 + i * 4)).collect();
+        assert_eq!(k.buf.len(), at(n) + 4 + marked.len() * 4);
+        ((0..n).map(one).collect::<Vec<_>>(), marked)
+    };
+    let r = real::Real::new(d.world);
+    let of = |i: usize, x: u32| (ghosts[i], post.0, x * FX as u32 + FX as u32 / 2, item as u16, u16::MAX, PLAYER.0);
+    assert_eq!(read(&r, 0), (vec![of(0, 3), of(1, 5)], vec![chest.0]));
+    assert_eq!(read(&r, 1), (vec![of(2, 40)], vec![]));
+    assert_eq!(read(&r, -1), (vec![], vec![]));
 }
 
 /// Every order in which one writer and one reader can take their steps: the

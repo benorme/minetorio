@@ -2,6 +2,7 @@ package dev.throughput.client.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.throughput.client.CopySettings;
 import dev.throughput.client.SimClient;
 import dev.throughput.client.ThroughputClient;
 import dev.throughput.client.Wiring;
@@ -29,7 +30,7 @@ import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What one sees while a wire is in hand ({@link Wiring}): the end pointed at and the one chosen, the wires of this kind that hang at
+ * What one sees while settings are copied ({@link CopySettings}), and while a wire is in hand ({@link Wiring}): the end pointed at and the one chosen, the wires of this kind that hang at
  * them, the new one from the one end to the crosshair, broken where it cannot be or is to be cut, and on the ground how far it goes. What stands
  * in the way hides none of it, only makes it fainter. A handful of lines each frame, whatever the factory. Render thread.
  */
@@ -44,6 +45,8 @@ public final class WireGuide {
 	private static final int MOST = 64;
 	private static final int FAINT = 0x60;
 	private static final int THROUGH = 2;
+	private static final int SOURCE = 0xFFFFD24A;
+	private static final int GIVEN = 0xFF58F070;
 
 	private WireGuide() {
 	}
@@ -60,8 +63,43 @@ public final class WireGuide {
 	private record Line(double[][] at, int argb, boolean broken) {
 	}
 
+	/** The machine settings are taken from, those they have been given to, and what the one pointed at would do with them. */
+	private static void copying(LevelSubmitContext context, SimClient sim, Vec3 cam) {
+		CopySettings.Mark from = CopySettings.from();
+		CopySettings.Mark at = CopySettings.at();
+		boolean has = false;
+
+		for (CopySettings.Mark m : CopySettings.given()) {
+			whole(context, cam, sim, m, GIVEN);
+			has |= at != null && at.entity().id() == m.entity().id();
+		}
+
+		if (from != null) {
+			whole(context, cam, sim, from, SOURCE);
+		}
+
+		if (at != null && !has && CopySettings.takes() != null && (from == null || from.entity().id() != at.entity().id())) {
+			whole(context, cam, sim, at, CopySettings.takes() == SimClient.Copies.SOMETHING ? 0xFFFFFFFF : 0xB0909090);
+		}
+	}
+
+	private static void whole(LevelSubmitContext context, Vec3 cam, SimClient sim, CopySettings.Mark m, int argb) {
+		Protos.EntityProto p = sim.entity(m.entity().proto());
+
+		if (p != null) {
+			int w = m.entity().width(p) * Layout.FX;
+			int d = m.entity().depth(p) * Layout.FX;
+			box(context, cam, sim, m.entity(), new WirePlaces.Place(0, 0, 0, m.entity().x() - w / 2, m.entity().z() - d / 2, w, d), m.y(), argb);
+		}
+	}
+
 	public static void submit(LevelSubmitContext context) {
 		Minecraft mc = Minecraft.getInstance();
+
+		if (CopySettings.holding() && ThroughputClient.any() != null) {
+			copying(context, ThroughputClient.any(), context.levelState().cameraRenderState.pos);
+		}
+
 		Wiring.Kind kind = Wiring.kind();
 		ThroughputClient.View near = ThroughputClient.view(mc.level);
 

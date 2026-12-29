@@ -369,6 +369,7 @@ public final class DynamicRenderer {
 	private boolean rowsStale;
 	private final Docking docking = new Docking();
 	private int robotsDrawn;
+	private int robotsBlack;
 	private float docks = RenderConfig.DOCKS;
 	private final Docking.Place place = new Docking.Place();
 	private final Arcs arcs = new Arcs();
@@ -627,7 +628,7 @@ public final class DynamicRenderer {
 		herd(frame.tick(), cam);
 		shots(view, frame.tick());
 		plumes(level, frame.tick(), cam);
-		move(view, frame, cam, ahead, seconds);
+		move(view, level, frame, cam, ahead, seconds);
 		this.worst[2] = Math.max(this.worst[2], System.nanoTime() - built);
 		this.lastTick = frame.tick();
 		this.blockTextures = Sheets.cutoutBlockItemSheet().prepare().textures();
@@ -1795,6 +1796,11 @@ public final class DynamicRenderer {
 		return new int[] {this.plumes.count(), this.plumes.written(), (int) (this.plumes.took() / 1000)};
 	}
 
+	/** How much of the view great plumes would cover without a limit, as {@code Plumes} counts it. */
+	public float plumeCover() {
+		return this.plumes.cover();
+	}
+
 	/** Whether a machine smokes, steams, throws up dust or sparks when it works. */
 	public boolean givesOff(String name) {
 		return this.models.gifts(name) != null;
@@ -1890,9 +1896,9 @@ public final class DynamicRenderer {
 		this.chunks.values().forEach(c -> c.flockRead = false);
 	}
 
-	/** Robots drawn last frame, those among them that are home and still sink, and the arcs to those that charge. */
+	/** Robots drawn last frame, those among them that are home and still sink, the arcs to those that charge, and those on which no light falls. */
 	public int[] robotCounts() {
-		return new int[] {this.robotsDrawn, this.docking.sinking(), this.arcs.volley.count};
+		return new int[] {this.robotsDrawn, this.docking.sinking(), this.arcs.volley.count, this.robotsBlack};
 	}
 
 	/** Creatures drawn last frame. */
@@ -1912,7 +1918,7 @@ public final class DynamicRenderer {
 
 	// ---- what moves ----
 
-	private void move(ThroughputClient.View view, SimFrame frame, Vec3 cam, float ahead, float seconds) {
+	private void move(ThroughputClient.View view, ClientLevel level, SimFrame frame, Vec3 cam, float ahead, float seconds) {
 		this.movers.clear();
 		this.inHands = 0;
 		this.plumes.begin();
@@ -1923,6 +1929,7 @@ public final class DynamicRenderer {
 		}
 
 		this.robotsDrawn = 0;
+		this.robotsBlack = 0;
 		this.docking.begin(frame.tick(), ahead);
 		this.arcs.begin();
 
@@ -1971,7 +1978,7 @@ public final class DynamicRenderer {
 			}
 
 			for (SectionFrame.Robot r : c.robots) {
-				robot(c, r, frame, cam, ahead);
+				robot(level, c, r, frame, cam, ahead);
 			}
 
 			for (SectionFrame.Carriage r : c.carriages) {
@@ -2071,7 +2078,21 @@ public final class DynamicRenderer {
 		return Math.round((light & 0xFFFF) * by) | Math.round((light >>> 16) * by) << 16;
 	}
 
-	private void robot(Chunk c, SectionFrame.Robot r, SimFrame frame, Vec3 cam, float ahead) {
+	/**
+	 * The light on what flies. Under it may be a hill or a roof, and in there, at the height the machines stand on, it is dark: then
+	 * that at the height it flies at counts. Over open ground it is the same, and the world is not asked.
+	 */
+	private int lightAloft(ClientLevel level, Chunk c, int tileX, int tileZ) {
+		int light = c.light(tileX, tileZ);
+
+		if (LightCoordsUtil.sky(light) == 15) {
+			return light;
+		}
+
+		return LightCoordsUtil.max(light, LightCoordsUtil.getLightCoords(level, this.lightPos.set(Scale.block(tileX), this.y + ROBOT_HEIGHT, Scale.block(tileZ))));
+	}
+
+	private void robot(ClientLevel level, Chunk c, SectionFrame.Robot r, SimFrame frame, Vec3 cam, float ahead) {
 		double x = (r.x() + r.vx() * ahead) * (double) FX;
 		double z = (r.z() + r.vz() * ahead) * (double) FX;
 		double d2 = cam.distanceToSqr(x, this.y + ROBOT_HEIGHT, z);
@@ -2093,7 +2114,8 @@ public final class DynamicRenderer {
 		l.shape = d2 < RenderConfig.SPIN_DISTANCE * RenderConfig.SPIN_DISTANCE ? FLYING : FAR_OFF;
 		l.work = ((frame.tick() + r.id() * 7) % CLOCK + ahead) / 60f;
 		l.progress = loaded ? 1 : 0;
-		l.light = c.light(r.x() >> 8, r.z() >> 8);
+		l.light = lightAloft(level, c, r.x() >> 8, r.z() >> 8);
+		this.robotsBlack += l.light == 0 ? 1 : 0;
 		double y;
 
 		if (d2 < this.docks * this.docks) {
@@ -2178,7 +2200,7 @@ public final class DynamicRenderer {
 
 	/** What an engine leaves behind while it goes; it has just been posed. */
 	private void smoke(Chunk c, SectionFrame.Carriage r, Live l, BakedTpModel m, Plumes.Gift @Nullable [] gifts) {
-		if (gifts == null || r.speed() == 0 || c.distance >= Plumes.COUNTED) {
+		if (gifts == null || r.speed() == 0 || c.distance >= Plumes.DRIVEN) {
 			return;
 		}
 

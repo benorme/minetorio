@@ -9,17 +9,22 @@ import dev.throughput.nat.Layout;
 import dev.throughput.nat.Protos;
 import dev.throughput.world.ModelBox;
 import dev.throughput.world.Scale;
+import dev.throughput.world.TrackPath;
+import dev.throughput.world.TrackPlan;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.renderer.SubmitNodeCollector;
-import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.util.Util;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
@@ -60,7 +65,11 @@ public final class Hologram {
 	private static final int QUAD = 12 + 8 + 3 + 1;
 	/** What is no higher than this has its arrow on top; one looks down on it. */
 	private static final float LOW = 1.4f;
-	private static final Map<Object, Hologram> MADE = new IdentityHashMap<>();
+	/** Made aside, which takes milliseconds the first time. Render thread. */
+	private static final Map<Object, CompletableFuture<Hologram>> MADE = new IdentityHashMap<>();
+	private static final Map<Object, CompletableFuture<Hologram>> SIMPLE = new IdentityHashMap<>();
+	/** Pieces of track by kind and direction. */
+	private static final Map<Integer, Hologram> PIECES = new HashMap<>();
 	private static @Nullable Models madeOf;
 
 	private final float[] quads;
@@ -91,62 +100,129 @@ public final class Hologram {
 		this.size = Math.max(top, 2 * wide);
 	}
 
-	private static Hologram of(Protos.EntityProto p) {
+	static CompletableFuture<Hologram> of(Protos.EntityProto p) {
+		Models models = models();
+		return MADE.computeIfAbsent(p, k -> CompletableFuture.supplyAsync(() -> make(models, p, false), Util.backgroundExecutor()));
+	}
+
+	/** As it is drawn from afar: with far fewer faces, if its model has that. */
+	static CompletableFuture<Hologram> simple(Protos.EntityProto p) {
+		Models models = models();
+		return SIMPLE.computeIfAbsent(p, k -> CompletableFuture.supplyAsync(() -> make(models, p, true), Util.backgroundExecutor()));
+	}
+
+	private static Models models() {
 		Models models = Models.current();
 
 		if (madeOf != models) {
 			madeOf = models;
 			MADE.clear();
+			PIECES.clear();
+			SIMPLE.clear();
 		}
 
-		return MADE.computeIfAbsent(p, k -> make(models, p));
+		return models;
 	}
 
-	/** How high it reaches as it is drawn at rest, in blocks. */
+	int faces() {
+		return this.quads.length / QUAD;
+	}
+
+	/** Writes all of it as {@link PlanMesh} has it, with its middle on the ground at a place. Any thread. */
+	void write(ByteBuffer out, float x, float y, float z, int dir, int argb) {
+		float[] q = this.quads;
+		double angle = (dir + this.turn & 15) * Math.PI / 8;
+		float cos = (float) Math.cos(angle);
+		float sin = (float) Math.sin(angle);
+
+		for (int i = 0; i < q.length; i += QUAD) {
+			// From above lighter, as in the light of day.
+			int color = BakedTpModel.shade(argb, 0.8f + 0.2f * q[i + 21] - 0.12f * Math.abs(q[i + 20])) & 0xFFFFFF | argb & 0xFF000000;
+
+			for (int k = 0; k < 4; k++) {
+				float px = q[i + k * 3];
+				float pz = q[i + k * 3 + 2];
+				PlanMesh.corner(out, x + px * cos - pz * sin, y + q[i + k * 3 + 1], z + px * sin + pz * cos, q[i + 12 + k * 2], q[i + 13 + k * 2], color);
+			}
+		}
+	}
+
+	/** How high it reaches as it is drawn at rest, in blocks; 0 until its shape is made. */
 	public static float top(Protos.EntityProto p) {
-		return of(p).top;
+		CompletableFuture<Hologram> made = of(p);
+		return made.isDone() ? made.join().top : 0;
 	}
 
-	private static Hologram make(Models models, Protos.EntityProto p) {
+	private static Hologram make(Models models, Protos.EntityProto p, boolean far) {
 		List<float[]> out = new ArrayList<>();
 
 		if (p.entityClass() == Layout.CLASS_TRACK) {
 			BakedTpModel ramp = p.name().equals("rail-ramp") ? models.named("rail-ramp", TrackKit.RAMP_WIDTH, TrackKit.RAMP_LENGTH) : null;
 
 			if (ramp != null) {
-				return new Hologram(all(models, ramp.model, ramp.model.posed()), ramp.model.turn());
+				return new Hologram(all(models, ramp.model, ramp.model.posed(), far), ramp.model.turn());
 			}
 
 			// One straight piece, from the middle of its north edge to that of its south edge.
-			ChunkData.Rail rail = new ChunkData.Rail(0, Layout.FX, 0, Layout.FX, 2 * Layout.FX, 0, 8, false, false, Layout.RAIL_STRAIGHT);
-			SimClient.Statics alone = new SimClient.Statics(new ChunkData.Entity[0], new short[0], new short[0], null, new ChunkData.Wire[0], new ChunkData.Rail[] {rail}, null);
-
-			for (int i = 0; i < 4; i++) {
-				for (BakedTpModel.BakedQuad q : models.track(alone, i & 1, i >> 1)) {
-					out.add(quad(q.pos(), q.uv(), Scale.block(i & 1) - Scale.BLOCKS_PER_TILE, Scale.block(i >> 1) - Scale.BLOCKS_PER_TILE, 1, true));
-				}
-			}
-
-			return new Hologram(out, 0);
+			return track(models, new ChunkData.Rail(0, Layout.FX, 0, Layout.FX, 2 * Layout.FX, 0, 8, false, false, Layout.RAIL_STRAIGHT), 1);
 		}
 
 		TpModel m = models.get(p).model;
 		// Pictures have an arm turned aside. Before it stands it points the way the arrow does, to where it will put things down. The owner's wish 40.
-		return new Hologram(all(models, m, p.around().arm() ? m.posed(TpModel.Driver.ARM_ROT, ACROSS) : m.posed()), m.turn());
+		return new Hologram(all(models, m, p.around().arm() ? m.posed(TpModel.Driver.ARM_ROT, ACROSS) : m.posed(), far), m.turn());
+	}
+
+	/** A piece of track by itself, within one chunk, about a point as many tiles from its corner both ways. */
+	private static Hologram track(Models models, ChunkData.Rail rail, int middle) {
+		SimClient.Statics alone = new SimClient.Statics(new ChunkData.Entity[0], new short[0], new short[0], null, new ChunkData.Wire[0], new ChunkData.Rail[] {rail}, null);
+		List<float[]> out = new ArrayList<>();
+		int[] under = TrackPath.tiles(rail);
+
+		for (int i = 0; i < under.length; i += 2) {
+			for (BakedTpModel.BakedQuad q : models.track(alone, under[i], under[i + 1])) {
+				out.add(quad(q.pos(), q.uv(), Scale.block(under[i] - middle), Scale.block(under[i + 1] - middle), 1, true));
+			}
+		}
+
+		return new Hologram(out, 0);
+	}
+
+	/** Draws a piece of track where it is to lie, {@code x, y, z} blocks from the eye to its middle on the ground. */
+	public static void track(SubmitNodeCollector out, PoseStack pose, double x, double y, double z, TrackPlan.Piece piece, Tone tone) {
+		Models models = models();
+		Hologram h = PIECES.computeIfAbsent(piece.kind() << 4 | piece.dir(), k -> {
+			int middle = 16;
+			ChunkData.Rail r = piece.rail();
+			int dx = middle * Layout.FX - piece.x();
+			int dz = middle * Layout.FX - piece.z();
+			return track(models, new ChunkData.Rail(0, r.ax() + dx, r.az() + dz, r.bx() + dx, r.bz() + dz, r.aDir(), r.bDir(), false, false, r.kind()), middle);
+		});
+		pose.pushPose();
+		pose.translate(x, y, z);
+		h.shape(out, pose, x, y, z, 0, tone, 1);
+		pose.popPose();
+	}
+
+	/** An arrow by itself, flat over a point on the ground, {@code x, y, z} blocks from the eye. */
+	public static void arrow(SubmitNodeCollector out, PoseStack pose, double x, double y, double z, int dir, Tone tone) {
+		pose.pushPose();
+		pose.translate(x, y, z);
+		flat(out, pose, Mark.ARROW, place(dir, 0.4f, Scale.BLOCKS_PER_TILE, Scale.BLOCKS_PER_TILE, -x, -y, -z), tone.arrow);
+		pose.popPose();
 	}
 
 	/** Half a turn from where an arm takes. */
 	private static final float ACROSS = 0.5f;
 
 	/** All of a model, its moving parts too, each where {@code posed} has it. */
-	private static List<float[]> all(Models models, TpModel m, Matrix4f[] posed) {
+	private static List<float[]> all(Models models, TpModel m, Matrix4f[] posed, boolean far) {
 		List<float[]> out = new ArrayList<>();
 		Vector3f v = new Vector3f();
 
 		for (int i = 0; i < posed.length; i++) {
 			TpModel.Part part = m.parts().get(i);
 
-			if (part.lod() == TpModel.Part.FAR || !TpModel.visible(part.shapes(), 0)) {
+			if (part.lod() == (far ? TpModel.Part.NEAR : TpModel.Part.FAR) || !TpModel.visible(part.shapes(), 0)) {
 				continue;
 			}
 
@@ -194,27 +270,37 @@ public final class Hologram {
 			return;
 		}
 
-		Hologram h = of(p);
+		CompletableFuture<Hologram> made = of(p);
+
+		if (!made.isDone()) {
+			// It fades in anyway; no picture waits for it.
+			return;
+		}
+
+		Hologram h = made.join();
 		pose.pushPose();
 		pose.translate(x, y, z);
-		RenderType textured = RenderTypes.entityTranslucentEmissive(TextureAtlas.LOCATION_BLOCKS);
 
 		// An arm has its marks where it takes from and where it puts down, see mark.
 		if (p.arrow(dir) >= 0 && !p.around().arm()) {
 			flat(out, pose, Mark.ARROW, place(p.arrow(dir), h.top, w, d, -x, -y, -z), faint(tone.arrow, seen));
 		}
 
+		h.shape(out, pose, x, y, z, dir + h.turn & 15, tone, seen);
+		pose.popPose();
+	}
+
+	/** The shape itself, turned by so many sixteenths; the eye is at minus {@code x, y, z}. */
+	private void shape(SubmitNodeCollector out, PoseStack pose, double x, double y, double z, int turns, Tone tone, float seen) {
 		pose.pushPose();
-		int turns = dir + h.turn & 15;
 		pose.rotateDegrees(Axis.YP, -22.5f * turns);
 		// Where the eye is as the shape sees it.
 		double angle = turns * Math.PI / 8;
 		float ex = (float) (-x * Math.cos(angle) - z * Math.sin(angle));
 		float ez = (float) (x * Math.sin(angle) - z * Math.cos(angle));
 		float ey = (float) -y;
-		out.submitCustomGeometry(pose, textured, (at, to) -> h.put(at.pose(), to, ex, ey, ez, faint(tone.texture, seen), true));
-		out.order(GLOW).submitCustomGeometry(pose, RenderTypes.lightning(), (at, to) -> h.put(at.pose(), to, ex, ey, ez, faint(tone.glow, seen), false));
-		pose.popPose();
+		out.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(TextureAtlas.LOCATION_BLOCKS), (at, to) -> put(at.pose(), to, ex, ey, ez, faint(tone.texture, seen), true));
+		out.order(GLOW).submitCustomGeometry(pose, RenderTypes.lightning(), (at, to) -> put(at.pose(), to, ex, ey, ez, faint(tone.glow, seen), false));
 		pose.popPose();
 	}
 

@@ -31,7 +31,7 @@ abstract class WorldOpenFlowsMixin {
 			world.safeClose();
 			Minecraft mc = Minecraft.getInstance();
 			mc.gui.setScreen(new AlertScreen(() -> mc.gui.setScreen(new SelectWorldScreen(new TitleScreen())), Component.translatable("throughput.renaming"),
-					Component.translatable("throughput.renaming.failed", e.getMessage())));
+					e instanceof OldName.Shut ? Component.translatable("throughput.renaming.shut", e.getMessage()) : Component.translatable("throughput.renaming.failed", e.getMessage())));
 			info.cancel();
 		}
 	}

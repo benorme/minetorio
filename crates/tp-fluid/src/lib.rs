@@ -325,6 +325,10 @@ struct Port {
     kind: PortKind,
     /// `RISE`, `FALL` or `AWAKE`.
     wait: u8,
+    /// Its stock has a `twin`. Here because every request asks. Not saved.
+    forked: bool,
+    /// See `Stock::pipe`. Not saved either.
+    pipe: bool,
 }
 
 #[derive(Copy, Clone)]
@@ -417,6 +421,8 @@ impl Fluids {
             owner,
             kind,
             wait: AWAKE,
+            forked: false,
+            pipe: false,
         };
         let p = alloc(&mut self.ports, &mut self.free_ports, port);
         self.forget_stock(p);

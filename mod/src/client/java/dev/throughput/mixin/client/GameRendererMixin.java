@@ -2,6 +2,7 @@ package dev.throughput.mixin.client;
 
 import dev.throughput.client.map.BigMap;
 import dev.throughput.client.render.AltIcons;
+import dev.throughput.client.render.PlanMesh;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.state.GameRenderState;
 import org.spongepowered.asm.mixin.Final;
@@ -31,6 +32,7 @@ abstract class GameRendererMixin {
 	 */
 	@Inject(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;render3dHud(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lnet/minecraft/client/renderer/state/OptionsRenderState;Z)V"))
 	private void throughput$marks(CallbackInfo info) {
+		PlanMesh.INSTANCE.draw(this.gameRenderState.levelRenderState.cameraRenderState);
 		AltIcons.INSTANCE.draw(this.gameRenderState.levelRenderState.cameraRenderState);
 	}
 }

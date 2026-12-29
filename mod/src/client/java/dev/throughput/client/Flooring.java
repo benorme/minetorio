@@ -83,8 +83,7 @@ public final class Flooring {
 
 	private static @Nullable Held held(Minecraft mc) {
 		ItemStack stack = mc.player == null || mc.level == null || mc.player.isSpectator() || mc.level.dimension() == Gallery.DIMENSION ? ItemStack.EMPTY : mc.player.getMainHandItem();
-		// A wire in hand lies over what is in the slot.
-		String name = Wiring.kind() != null ? null : stack.get(Throughput.SIM_ITEM);
+		String name = Interaction.covered() ? null : stack.get(Throughput.SIM_ITEM);
 		SimClient sim = name == null ? null : ThroughputClient.any();
 		Protos protos = sim == null ? null : sim.protos();
 		int item = protos == null ? -1 : protos.itemId(name);
@@ -228,7 +227,7 @@ public final class Flooring {
 		}
 
 		Held held = held(mc);
-		boolean free = mc.gui.screen() == null && Wiring.kind() == null;
+		boolean free = mc.gui.screen() == null && !Interaction.covered();
 		boolean breaks = free && mc.options.keyAttack.isDown();
 
 		if (stroke != null && !(takes ? breaks && mayTake(mc.player.getMainHandItem(), held) : free && held != null && mc.options.keyUse.isDown())) {

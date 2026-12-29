@@ -21,7 +21,7 @@ mod watch;
 
 pub use access::{Hit, LaneItem, WaitKind};
 pub use net::{BeltNet, Stats};
-pub use tiles::{BeltShape, Piece, PieceKind, TileBuilder};
+pub use tiles::{BeltShape, Lie, Piece, PieceKind, TileBuilder};
 pub use topo::{LineDesc, Spill, SplitterConfig, TopoError};
 
 use tp_base::{dense_id, ItemId, QualityId};

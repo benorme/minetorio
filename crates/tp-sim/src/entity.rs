@@ -410,6 +410,21 @@ impl Entities {
         }
     }
 
+    /// The same onto a list of the caller's, which takes it off again (`unqueue`)
+    /// before it runs.
+    #[inline]
+    pub(crate) fn enqueue_on(&mut self, id: EntityId, list: &mut Vec<EntityId>) {
+        let (w, b) = (id.idx() / 64, 1u64 << (id.0 % 64));
+        if self.queued[w] & b == 0 {
+            self.queued[w] |= b;
+            list.push(id);
+        }
+    }
+    #[inline]
+    pub(crate) fn unqueue(&mut self, id: EntityId) {
+        self.queued[id.idx() / 64] &= !(1u64 << (id.0 % 64));
+    }
+
     /// Entries of the wake queue from `cursor` on.
     pub(crate) fn upcoming(&self, cursor: usize) -> impl Iterator<Item = EntityId> + '_ {
         self.wake.get(cursor..).unwrap_or(&[]).iter().copied()

@@ -31,6 +31,14 @@ forms! {
     LAND,
     /// Colours of stops and trains, and what a turret did.
     BUTTONS,
+    /// What may be built straight over what.
+    OVER,
+    /// For how long a recipe copied onto a chest asks for items.
+    COPYING,
+    /// What something unbuilt brings along.
+    CARRIED,
+    /// Fluid boxes that are a piece of their pipe, and which openings lead to one.
+    FLUIDS,
     // New ones here, at the end. Nothing else has a number to change.
 }
 

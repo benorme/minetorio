@@ -711,6 +711,28 @@ fn undergrounds_pair_and_shapes_are_reported() {
     assert_eq!(given, 3);
 }
 
+/// What an arm lays past the mouth of a tunnel comes to lie at the mouth, where another arm gets hold of it.
+#[test]
+fn an_arm_takes_at_the_mouth_what_another_lays_there() {
+    for (taker, y) in [("claw-wide", -1), ("claw-wide", 1), ("claw", -1), ("claw", 1)] {
+        let mut d = Driver::new(t::protos());
+        d.build("bin", -2, 0);
+        d.build_dir("claw-wide", -1, 0, Dir::W);
+        d.build_dir("slat-dive", 0, 0, Dir::E);
+        d.build_dir("slat-dive", 5, 0, Dir::E);
+        d.build_dir("claw-bulk", 6, 0, Dir::W);
+        d.build("bin", 7, 0);
+        d.build_dir(taker, 0, y, if y < 0 { Dir::S } else { Dir::N });
+        d.build("bin", 0, 2 * y);
+        d.run(1);
+        d.put(d.at(-2, 0), role::MAIN, "ratchet", 100);
+        d.run(4000);
+        let (side, end) = (d.count(d.at(0, 2 * y), role::MAIN, "ratchet"), d.count(d.at(7, 0), role::MAIN, "ratchet"));
+        assert_eq!(side + end, 100, "{taker} {y}");
+        assert!(side > 10 && end > 10, "{taker} {y}: {side} beside the mouth, {end} at the end");
+    }
+}
+
 /// A sorting line with every way to wait beside a belt: wanted, unwanted,
 /// moving, standing, mixed lanes, partly filled hands.
 fn sorter(seed: u64) -> Driver {

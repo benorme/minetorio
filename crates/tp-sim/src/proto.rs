@@ -334,6 +334,8 @@ rule_struct! {
         pub hidden: bool,
         /// A player can make it with nothing but their hands.
         pub by_hand: bool,
+        /// Copied onto a chest, it asks for what so many seconds of its work take; 0 for the usual, `tune::ORDER_SECONDS`.
+        pub order_seconds: u32 [since form::COPYING, else 0],
     }
 }
 
@@ -752,6 +754,9 @@ rule_struct! {
         /// 0 none, 1 input, 2 output, 3 input and output.
         pub role: u8,
         pub filter: FluidId,
+        /// A piece of the pipe: fluid passes through from one connection to the
+        /// next. Else it only goes in, or only out, at each of them.
+        pub through: bool [since form::FLUIDS, else false],
         pub ports: Vec<PipePort>,
     }
 }
@@ -774,6 +779,11 @@ rule_struct! {
         // computer do not have the thing.
         pub mined: Vec<Product> [was Vec<(ItemId, u32)>, before form::PLACING, |old| old.into_iter().map(|(item, n)| Product::plain(item, n)).collect()],
         pub fluid_boxes: Vec<FluidBox>,
+        /// Things of one group may be built straight over each other, see `over.rs`.
+        /// Zero is none.
+        // Older worlds take it from the rules kept on the computer, by name; what those lack
+        // is built over nothing, as it was.
+        pub group: u16 [since form::OVER, else 0],
         pub data: EntityData,
     }
 }
@@ -803,6 +813,24 @@ impl EntityProto {
             (self.h as i32, self.w as i32)
         } else {
             (self.w as i32, self.h as i32)
+        }
+    }
+    /// By which turns the same thing may be built straight over itself, which only turns the one
+    /// that stands there: a bit for each quarter to the right.
+    pub fn turns_over(&self) -> u8 {
+        let under = |b: &FluidBox| b.ports.iter().any(|p| p.underground != 0);
+        match self.data {
+            _ if self.group == 0 || !self.turns => 0,
+            EntityData::Belt { kind: 1, .. } | EntityData::Track { .. } | EntityData::Chest { .. } => 0,
+            // What works at something is turned by hand alone, or for its fluids. The last are
+            // those of fusion, which have a way in and a way out.
+            EntityData::Crafter { .. } | EntityData::Drill { .. } | EntityData::Reactor { .. } => 0,
+            EntityData::Inert {} if self.fluid_boxes.len() > 1 => 0,
+            // Turned by half they would be the same: gates, steam engines, tanks.
+            EntityData::Gate {} | EntityData::Generator { fluid_per_tick: 1.., .. } => 0b1010,
+            EntityData::Inert {} if self.w > 1 && self.points().is_none() => 0b1010,
+            _ if self.fluid_boxes.iter().any(under) => 0b0100,
+            _ => 0b1110,
         }
     }
     /// Where one that faces north puts things, or lets out its fluids, or the way what

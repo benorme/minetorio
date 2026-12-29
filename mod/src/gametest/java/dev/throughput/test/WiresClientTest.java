@@ -226,6 +226,7 @@ public final class WiresClientTest implements FabricClientGameTest {
 	/** Tiles shown as supplied by the poles that stand. */
 	private int supplied() {
 		this.context.waitTicks(4);
+		this.context.waitFor(mc -> Interaction.settled());
 		return this.context.computeOnClient(mc -> Interaction.areas()[Layout.AREA_POWER]);
 	}
 

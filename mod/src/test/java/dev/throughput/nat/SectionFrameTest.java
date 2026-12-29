@@ -1,6 +1,7 @@
 package dev.throughput.nat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -233,7 +234,7 @@ class SectionFrameTest {
 
 	@Test
 	void trainsRun() throws Exception {
-		try (NativeWorld w = open("rail.tps")) {
+		try (NativeWorld w = open("railway.tps")) {
 			Protos p = new Protos(w);
 			w.setView(0, 0, 1, 0, 3, 0);
 			SectionFrame f = new SectionFrame();
@@ -293,6 +294,17 @@ class SectionFrameTest {
 			}
 
 			assertTrue(kept > 50, kept + " pieces and stops on their grid");
+
+			for (int cx = -2; cx < 5; cx++) {
+				for (int cz = -2; cz < 3; cz++) {
+					for (ChunkData.Rail r : w.queryChunk(0, cx, cz).rails) {
+						assertTrue(TrackGrid.on(r), "by its ends too: " + r);
+						assertFalse(TrackGrid.on(new ChunkData.Rail(0, r.ax() + 256, r.az(), r.bx() + 256, r.bz(), r.aDir(), r.bDir(), r.aHigh(), r.bHigh(), r.kind())), "beside it: " + r);
+						assertFalse(TrackGrid.on(new ChunkData.Rail(0, r.ax(), r.az() + 256, r.bx(), r.bz() + 256, r.aDir(), r.bDir(), r.aHigh(), r.bHigh(), r.kind())), "beside it: " + r);
+					}
+				}
+			}
+
 			ChunkData.Rail first = w.queryChunk(0, 0, 0).rails[0];
 			assertEquals(Layout.RAIL_STRAIGHT, first.kind());
 			assertEquals(512, Math.abs(first.ax() - first.bx()) + Math.abs(first.az() - first.bz()));

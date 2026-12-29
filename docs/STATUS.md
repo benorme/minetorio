@@ -112,17 +112,23 @@ As of 2026-12-29, 07:15. Each wish and its branch is in `docs/WISHES.md`.
    million for 4,200 ticks) and the fluids stage less than half the time, with the same checksums; the table has not been measured
    anew on a quiet machine, nor has anything in the game. 
 
-   **Ten minutes against the real game** (`scripts/ten_minutes.py`, part of `verify.sh`): 72 of 118 figures are within 5 %, 77 in
+   **Ten minutes against the real game** (`scripts/ten_minutes.py`, part of `verify.sh`): 84 of 118 figures are within 5 %, 78 in
    the last two minutes, which the check also looks at by themselves, like each surface as a whole. Nauvis makes 98 % over ten
-   minutes and 99 % in the last two (it was 84 % and 72 %), Vulcanus the same. What had held Nauvis back were arms that locked up:
+   minutes and 99 % in the last two (it was 84 % and 72 %), Vulcanus 101 % and 103 %. What had held Nauvis back were arms that locked up:
    one that had part of a hand of cable when its machine got its fill from another arm kept it for good, and never fetched the
    iron. The check now counts such arms; the game has none, and neither have we. Processing units on Nauvis, for long at ten times
-   the game's number, are at 503 for 577, and iron ore and plates, 10 % too many until then, within 2 %: a held train is now closed
+   the game's number, are the same to the piece for nine
+   minutes and at 421 for 577 at the end, where the last batch has only begun; iron ore and plates, 10 % too many until then, are within 2 %: a held train is now closed
    to arms, and a freed place at a stop goes to the nearest one (`docs/DESIGN.md` §18). Known faults, the largest first: platform 6
-   catches 2.5 times too many asteroids, platform 5 1.4 times, platforms 1 and 7 a quarter too few; on Vulcanus concrete is at
-   150 %, water and petroleum gas at 117 %, and transport belts stop altogether after eight minutes; 12 holmium plates on Fulgora
-   where the game makes none.
-7. The queue below.
+   catches 2.5 times too many asteroids, platform 5 1.4 times, platforms 1 and 7 a quarter too few; Fulgora's offshore
+   pumps give 750 of 1,150 heavy oil (probably because idle machines keep a craft less in store here); 12 holmium plates on Fulgora
+   where the game makes none. On Vulcanus oil, gas, water, concrete and steel, up to half too many until then, are within 5 % over the ten minutes.
+   Open there: gear wheels, 675 in the last two minutes, where any two minutes of the game's ten give 384 to 635 (over the ten
+   minutes 2,640 for 2,381); fast belts and iron sticks lie within what the game itself swings by.
+7. **Filters know no quality.** Here a filter of a slot, as in a cargo wagon, takes an item in any quality; in the
+   game it can ask for one, and one that names only the item takes only the plain one. It is a piece of its own: the core's filters,
+   the importer, the screens. Sorting already goes by the game's rule but for that.
+8. The queue below.
 
 ## Art
 

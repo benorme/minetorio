@@ -71,6 +71,42 @@ pub fn fluid_take(w: &mut World, id: EntityId, port: usize, n: u64) -> u64 {
     w.fluid_take(id, port, n)
 }
 
+/// Lay two items on every lane of a belt, an underground or a splitter that `n` is even or odd for.
+pub fn strew(w: &mut World, id: EntityId, item: ItemId, n: u32) {
+    let s = w.entities().info(id).expect("a belt").surface.idx();
+    let lines = *w.belts[s].tiles.lines(id).expect("a belt");
+    for (k, l) in lines.into_iter().enumerate().filter(|l| l.1.is_some()) {
+        let len = w.belts[s].net.line_desc(l).len;
+        // One on each line of a splitter, two on those of a belt.
+        for part in 0..if lines[4].is_some() { (k as u32 + n) % 2 } else { 1 } {
+            let at = len / 5 * (1 + (n + k as u32) as u16 % 4) + part as u16;
+            w.reseed.push((s as u16, l, at, tp_belt::Payload::new(item, w.protos.plain(), 1)));
+        }
+    }
+    w.edits.push((SurfaceId(s as u16), crate::surface::TileRect { x0: 0, y0: 0, w: 0, h: 0 }));
+}
+/// Put something into the hand of an arm.
+pub fn hold(w: &mut World, id: EntityId, st: ItemStack) {
+    let i = w.inserter_row(id).expect("an arm");
+    w.inserter_restore(i, st, None);
+}
+
+/// The same rules with the things of one kind in one group, so that they may be built straight
+/// over each other.
+pub fn grouped(mut p: Prototypes) -> Prototypes {
+    let groups = ["bench-", "kiln", "slat", "claw", "b", "crate", "mast", "auger", "pipe", "tube"];
+    let of = |n: &str| match n {
+        "claw-long" => 20,
+        "crate" | "bin" => 21,
+        _ if n.starts_with("zz-bin") => 21,
+        _ => groups.iter().position(|g| n.starts_with(g)).map_or(0, |i| i as u16 + 1),
+    };
+    let rows = p.entities.iter().map(|(n, e)| (n.to_string(), EntityProto { group: of(n), ..e.clone() })).collect();
+    p.entities = Table::new(rows).expect("the same names");
+    p.index();
+    p
+}
+
 /// Drives a world through actions with automatic sequence numbers.
 pub struct Driver {
     pub world: World,
@@ -230,7 +266,7 @@ pub fn protos() -> Prototypes {
     .unwrap();
     let ent = |n: &str, w: u8, h: u8, data: EntityData| {
         let mined = vec![Product::plain(id("ash"), 1)];
-        (n.to_string(), EntityProto { w, h, kind: KindId::NONE, turns: true, solid: true, mask: 1, mined, fluid_boxes: vec![], data })
+        (n.to_string(), EntityProto { w, h, kind: KindId::NONE, turns: true, solid: true, mask: 1, mined, fluid_boxes: vec![], group: 0, data })
     };
     let bench = |speed: f64, slots: u16| {
         let source = EnergySource { kind: source::ELECTRIC, drain: 40, effectivity: BP as u32, ..Default::default() };

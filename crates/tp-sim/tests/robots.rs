@@ -454,6 +454,45 @@ fn a_robot_is_let_go_out_of_the_hand() {
     assert_eq!(docked(&d, d.at(6, 6)), [1, 0], "it waited in the air");
 }
 
+/// What nobody has anything to build from is no work: not one look at it in ten seconds, however much is planned. One thing that comes
+/// into the store is used, and then all is quiet again.
+#[test]
+fn ten_thousand_plans_without_material_are_left_alone() {
+    let mut d = yard();
+    d.build("zz-nest", 6, 6);
+    d.build("zz-bin-keep", 0, 0);
+    d.run(1);
+    let (nest, keep) = (d.at(6, 6), d.at(0, 0));
+    robots(&mut d, nest, "zz-mason", 5);
+    d.run(600);
+    let ticks = |d: &mut Driver| {
+        let start = std::time::Instant::now();
+        d.run(600);
+        start.elapsed().as_secs_f64() * 1e6 / 600.0
+    };
+    let bare = ticks(&mut d);
+    let start = std::time::Instant::now();
+    for i in 0..10_000 {
+        ghost(&mut d, "zz-post", i % 100 - 50, 12 + i / 100);
+    }
+    d.run(1);
+    let placed = start.elapsed().as_secs_f64() * 1e3;
+    no_rejects(&mut d);
+    assert_eq!(d.world.ghosts_in(S, TileRect { x0: -60, y0: 0, w: 200, h: 200 }).len(), 10_000);
+    d.run(10);
+    let work = |d: &Driver| (d.world.robots().work().attempts, d.world.robots().work().robots_visited, d.world.robots().work().networks_visited);
+    let before = work(&d);
+    let full = ticks(&mut d);
+    assert_eq!(work(&d), before);
+    println!("placed in one tick: {placed:.1} ms; a tick {bare:.2} us without them, {full:.2} us with");
+    d.put(keep, role::MAIN, "zz-post", 1);
+    d.run(3000);
+    assert_eq!(d.world.ghosts_in(S, TileRect { x0: -60, y0: 0, w: 200, h: 200 }).len(), 9_999);
+    let before = work(&d);
+    d.run(600);
+    assert_eq!(work(&d), before);
+}
+
 /// In an ordinary world every height that machines stand on is a surface of its own, but a robot in the air belongs to all of them:
 /// it finds a port at any height, whether that stands there already or is built later, in a saved world too. Not one in another world.
 #[test]
@@ -617,8 +656,9 @@ fn playground() -> Driver {
 const KINDS: [&str; 4] = ["ash", "ratchet", "murk-lump", "plate-blank"];
 
 /// Returns the stack a player puts in, if that is what happens.
-fn meddle(d: &mut Driver, rng: &mut Rng) -> Option<ItemStack> {
-    let mut put = None;
+/// What was put in, and where something was built by hand.
+fn meddle(d: &mut Driver, rng: &mut Rng) -> (Option<ItemStack>, Option<(i32, i32)>) {
+    let (mut put, mut hand) = (None, None);
     let e = EntityId(rng.below(d.world.entities().next_id().0));
     let (x, y) = (rng.below(80) as i32 - 4, rng.below(60) as i32 - 4);
     let bins = ["zz-bin-offer", "zz-bin-shed", "zz-bin-keep", "zz-bin-stock", "zz-bin-call"];
@@ -630,8 +670,14 @@ fn meddle(d: &mut Driver, rng: &mut Rng) -> Option<ItemStack> {
                 d.act(ActionKind::Mine { entity: e })
             }
         }
-        1 => d.build(bins[rng.below(5) as usize], x, y),
-        2 => d.build("zz-nest", x, y),
+        1 => {
+            d.build(bins[rng.below(5) as usize], x, y);
+            hand = Some((x, y));
+        }
+        2 => {
+            d.build("zz-nest", x, y);
+            hand = Some((x, y));
+        }
         3..=6 => {
             let max = if rng.below(2) == 0 { NO_MAX } else { 60 };
             let sections = vec![section(vec![want(d, any, rng.below(50), max)])];
@@ -664,7 +710,7 @@ fn meddle(d: &mut Driver, rng: &mut Rng) -> Option<ItemStack> {
         }
         _ => {}
     }
-    put
+    (put, hand)
 }
 
 /// `SEEDS` runs more of them.
@@ -684,7 +730,7 @@ fn random_run(seed: u64) {
     let (mut built, mut delivered) = (0, 0u64);
     for tick in 0..12_000 {
         let n = d.world.robots().work().assignments;
-        let puts = meddle(&mut d, &mut rng);
+        let (puts, hand) = meddle(&mut d, &mut rng);
         d.run(1);
         delivered += d.world.robots().work().assignments - n;
         let ev = d.events();
@@ -701,7 +747,8 @@ fn random_run(seed: u64) {
                     add(&mut book, robot, -1);
                     add(&mut book, cargo, -(cargo.count as i64));
                 }
-                Event::GhostRemoved { built: b, .. } if b.is_some() => {
+                // By hand it costs nothing here; a robot has brought one.
+                Event::GhostRemoved { built: b, .. } if b.is_some() && hand.is_none_or(|(x, y)| d.world.entity_at(S, x, y) != Some(b)) => {
                     let proto = d.world.entities().info(b).unwrap().proto;
                     let used = d.world.protos().items.iter().position(|(_, i)| i.places == proto).unwrap();
                     add(&mut book, ItemStack { item: ItemId(used as u16), quality: Q, count: 1 }, -1);

@@ -145,7 +145,7 @@ class PartTest {
 
 	@Test
 	void trainsStopsAndSignals() throws Exception {
-		try (NativeWorld w = open("rail.tps")) {
+		try (NativeWorld w = open("railway.tps")) {
 			int car = first(w, Layout.CLASS_STOCK).entity().id();
 			Part.Train t = part(w, car, Part.TRAIN);
 			assertTrue(t.cars().contains(car));

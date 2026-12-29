@@ -25,10 +25,10 @@ pub const CENTRE_DROP_LANE: usize = 1;
 /// the other.
 pub const NEAR_LANE_FIRST: bool = true;
 /// Measured: on its way back an arm goes after items as soon as its hand is this
-/// near the pickup point, in units. Hands 158 away did, hands 191 away did not.
-/// VERIFY: that it is a distance and not three ticks' movement, which fits the
-/// two speeds seen as well.
-pub const HUNT_FROM: i32 = 179;
+/// near the pickup point, in units. Hands 158 away did, hands 170 away did not
+/// (a bulk arm and a plain one, tick by tick).
+/// VERIFY: that it is a distance and not a number of ticks' movement.
+pub const HUNT_FROM: i32 = 164;
 /// Measured, for reading exports: how high the hand is drawn half way through a
 /// swing, in units.
 pub const ARM_LIFT: i32 = 140;
@@ -137,3 +137,7 @@ pub const TREE_SPENT: [[u8; 3]; 2] = [[0, 3, 11], [3, 9, 13]];
 /// Trees that have lost leaves in air this dirty were all spent there, in
 /// [`tp_combat::POLLUTION`]. For exports that do not tell how grey a tree is.
 pub const TREE_SPENT_AIR: u64 = 100 * tp_combat::POLLUTION;
+// --- copied settings ---
+/// Measured: a machine's recipe copied to a chest asks for what so many seconds of its work take. A recipe can have a number of its own
+/// (`RecipeProto::order_seconds`).
+pub const ORDER_SECONDS: f64 = 30.0;

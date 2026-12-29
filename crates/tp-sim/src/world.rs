@@ -113,6 +113,10 @@ pub struct World {
     acting: u32,
     /// Scratch.
     pub(crate) net_news: Vec<tp_logi::NetId>,
+    /// Scratch of the wake stage, empty between ticks: arms that take from belts,
+    /// and arms that lay on them.
+    pub(crate) hunting: Vec<EntityId>,
+    pub(crate) laying: Vec<EntityId>,
     pub(crate) steam: crate::steam::Steam,
     /// Saved but not hashed: peers may hold different future input.
     /// By tick, [`turn`] and sequence number: the order they run in.
@@ -237,6 +241,8 @@ impl World {
             sides: Default::default(),
             acting: NO_SEQ,
             net_news: Vec::new(),
+            hunting: vec![],
+            laying: vec![],
             steam: Default::default(),
             actions: BTreeMap::new(),
             events: Vec::new(),
@@ -301,6 +307,7 @@ impl World {
     }
 
     fn stage_actions(&mut self) {
+        self.robots.told.clear();
         while let Some(e) = self.actions.first_entry() {
             let (tick, (turn, seq)) = *e.key();
             if tick > self.now {
@@ -469,16 +476,33 @@ impl World {
 
     fn stage_wake(&mut self) {
         self.ents.wake_put_off();
-        let mut cursor = 0;
-        loop {
-            if cursor % BLOCK == 0 {
-                self.preload(self.ents.upcoming(cursor));
+        // Arms at belts have an order, read off recorded ticks. One that lays at the
+        // mouth of a tunnel comes before one that takes there: it goes on in the
+        // tick after that has made room, and what it lays is taken at once. Anywhere
+        // else those that take come first, and room they make is used in the same tick.
+        let mut laying = std::mem::take(&mut self.laying);
+        let mut ran = laying.len();
+        laying.retain(|&id| {
+            let mouth = self.ents.locate(id).is_some_and(|(class, i)| class == Class::Inserter && self.lays_at_mouth(i));
+            if mouth {
+                self.run_queued(&[id]);
             }
-            let Some(id) = self.ents.pop_wake(&mut cursor) else { break };
-            if let Some((class, i)) = self.ents.locate(id) {
-                self.on_wake(class, i);
-            }
-        }
+            !mouth
+        });
+        let mut hunting = std::mem::take(&mut self.hunting);
+        ran += hunting.len();
+        self.run_queued(&hunting);
+        hunting.clear();
+        self.hunting = hunting;
+        self.run_queued(&laying);
+        laying.clear();
+        std::mem::swap(&mut self.laying, &mut laying);
+        ran += laying.len();
+        self.run_queued(&laying);
+        debug_assert!(self.hunting.is_empty() && self.laying.is_empty());
+        laying.clear();
+        self.laying = laying;
+        ran += self.run_woken();
         // Machines go last: they see what arms did in this tick, and arms see
         // what they made in the next.
         let n = self.ents.late_len();
@@ -492,7 +516,34 @@ impl World {
             }
         }
         self.ents.drop_late(n);
-        self.times.woken += (cursor + n) as u64;
+        self.times.woken += (ran + n) as u64;
+    }
+    /// What `Entities::enqueue_on` has put on a list.
+    fn run_queued(&mut self, list: &[EntityId]) {
+        for block in list.chunks(BLOCK) {
+            self.preload(block.iter().copied());
+            for &id in block {
+                self.ents.unqueue(id);
+                if let Some((class, i)) = self.ents.locate(id) {
+                    self.on_wake(class, i);
+                }
+            }
+        }
+    }
+    /// The wake queue, first in first out, with all that is woken meanwhile. Returns
+    /// how many ran.
+    fn run_woken(&mut self) -> usize {
+        let mut cursor = 0;
+        loop {
+            if cursor % BLOCK == 0 {
+                self.preload(self.ents.upcoming(cursor));
+            }
+            let Some(id) = self.ents.pop_wake(&mut cursor) else { break };
+            if let Some((class, i)) = self.ents.locate(id) {
+                self.on_wake(class, i);
+            }
+        }
+        cursor
     }
 
     /// Seams for later phases. Anything they wake runs next tick.
@@ -756,7 +807,7 @@ impl World {
 
     // --- actions ------------------------------------------------------------------
 
-    fn apply(&mut self, player: PlayerId, kind: ActionKind) -> Result<(), Reject> {
+    pub(crate) fn apply(&mut self, player: PlayerId, kind: ActionKind) -> Result<(), Reject> {
         match kind {
             ActionKind::CreateSurface {} => {
                 let surface = SurfaceId(self.surfaces.len() as u16);
@@ -906,6 +957,7 @@ impl World {
             | ActionKind::SetCombinator { .. }
             | ActionKind::SetDevice { .. }
             | ActionKind::SetFiltering { .. }) => self.apply_circuit(k)?,
+            ActionKind::CopySettings { from, to } => self.copy_settings(player, from, to)?,
             ActionKind::SetResearch { force, tech, queue } => {
                 let force = self.acting_force(player, force)?; // world-fix
                 self.set_research(force, tech, queue)?
@@ -1078,8 +1130,8 @@ impl World {
         })
     }
 
-    /// Whether an entity may stand here, ignoring `except` itself.
-    pub(crate) fn placeable(&self, info: &EntityInfo, except: EntityId) -> Result<(), Reject> {
+    /// Whether an entity may stand here, ignoring what is in `except`.
+    pub(crate) fn placeable(&self, info: &EntityInfo, except: &[EntityId]) -> Result<(), Reject> {
         let p = &self.protos.entities[info.proto.idx()];
         // --- rail ---
         // A gate may stand on track. --- combat ---
@@ -1090,14 +1142,14 @@ impl World {
         self.ground_fits(info)?; // space
         let s = &self.surfaces[info.surface.idx()];
         // Where it stands already, nothing can have come in its way.
-        let own = if except.is_some() { self.ents.info(except).map(|i| self.rect(i)) } else { None };
+        let own: Vec<TileRect> = except.iter().filter_map(|e| self.ents.info(*e)).map(|i| self.rect(i)).collect();
         for (x, y) in self.rect(info).tiles() {
-            if s.obstacle(x, y) && !own.is_some_and(|r| r.contains(x, y)) {
+            if s.obstacle(x, y) && !own.iter().any(|r| r.contains(x, y)) {
                 return Err(Reject::Blocked);
             }
             let (tile, at) = (s.tile(x, y), s.at(x, y));
             let bad_ground = tile.is_some() && self.protos.tiles[tile.idx()].mask & p.mask != 0;
-            if bad_ground || (p.solid && at.is_some() && at != except) {
+            if bad_ground || (p.solid && at.is_some() && !except.contains(&at)) {
                 return Err(Reject::Blocked);
             }
         }
@@ -1126,27 +1178,39 @@ impl World {
         Ok(())
     }
 
-    /// What lies in the way goes to `by`.
-    pub(crate) fn build(&mut self, mut info: EntityInfo, by: PlayerId) -> Result<(), Reject> {
+    /// What lies in the way goes to `by`. Which entity it is now: a new one, or, if the same stood there another way round, that.
+    pub(crate) fn build(&mut self, mut info: EntityInfo, by: PlayerId) -> Result<EntityId, Reject> {
         self.vet(&info)?;
         let protos = self.protos.clone();
         let p = &protos.entities[info.proto.idx()];
         info.dir = p.stands(info.dir);
-        self.placeable(&info, EntityId::NONE)?;
+        let old = self.gives_way(&info);
+        if !old.is_empty() {
+            return self.build_over(info, &old, by);
+        }
+        self.placeable(&info, &[])?;
         let fixed = if let EntityData::Crafter { c } = &p.data { c.fixed_recipe } else { RecipeId::NONE };
         self.pipes_fit(&info, false, fixed, EntityId::NONE)?;
+        self.rail_check(&info, self.protos.class_of(info.proto))?; // --- rail ---
+        let id = self.put_up(info, by, true);
+        self.site_built(id, &info); // robots
+        Ok(id)
+    }
+
+    /// Put up what fits, as [`World::build`] has seen to. `wire` to have a pole wired to those around it. Whoever calls it says so to
+    /// what was planned there, by `site_built`, once the new one has all that it is to have.
+    pub(crate) fn put_up(&mut self, info: EntityInfo, by: PlayerId, wire: bool) -> EntityId {
         let class = self.protos.class_of(info.proto);
-        self.rail_check(&info, class)?; // --- rail ---
+        let solid = self.protos.entities[info.proto.idx()].solid;
         let around = self.masks_around(info.surface, self.rect(&info)); // world-fix
-        let id = self.place(info, class, p.solid, true);
+        let id = self.place(info, class, solid, wire);
         let EntityInfo { pos, proto, surface, dir, quality, .. } = info;
         self.count_entity(Count::Built, surface, info.force, proto);
         self.events.push(Event::EntityBuilt { entity: id, surface, proto, pos, dir, quality });
         self.ground_built_on(id, surface, self.rect(&info), by);
         self.masks_changed(around, id); // world-fix
-        self.site_built(&info); // robots
         self.did(info.force, crate::deeds::Deed::Built(proto));
-        Ok(())
+        id
     }
 
     /// The first half of `place`: the row and the tiles. Rolling stock has no
@@ -1258,7 +1322,7 @@ impl World {
     }
 
     /// What somebody gets for taking an entity away. Only a rock and its like draw a number.
-    fn give_mined(&mut self, player: PlayerId, mined: &[Product], quality: QualityId) {
+    pub(crate) fn give_mined(&mut self, player: PlayerId, mined: &[Product], quality: QualityId) {
         let mut rng = (!mined.iter().all(Product::is_fixed)).then(|| next_rng(self.seed, &mut self.draws));
         let shared = rng.as_mut().map_or(0, |r| r.next_u32() as u64);
         for p in mined {
@@ -1269,7 +1333,7 @@ impl World {
         }
     }
 
-    fn rotate(&mut self, id: EntityId, dir: Dir) -> Result<(), Reject> {
+    pub(crate) fn rotate(&mut self, id: EntityId, dir: Dir) -> Result<(), Reject> {
         let old = *self.ents.info(id).ok_or(Reject::NoSuchEntity)?;
         if dir.0 > 15 {
             return Err(Reject::NotSupported);
@@ -1295,12 +1359,12 @@ impl World {
         around.dedup();
         let mut held = None;
         if self.has_ports(old.proto) {
-            self.placeable(&new, id)?;
+            self.placeable(&new, &[id])?;
             let recipe = if class == Class::Crafter { self.crafter_recipe(row) } else { RecipeId::NONE };
             held = Some(self.lift_for(id, &new, self.is_mirrored(id), recipe)?);
         }
         if from != to {
-            self.placeable(&new, id)?;
+            self.placeable(&new, &[id])?;
             self.beacon_leave(id); // world-fix
             let solid = self.protos.entities[old.proto.idx()].solid;
             let s = &mut self.surfaces[old.surface.idx()];
@@ -1339,11 +1403,23 @@ impl World {
 
     /// A player puts a stack in by hand. Returns how much fitted.
     fn put_stack(&mut self, id: EntityId, r: InvRole, slot: u16, st: ItemStack) -> Result<u32, Reject> {
-        let (class, i) = self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
+        self.ents.locate(id).ok_or(Reject::NoSuchEntity)?;
         let inv = self.inventory_of(id, r).ok_or(Reject::NotSupported)?;
-        let stack = self.protos.items.get(st.item.idx()).ok_or(Reject::BadPrototype)?.stack_size;
+        self.protos.items.get(st.item.idx()).ok_or(Reject::BadPrototype)?;
         self.protos.qualities.get(st.quality.idx()).ok_or(Reject::BadPrototype)?;
-        let cap = match (class, r) {
+        let cap = self.takes_by_hand(id, r, st);
+        let only = (slot != ANY_SLOT).then_some(slot);
+        let n = self.inv.insert(&mut self.ents, inv, st, cap, only);
+        self.modules_changed(id, r);
+        self.kits_came(id); // combat
+        Ok(n)
+    }
+
+    /// How many of an item a player may have in one slot there.
+    pub(crate) fn takes_by_hand(&self, id: EntityId, r: InvRole, st: ItemStack) -> u32 {
+        let Some((class, i)) = self.ents.locate(id) else { return 0 };
+        let stack = self.protos.items[st.item.idx()].stack_size;
+        match (class, r) {
             (Class::Chest, _) => stack,
             (Class::Crafter, role::INPUT) => self.crafter_input_caps(i, st.item, st.quality).map_or(0, |c| c.1),
             (Class::Crafter, role::FUEL) if self.crafter_burns(i, st.item) => stack,
@@ -1362,12 +1438,7 @@ impl World {
             (Class::Crafter, role::CARGO) => stack, // space
             (Class::Stock, role::FUEL) if self.engine_burns(i, st.item) => stack,
             _ => 0,
-        };
-        let only = (slot != ANY_SLOT).then_some(slot);
-        let n = self.inv.insert(&mut self.ents, inv, st, cap, only);
-        self.modules_changed(id, r);
-        self.kits_came(id); // combat
-        Ok(n)
+        }
     }
 
     pub(crate) fn modules_changed(&mut self, id: EntityId, r: InvRole) {

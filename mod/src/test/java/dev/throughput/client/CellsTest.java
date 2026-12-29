@@ -1,6 +1,7 @@
 package dev.throughput.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Random;
@@ -79,5 +80,76 @@ class CellsTest {
 			double lines = area(c.edges(0.01f));
 			assertTrue(lines <= sides * 0.01 + 1e-3 && lines > sides * 0.01 * 0.95, lines + " for " + sides + " sides");
 		}
+	}
+
+	@Test
+	void whereSeveralLieOverOneAnotherIsTakenOnce() {
+		Random random = new Random(5);
+		Cells[] all = {new Cells(40), new Cells(40), new Cells(40)};
+
+		for (int i = 0; i < 12; i++) {
+			int x = random.nextInt(40);
+			int z = random.nextInt(40);
+			all[i % 3].add(x, z, x + 3 + random.nextInt(12), z + 3 + random.nextInt(12));
+		}
+
+		double[] of = new double[3];
+
+		for (int which = 1; which < 8; which++) {
+			Cells just = Cells.just(all, which);
+
+			for (int k = 0; just != null && k < 3; k++) {
+				of[k] += (which >> k & 1) * area(just.sheets());
+			}
+
+			for (int i = 0; just != null && i < 1600; i++) {
+				for (int k = 0; k < 3; k++) {
+					assertTrue(!just.at(i % 40, i / 40) || all[k].at(i % 40, i / 40) == ((which >> k & 1) != 0));
+				}
+			}
+		}
+
+		for (int k = 0; k < 3; k++) {
+			assertEquals(area(all[k].sheets()), of[k]);
+		}
+
+		assertNull(Cells.just(new Cells[] {new Cells(4)}, 1));
+	}
+
+	/** One sheet looks as all of them do that it stands for, over whatever it lies. */
+	@Test
+	void oneSheetHasTheColourOfAll() {
+		for (float seen : new float[] {1, 0.5f}) {
+			for (int kinds = 1; kinds < 64; kinds++) {
+				int one = Beyond.sheet(kinds, seen);
+
+				for (int ground : new int[] {0, 0x60, 0xFF}) {
+					for (int shift = 0; shift < 24; shift += 8) {
+						double each = ground;
+
+						for (int k = 0; k < 6; k++) {
+							int sheet = Beyond.sheet(1 << k, seen);
+							each = (kinds >> k & 1) == 0 ? each : over(each, sheet, shift);
+						}
+
+						assertEquals(each, over(ground, one, shift), 1.6, kinds + " over " + ground);
+					}
+				}
+			}
+		}
+	}
+
+	private static double over(double ground, int argb, int shift) {
+		double a = (argb >>> 24) / 255.0;
+		return ground * (1 - a) + (argb >> shift & 0xFF) * a;
+	}
+
+	@Test
+	void aSquareRoundAnotherLeavesItOut() {
+		Beyond.Square small = new Beyond.Square(-3, -2, 4, 5);
+		Beyond.Square large = new Beyond.Square(-10, -10, 11, 12);
+		assertEquals(49, area(small.around(null)));
+		assertEquals(21 * 22 - 49, area(large.around(small)));
+		assertEquals(0, area(large.around(large)));
 	}
 }

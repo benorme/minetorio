@@ -111,6 +111,9 @@ state_enum! {
         /// Have an arm filter even while its list is empty, which then lets
         /// nothing through. Off, an empty list is no filter.
         45 => SetFiltering { entity: EntityId, on: bool },
+        /// Give an entity what is set on another, as far as it goes over from the
+        /// one to the other; see `settings.rs`.
+        46 => CopySettings { from: EntityId, to: EntityId },
         // --- fluids ---
         /// The one fluid a pump may move, `FluidId::NONE` for any.
         50 => SetPumpFilter { entity: EntityId, fluid: FluidId },
@@ -304,6 +307,8 @@ state_enum! {
         62 => DeconstructMarked { entity: EntityId, on: bool },
         /// A robot crashed with its cargo.
         63 => RobotLost { robot: ItemStack, cargo: ItemStack },
+        /// What is to be built or taken away in a chunk is something else. Once in a tick for each, however much it is.
+        64 => PlansChanged { surface: SurfaceId, cx: i32, cy: i32 },
         // --- rail --- (a train is named by its first carriage)
         /// `state` is a `tp_rail::SignalState`.
         70 => SignalChanged { entity: EntityId, state: u8 },

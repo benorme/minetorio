@@ -176,7 +176,7 @@ impl World {
         let (Class::TrainStop, i) = self.ents.locate(stop)? else { return None };
         let s = self.ents.info(stop)?.surface.idx();
         let rail = &self.rails.nets.get(s)?.rail;
-        Some((s, rail.stop_trains(self.rails.stops[i].stop).filter(|&t| rail.is_standing(t)).collect()))
+        Some((s, rail.stop_trains(self.rails.stops[i].stop).filter(|&t| rail.is_standing(t) && rail.train_stop(t) == self.rails.stops[i].stop).collect()))
     }
 
     /// The wires of a stop changed, or it is about to go.

@@ -324,6 +324,11 @@ public final class NativeWorld implements AutoCloseable {
 		return ChunkData.parse(cx, cz, query(8192, (w, buf, cap) -> lib.queryChunk(w, (short) surface, cx, cz, buf, cap)));
 	}
 
+	/** What is to be built and taken away in a sim chunk; {@link dev.throughput.sim.SimEvent.PlansChanged} tells when it is another. */
+	public Planned queryPlanned(int surface, int cx, int cz) {
+		return Planned.parse(query(1024, (w, buf, cap) -> lib.queryPlanned(w, (short) surface, cx, cz, buf, cap)));
+	}
+
 	/** What a GUI shows about one entity; null when there is no such entity. */
 	public @Nullable EntityDetail queryEntity(int entity) {
 		MemorySegment s = query(1024, (w, buf, cap) -> lib.queryEntity(w, entity, buf, cap));
@@ -359,6 +364,17 @@ public final class NativeWorld implements AutoCloseable {
 	public @Nullable WirePlaces queryWiring(int kind, int from, int to) {
 		MemorySegment s = query(64, (w, buf, cap) -> lib.queryWiring(w, kind, from, to, buf, cap));
 		return s.byteSize() == 0 ? null : WirePlaces.parse(s);
+	}
+
+	/** Whether anything set on the one goes over to the other: 1 or 0; negative if one of them is gone. Of one and itself: whether it has anything set. */
+	public int queryCopying(int from, int to) {
+		this.lock.readLock().lock();
+
+		try {
+			return this.handle == null ? -1 : check(lib.queryCopying(this.handle, from, to));
+		} finally {
+			this.lock.readLock().unlock();
+		}
 	}
 
 	/** The force a player belongs to, a row of {@link Protos#forces}; -1 when closed or failed. */

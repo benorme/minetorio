@@ -15,6 +15,7 @@ import dev.throughput.nat.EntityDetail;
 import dev.throughput.nat.Layout;
 import dev.throughput.nat.Part;
 import dev.throughput.nat.Protos;
+import dev.throughput.nat.Schedule;
 import dev.throughput.nat.Requests;
 import dev.throughput.sim.Action;
 import dev.throughput.sim.Handiwork;
@@ -119,8 +120,9 @@ public final class ScreensClientTest implements FabricClientGameTest {
 				scene("pole", () -> pole("pole"));
 				scene("packs into a lab with Shift", this::packs);
 				scene("states of a line", this::states);
-				open(Path.of("../../../src/test/resources/rail.tps").toAbsolutePath().normalize().toString());
+				open(Path.of("../../../src/test/resources/railway.tps").toAbsolutePath().normalize().toString());
 				scene("colours on a small railway", this::colours);
+				scene("an interrupt on a small railway", this::interrupts);
 			}
 		}
 
@@ -922,6 +924,70 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		this.context.runOnClient(mc -> ThroughputClient.sim().push(Action.setTrainManual(engine, manual)));
 	}
 
+	private Schedule orders(int engine) {
+		return part(engine, Part.TRAIN).schedule();
+	}
+
+	/** From the server, for a train that has left is out of a player's reach. */
+	private void drives(int engine, boolean manual) {
+		this.game.getServer().runOnServer(s -> SimHost.active().tell(Action.setTrainManual(engine, manual)));
+		until("its driver", () -> part(engine, Part.TRAIN).manual() == manual);
+	}
+
+	/** Made by hand, and then the train does it: it leaves for the stop of the interrupt, not for the next of its schedule. */
+	private void interrupts() {
+		int engine = find("a locomotive that goes about", Layout.CLASS_STOCK, d -> d.has(Part.TRAIN) && d.has(Part.CARRIAGE) && d.part(Part.CARRIAGE).kind() == 0
+				&& d.part(Part.TRAIN).schedule().stops.size() > 1);
+		boolean manual = part(engine, Part.TRAIN).manual();
+		drives(engine, true);
+		until("a train that stands", () -> part(engine, Part.TRAIN).speed() == 0);
+		visit(engine);
+		press("tab:Schedule");
+		int n = orders(engine).interrupts.size();
+		press("Interrupt");
+		until("an interrupt", () -> orders(engine).interrupts.size() == n + 1);
+		this.context.waitTicks(4);
+		away();
+		shot("menu-interrupt-new");
+		type("Interrupt name", "Nobody aboard");
+		until("its name", () -> orders(engine).interrupts.get(n).name.equals("Nobody aboard"));
+		press("What has to happen");
+		pick("no passenger");
+		until("when", () -> orders(engine).interrupts.get(n).when.size() == 1 && orders(engine).interrupts.get(n).when.getFirst().kind == Schedule.Kind.NO_PASSENGER);
+		press("Add a stop");
+		String to = part(engine, Part.STATIONS).getFirst();
+		pick(to);
+		until("where to", () -> orders(engine).interrupts.get(n).targets.size() == 1 && orders(engine).interrupts.get(n).targets.getFirst().station.equals(to));
+		press("Even during another");
+		until("even during another", () -> orders(engine).interrupts.get(n).insideInterrupt);
+		press("Even during another");
+		until("not during another", () -> !orders(engine).interrupts.get(n).insideInterrupt);
+		sizes("interrupt");
+		press("Back");
+		toTheEnd();
+		away();
+		shot("menu-interrupts");
+		close();
+		drives(engine, false);
+		boolean gone = false;
+
+		for (int i = 0; i < 120 && !gone; i++) {
+			this.context.waitTicks(10);
+			gone = orders(engine).stops.stream().anyMatch(o -> o.byInterrupt && o.temporary && o.station.equals(to));
+		}
+
+		check(gone, "the train goes where the interrupt says");
+		drives(engine, true);
+		until("a train that stands again", () -> part(engine, Part.TRAIN).speed() == 0);
+		visit(engine);
+		press("tab:Schedule");
+		toTheEnd();
+		press("Remove interrupt " + (n + 1));
+		until("no interrupt", () -> orders(engine).interrupts.size() == n);
+		close();
+		drives(engine, manual);
+	}
+
 	/** How often a thing stands behind one it should stand before, or behind a gap. */
 	private static int disorder(EntityDetail d) {
 		int out = 0;
@@ -1132,6 +1198,23 @@ public final class ScreensClientTest implements FabricClientGameTest {
 			int stops = part(id, Part.SHIP).schedule().stops.size();
 			press("Remove stop 1");
 			until("a stop less", () -> part(id, Part.SHIP).schedule().stops.size() == stops - 1);
+			int n = part(id, Part.SHIP).schedule().interrupts.size();
+			press("Interrupt");
+			until("an interrupt", () -> part(id, Part.SHIP).schedule().interrupts.size() == n + 1);
+			this.context.waitTicks(4);
+			press("What has to happen");
+			pick("damage taken");
+			until("when", () -> part(id, Part.SHIP).schedule().interrupts.get(n).when.size() == 1);
+			press("Add a stop");
+			this.context.waitTicks(2);
+			this.input.pressKey(InputConstants.KEY_RETURN);
+			until("where to", () -> part(id, Part.SHIP).schedule().interrupts.get(n).targets.size() == 1);
+			away();
+			shot("menu-hub-interrupt");
+			press("Back");
+			toTheEnd();
+			press("Remove interrupt " + (n + 1));
+			until("no interrupt", () -> part(id, Part.SHIP).schedule().interrupts.size() == n);
 		});
 		picture("reactor", Layout.CLASS_REACTOR, d -> true);
 		picture("turbine", Layout.CLASS_GENERATOR, d -> d.has(Part.FLUIDS));
@@ -1285,13 +1368,7 @@ public final class ScreensClientTest implements FabricClientGameTest {
 		pick(name);
 		until("a stop more", () -> part(id, Part.TRAIN).schedule().stops.size() == n + 1);
 
-		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).buttonCentre("Stop 1")), "the list");
-
-		for (int i = 0; i < 30; i++) {
-			this.input.scroll(-1);
-		}
-
-		this.context.waitTicks(3);
+		toTheEnd();
 		press("Wait for something at stop " + (n + 1));
 		pick("item count");
 		until("a condition", () -> part(id, Part.TRAIN).schedule().stops.getLast().wait.size() == 1);
@@ -1304,6 +1381,17 @@ public final class ScreensClientTest implements FabricClientGameTest {
 				&& part(id, Part.TRAIN).schedule().stops.get(n - 1).wait.getFirst().count == 2000);
 		press("Remove stop " + n);
 		until("the stop gone", () -> part(id, Part.TRAIN).schedule().stops.size() == n);
+	}
+
+	/** Down the list of orders. */
+	private void toTheEnd() {
+		aim(this.context.computeOnClient(mc -> ((SimScreen) mc.gui.screen()).buttonCentre("Stop 1")), "the list");
+
+		for (int i = 0; i < 30; i++) {
+			this.input.scroll(-1);
+		}
+
+		this.context.waitTicks(3);
 	}
 
 	private void packs() {

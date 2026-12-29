@@ -30,13 +30,22 @@ type Res<T> = Result<T, String>;
 
 pub fn scenes(mut args: Args) -> Outcome {
     let only = args.option("--only")?;
+    let store = args.option("--store")?;
     let file = if args.rest.len() == 2 { args.rest.remove(1) } else { return Err("expected a bundle and a file of scenes".into()) };
     let bundle = open(&args)?;
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
     let all: Vec<Value> = serde_json::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
     for s in all.iter().filter(|s| only.as_deref().map_or(true, |o| s["name"].as_str() == Some(o))) {
         let name = s["name"].as_str().ok_or("a scene without a name")?;
-        match Stage::new(&bundle, s).and_then(|mut st| st.play()) {
+        let play = |mut st: Stage| {
+            let lines = st.play()?;
+            match &store {
+                Some(dir) => std::fs::write(std::path::Path::new(dir).join(format!("{name}.tps")), st.w.save()).map_err(|e| format!("{dir}: {e}"))?,
+                None => {}
+            }
+            Ok(lines)
+        };
+        match Stage::new(&bundle, s).and_then(play) {
             Ok(lines) => lines.iter().for_each(|l| println!("{l}")),
             Err(e) => println!("{}", json!({"scene": name, "error": e})),
         }

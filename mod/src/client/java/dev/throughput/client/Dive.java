@@ -98,6 +98,31 @@ final class Dive {
 		return null;
 	}
 
+	/** Whether it is an end of a pipe under the ground. Unlike a belt's it faces the other end, and not the same way. */
+	static boolean pipes(Protos.EntityProto p) {
+		return dives(p) && !belt(p);
+	}
+
+	/**
+	 * The way a pipe's end has to face where {@code e} is to be built to be joined to one that has no other end yet; the way {@code e}
+	 * does if that will do, or if there is none.
+	 */
+	static int toward(ChunkData.Entity e, Protos.EntityProto p, Ground ground, Kinds kinds) {
+		for (int turn : TURNS) {
+			ChunkData.Entity t = new ChunkData.Entity(e.id(), e.proto(), e.x(), e.z(), e.dir() + turn & 15, e.quality(), e.shape());
+			ChunkData.Entity o = pipe(t, p, ground, kinds);
+
+			if (o != null && pipe(o, kinds.of(o.proto()), ground, kinds) == null) {
+				return t.dir();
+			}
+		}
+
+		return e.dir();
+	}
+
+	/** As it is, right round, and to either side. */
+	private static final int[] TURNS = {0, 8, 4, 12};
+
 	private static ChunkData.@Nullable Entity pipe(ChunkData.Entity e, Protos.EntityProto p, Ground ground, Kinds kinds) {
 		int way = p.around().way() + e.dir() & 15;
 

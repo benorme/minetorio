@@ -25,6 +25,11 @@ pub(crate) fn mend(w: &mut World, form: u32) {
     if form < form::PLACING {
         w.supply_anew();
     }
+    if form < form::FLUIDS {
+        w.join_pipes_anew();
+        // Their steps are numbers of 24 bits now.
+        w.arms_anew();
+    }
 }
 
 /// The cores of robots, fights and space have copies of the specs in the rules, as they were

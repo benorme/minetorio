@@ -1,6 +1,7 @@
 package dev.throughput.client;
 
 import it.unimi.dsi.fastutil.floats.FloatArrayList;
+import org.jspecify.annotations.Nullable;
 
 /** Tiles of a square that belong to something together, such as all that the poles round here supply, in as few pieces as can be. */
 final class Cells {
@@ -19,6 +20,26 @@ final class Cells {
 				this.in[z * this.side + x] = true;
 			}
 		}
+	}
+
+	/** The tiles that are in just those of {@code all} that {@code which} has a bit for, or null if there are none. */
+	static @Nullable Cells just(Cells[] all, int which) {
+		Cells out = null;
+
+		for (int i = 0; i < all[0].in.length; i++) {
+			int of = 0;
+
+			for (int k = 0; k < all.length; k++) {
+				of |= all[k].in[i] ? 1 << k : 0;
+			}
+
+			if (of == which) {
+				out = out == null ? new Cells(all[0].side) : out;
+				out.in[i] = true;
+			}
+		}
+
+		return out;
 	}
 
 	boolean at(int x, int z) {

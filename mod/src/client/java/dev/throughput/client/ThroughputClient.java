@@ -201,6 +201,7 @@ public final class ThroughputClient implements ClientModInitializer {
 		Bar.register();
 		Shelf.register();
 		AltView.register();
+		Plans.register();
 		SimScreens.register();
 		MachinePicture.register();
 		SimHost.onUnsaved(why -> Minecraft.getInstance().execute(() -> SystemToast.addOrUpdate(Minecraft.getInstance().gui.toastManager(), UNSAVED,
@@ -236,6 +237,8 @@ public final class ThroughputClient implements ClientModInitializer {
 				local.onEvent(e -> {
 					if (localStatics == cache && e instanceof SimEvent.CreatureDied d) {
 						DynamicRenderer.INSTANCE.died(d);
+					} else if (localStatics == cache && e instanceof SimEvent.PlansChanged c) {
+						Plans.changed(c.surface(), c.cx(), c.cz());
 					} else if (localStatics == cache && e instanceof SimEvent.EntityEvent entity) {
 						onEntity(local, cache, entity);
 					} else if (localStatics == cache && e instanceof SimEvent.OreGone o) {

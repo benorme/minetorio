@@ -90,6 +90,7 @@ impl World {
         for c in rect.chunks() {
             self.robots.sites.chunks.entry((info.surface.0, c)).or_default().push(id);
         }
+        self.plans_changed(&info);
         if clear {
             self.post_ghost(id);
         }
@@ -102,6 +103,8 @@ impl World {
         let p = &self.protos.entities[info.proto.idx()];
         let s = &self.surfaces[info.surface.idx()];
         self.ground_fits(info)?; // space
+        // What it is built straight over is not in its way.
+        let over = self.gives_way(info);
         let mut clear = true;
         for (x, y) in self.rect(info).tiles() {
             let (tile, at) = (s.tile(x, y), s.at(x, y));
@@ -110,10 +113,11 @@ impl World {
             }
             clear &= !s.obstacle(x, y);
             if p.solid && at.is_some() {
-                if !self.robots.sites.marks.contains_key(&at) {
+                if self.robots.sites.marks.contains_key(&at) {
+                    clear = false;
+                } else if !over.contains(&at) {
                     return Err(Reject::Blocked);
                 }
-                clear = false;
             }
         }
         Ok(clear)
@@ -142,6 +146,7 @@ impl World {
 
     fn drop_ghost(&mut self, id: u32) -> Option<Ghost> {
         let g = self.robots.sites.ghosts.remove(&id)?;
+        self.plans_changed(&g.info);
         for c in self.rect(&g.info).chunks() {
             let key = (g.info.surface.0, c);
             if let Some(v) = self.robots.sites.chunks.get_mut(&key) {
@@ -155,16 +160,30 @@ impl World {
     }
 
     pub(crate) fn cancel_ghost(&mut self, id: u32) -> Result<(), Reject> {
-        let g = self.drop_ghost(id).ok_or(Reject::NoSuchEntity)?;
-        self.withdraw(g.job);
-        self.ghost_settled(id, EntityId::NONE); // combat
-        self.events.push(Event::GhostRemoved { ghost: id, built: EntityId::NONE });
+        self.ghost(id).ok_or(Reject::NoSuchEntity)?;
+        self.end_ghost(id, EntityId::NONE);
         Ok(())
+    }
+    /// A ghost is no more: `built` stands there, or nothing.
+    fn end_ghost(&mut self, id: u32, built: EntityId) {
+        let g = self.drop_ghost(id).expect("only of ghosts there are");
+        self.withdraw(g.job);
+        self.ghost_settled(id, built);
+        self.events.push(Event::GhostRemoved { ghost: id, built });
     }
     pub(crate) fn withdraw(&mut self, job: JobId) {
         if job.is_some() {
             self.robots.logi.cancel_job(job);
             self.drain_robots(None);
+        }
+    }
+
+    /// Whoever shows what is planned looks at these chunks again.
+    fn plans_changed(&mut self, at: &EntityInfo) {
+        for (cx, cy) in self.rect(at).chunks() {
+            if self.robots.told.insert((at.surface.0, (cx, cy))) {
+                self.events.push(Event::PlansChanged { surface: at.surface, cx, cy });
+            }
         }
     }
 
@@ -182,6 +201,7 @@ impl World {
         } else if let Some(job) = self.robots.sites.marks.remove(&id) {
             self.withdraw(job);
         }
+        self.plans_changed(&info);
         self.events.push(Event::DeconstructMarked { entity: id, on });
         Ok(())
     }
@@ -194,14 +214,21 @@ impl World {
 
     // --- hooks of `build` and `mine` --------------------------------------------------
 
-    /// A real entity stands here now: it replaces the ghosts it covers.
-    pub(crate) fn site_built(&mut self, info: &EntityInfo) {
-        if self.robots.sites.ghosts.is_empty() || !self.protos.entities[info.proto.idx()].solid {
+    /// A real entity stands here now: it replaces the ghosts it covers. If it is what one of them was to be, it has what that brings
+    /// along, whoever built it.
+    pub(crate) fn site_built(&mut self, id: EntityId, info: &EntityInfo) {
+        if self.robots.sites.ghosts.is_empty() {
             return;
         }
+        let solid = self.protos.entities[info.proto.idx()].solid;
         for g in self.ghosts_near(info.surface, self.rect(info)) {
-            if self.protos.entities[self.robots.sites.ghosts[&g].info.proto.idx()].solid {
-                self.cancel_ghost(g).expect("listed ghosts exist");
+            let ghost = self.robots.sites.ghosts[&g].info;
+            // By its tiles: a player builds on those, and what was planned may be some way off their middle. Two pieces of track can
+            // lie at one place and cross there.
+            if id.is_some() && ghost.proto == info.proto && self.rect(&ghost) == self.rect(info) && (solid || ghost.dir == info.dir) {
+                self.end_ghost(g, id);
+            } else if solid && self.protos.entities[ghost.proto.idx()].solid {
+                self.end_ghost(g, EntityId::NONE);
             }
         }
     }
@@ -209,6 +236,7 @@ impl World {
     /// An entity is gone and its tiles are free.
     pub(crate) fn site_cleared(&mut self, id: EntityId, info: &EntityInfo) {
         if let Some(job) = self.robots.sites.marks.remove(&id) {
+            self.plans_changed(info);
             self.withdraw(job);
         }
         if self.robots.sites.ghosts.is_empty() {
@@ -249,14 +277,19 @@ impl World {
         match tag & KIND {
             GHOST => {
                 let Some(g) = self.drop_ghost(id) else { return };
-                let (next, from) = (self.ents.next_id(), self.events.len());
-                let built = if self.build(g.info, NOBODY).is_ok() { next } else { EntityId::NONE };
+                let from = self.events.len();
+                let over = !self.gives_way(&g.info).is_empty();
+                let built = self.build(g.info, NOBODY).unwrap_or(EntityId::NONE);
+                if over {
+                    // What a belt that took another's place pushes off itself is known only then.
+                    self.flush_edits();
+                }
                 self.drop_gifts(from, &g.info, None);
                 if built.is_none() {
                     // Something else is in the way after all.
                     self.drop_loose(&g.info, ItemStack { item: g.item, quality: g.info.quality, count: 1 });
                 }
-                self.ghost_settled(id, built); // combat
+                self.ghost_settled(id, built);
                 self.events.push(Event::GhostRemoved { ghost: id, built });
             }
             REMOVE => self.take_apart(EntityId(id)),
@@ -271,8 +304,11 @@ impl World {
     /// Mine an entity, with a robot where a player would be. The robot leaves
     /// with one item; the rest is fetched load by load.
     fn take_apart(&mut self, id: EntityId) {
-        self.robots.sites.marks.remove(&id);
+        let marked = self.robots.sites.marks.remove(&id).is_some();
         let Some(&info) = self.ents.info(id) else { return };
+        if marked {
+            self.plans_changed(&info);
+        }
         let taken = self.dismantled(&info);
         let from = self.events.len();
         self.mine(id, NOBODY).expect("it exists");

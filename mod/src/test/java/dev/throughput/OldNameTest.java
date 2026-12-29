@@ -29,6 +29,8 @@ class OldNameTest {
 	private static final Path STORED = Path.of("../crates/tp-ffi/older/survival/workshop.tps");
 	private static final String WAS = "oldest";
 	private static final String NOW = "newest";
+	/** As the mod does it, but without the rules on this computer. */
+	private static final OldName.Trial TRIAL = core -> NativeWorld.load(core).close();
 	@TempDir
 	static Path cache;
 	@TempDir
@@ -90,10 +92,10 @@ class OldNameTest {
 	@Test
 	void everyFolderOfAWorldGetsTodaysName() throws IOException {
 		List<String> order = new ArrayList<>();
-		OldName.world(this.world, WAS, NOW, p -> order.add(this.world.relativize(p).toString().replace('\\', '/')));
+		OldName.world(this.world, WAS, NOW, TRIAL, p -> order.add(this.world.relativize(p).toString().replace('\\', '/')));
 		whole();
 		assertEquals(List.of("dimensions/newest", "dimensions/minecraft/overworld/data/newest", "dimensions/newest/surface_3/data/newest", "data/newest", "newest"), order);
-		OldName.world(this.world, WAS, NOW, p -> order.add("again"));
+		OldName.world(this.world, WAS, NOW, TRIAL, p -> order.add("again"));
 		assertEquals(5, order.size());
 		whole();
 	}
@@ -108,7 +110,7 @@ class OldNameTest {
 			assertEquals(9, p.exitValue(), "killed after " + after);
 			long done = files(this.world).keySet().stream().filter(f -> f.contains(NOW)).count();
 			assertTrue(done > 0 && (after == 5 || files(this.world).keySet().stream().anyMatch(f -> f.contains(WAS))), "it was in the middle");
-			OldName.world(this.world, WAS, NOW, q -> {
+			OldName.world(this.world, WAS, NOW, TRIAL, q -> {
 			});
 			whole();
 			delete(this.world);
@@ -121,7 +123,7 @@ class OldNameTest {
 		public static void main(String[] args) throws IOException {
 			NativeWorld.loadLibrary(Path.of(args[2]));
 			int[] left = {Integer.parseInt(args[1])};
-			OldName.world(Path.of(args[0]), WAS, NOW, p -> {
+			OldName.world(Path.of(args[0]), WAS, NOW, TRIAL, p -> {
 				if (--left[0] == 0) {
 					Runtime.getRuntime().halt(9);
 				}
@@ -140,11 +142,69 @@ class OldNameTest {
 	@Test
 	void whereBothAreTodaysCountsAndTheOldOneStays() throws IOException {
 		put("dimensions/" + NOW + "/surface_3/region/r.0.0.mca", "newer land");
-		OldName.world(this.world, WAS, NOW, p -> {
+		OldName.world(this.world, WAS, NOW, TRIAL, p -> {
 		});
 		assertEquals("newer land", Files.readString(this.world.resolve("dimensions/newest/surface_3/region/r.0.0.mca")));
 		assertEquals("land of ours", Files.readString(this.world.resolve("dimensions/oldest/surface_3/region/r.0.0.mca")));
 		assertEquals("players", Files.readString(this.world.resolve("newest/players.json")));
+	}
+
+	/** Too old, of a newer version, cut off, damaged, or no file at all: every folder and every byte stays for the version that made it. */
+	@Test
+	void aWorldThatDoesNotOpenIsNotTouched() throws IOException {
+		Path core = this.world.resolve(WAS).resolve("core.tps");
+		byte[] good = Files.readAllBytes(core);
+		byte[] newer = good.clone();
+		newer[4] = 127;
+		byte[] hurt = good.clone();
+		hurt[good.length / 2] ^= 1;
+		byte[] old = Files.readAllBytes(Path.of("src/gametest/resources/older.tps"));
+
+		for (byte[] bad : List.of(old, newer, hurt, java.util.Arrays.copyOf(good, 5), new byte[0])) {
+			Files.write(core, bad);
+			this.before = files(this.world);
+			List<Path> folders = folders();
+			assertThrows(OldName.Shut.class, () -> OldName.world(this.world, WAS, NOW, TRIAL, p -> {
+				throw new AssertionError(p.toString());
+			}));
+			assertEquals(this.before, files(this.world));
+			assertEquals(folders, folders());
+		}
+
+		Files.write(core, good);
+		this.before = files(this.world);
+		OldName.world(this.world, WAS, NOW, TRIAL, p -> {
+		});
+		whole();
+	}
+
+	private List<Path> folders() throws IOException {
+		try (Stream<Path> walk = Files.walk(this.world)) {
+			return walk.filter(Files::isDirectory).sorted().toList();
+		}
+	}
+
+	/** The fourth of the five cannot be renamed: the three before it get their old names again. */
+	@Test
+	void ifOneFolderCannotBeRenamedNoneIs() throws IOException {
+		Path data = this.world.resolve("data");
+
+		if (!data.toFile().setWritable(false) || Files.isWritable(data)) {
+			data.toFile().setWritable(true);
+			return;
+		}
+
+		List<Path> folders = folders();
+		int[] renamed = {0};
+
+		try {
+			assertThrows(IOException.class, () -> OldName.world(this.world, WAS, NOW, TRIAL, p -> renamed[0]++));
+			assertEquals(3, renamed[0]);
+			assertEquals(this.before, files(this.world));
+			assertEquals(folders, folders());
+		} finally {
+			data.toFile().setWritable(true);
+		}
 	}
 
 	@Test
@@ -157,7 +217,7 @@ class OldNameTest {
 		}
 
 		try {
-			String why = assertThrows(IOException.class, () -> OldName.world(this.world, WAS, NOW, p -> {
+			String why = assertThrows(IOException.class, () -> OldName.world(this.world, WAS, NOW, TRIAL, p -> {
 			})).getMessage();
 			assertTrue(why.contains("could not be renamed"), why);
 			assertTrue(Files.exists(lands.resolve(WAS)));
@@ -166,7 +226,7 @@ class OldNameTest {
 			lands.toFile().setWritable(true);
 		}
 
-		OldName.world(this.world, WAS, NOW, p -> {
+		OldName.world(this.world, WAS, NOW, TRIAL, p -> {
 		});
 		whole();
 	}
@@ -175,11 +235,11 @@ class OldNameTest {
 	void aWorldWithoutAnythingOfOursStaysAsItIs() throws IOException {
 		Path plain = this.dir.resolve("plain");
 		Files.createDirectories(plain.resolve("region"));
-		OldName.world(plain, WAS, NOW, p -> {
+		OldName.world(plain, WAS, NOW, TRIAL, p -> {
 			throw new AssertionError(p.toString());
 		});
 		assertEquals(Map.of(), files(plain));
-		OldName.world(this.dir.resolve("none"), WAS, NOW, p -> {
+		OldName.world(this.dir.resolve("none"), WAS, NOW, TRIAL, p -> {
 			throw new AssertionError(p.toString());
 		});
 		assertFalse(Files.exists(this.dir.resolve("none")));

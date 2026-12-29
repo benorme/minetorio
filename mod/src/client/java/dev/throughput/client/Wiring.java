@@ -261,7 +261,7 @@ public final class Wiring {
 	}
 
 	/** What the crosshair points at. The map has a mouse of its own for this. */
-	private static @Nullable At aim(Minecraft mc) {
+	static @Nullable At aim(Minecraft mc) {
 		if (!(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
 			return null;
 		}

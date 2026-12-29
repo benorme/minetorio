@@ -376,7 +376,7 @@ public final class Throughput implements ModInitializer {
 			try {
 				OldName.world(server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize());
 			} catch (IOException e) {
-				// Who plays alone has been told before the server was made. A server says it in its log and does not start.
+				// Who plays alone has been told before the server was made, and a server has looked before that too.
 				throw new UncheckedIOException(e.getMessage(), e);
 			}
 		});

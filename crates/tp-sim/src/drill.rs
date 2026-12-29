@@ -479,7 +479,9 @@ impl World {
                 return false;
             }
         }
-        self.drills.cold[i].tank[0] -= fluid;
+        let c = &mut self.drills.cold[i];
+        c.tank[0] -= fluid;
+        self.pipes.net.need_more(c.taps[0], fluid);
         if fluid > 0 {
             self.stats.add(h.stat_row, Count::FluidUsed, protos.resources[kind.idx()].fluid.idx(), fluid);
         }
@@ -529,11 +531,11 @@ impl World {
         let size = |takes: bool| plan.iter().find(|b| if takes { b.takes } else { b.gives }).map_or(0, |b| b.capacity);
         // Each new ore says it for both, so that nothing is left of the last one.
         if taps[0].is_some() {
-            let takes = Stock { size: size(true), fluid: ore.fluid, gives: false, temp: 0 };
+            let takes = Stock { size: size(true), fluid: ore.fluid, gives: false, ..Stock::default() };
             self.pipes.net.set_stock(taps[0], if ore.needs_fluid { takes } else { Stock::default() });
         }
         if taps[1].is_some() {
-            let gives = |p: &FluidOut| Stock { size: size(false), fluid: p.fluid, gives: true, temp: protos.product_temp(p) };
+            let gives = |p: &FluidOut| Stock { size: size(false), fluid: p.fluid, gives: true, temp: protos.product_temp(p), ..Stock::default() };
             self.pipes.net.set_stock(taps[1], ore.fluids_out.first().map_or(Stock::default(), gives));
         }
     }
@@ -544,7 +546,12 @@ impl World {
             c.tank[1] -= g.amount;
             self.ents.enqueue(self.drills.hot[i].id);
         } else {
+            // It stays in the rounds for more, but this may be what it waits for.
             c.tank[0] += g.amount;
+            let h = &self.drills.hot[i];
+            if h.state == NoFluid as u8 {
+                self.ents.enqueue(h.id);
+            }
         }
     }
     fn drill_tank_size(&self, i: usize) -> u64 {

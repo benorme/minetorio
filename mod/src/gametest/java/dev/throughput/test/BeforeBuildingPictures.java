@@ -213,6 +213,10 @@ public final class BeforeBuildingPictures implements FabricClientGameTest {
 		}
 	}
 
+	private void faces(int dir, String what) {
+		check(this.context.computeOnClient(mc -> Interaction.ghost(mc) != null && Interaction.ghost(mc).dir() == dir), what);
+	}
+
 	private void shot(String name) {
 		command("time set noon");
 		this.context.waitTicks(20);
@@ -299,8 +303,12 @@ public final class BeforeBuildingPictures implements FabricClientGameTest {
 		this.context.waitTicks(20);
 		hold("pipe-to-ground");
 		look(9.5, 15, 0, 13.5, 10.5, 0);
-		face(EAST);
+		faces(EAST, "the other end of a pipe turns to the first by itself");
 		shot("under-pipe");
+		this.context.getInput().pressKey(Interaction.ROTATE);
+		this.context.waitTicks(3);
+		faces(EAST + 4, "and by hand from there");
+		shot("under-pipe-turned");
 	}
 
 	private void drills() {

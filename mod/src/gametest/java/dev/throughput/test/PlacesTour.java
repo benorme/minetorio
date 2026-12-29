@@ -198,6 +198,10 @@ public final class PlacesTour implements FabricClientGameTest {
 				shot(name + "-eye");
 				smoke(name + "-eye");
 
+				if (name.equals("steam") || name.equals("turbines")) {
+					afar(name, spot);
+				}
+
 				if (name.equals("station")) {
 					train(spot);
 				} else if (name.equals("main-belt")) {
@@ -250,6 +254,31 @@ public final class PlacesTour implements FabricClientGameTest {
 			if (CHIMNEYS.containsKey(p.name())) {
 				plume(p.name(), Scale.blocks(e.x() / 256.0), Scale.blocks(e.z() / 256.0));
 			}
+		}
+	}
+
+	/** Plumes as somebody on the ground sees them from 10, 30 and 80 blocks, what each view costs, and then a film from 80 and one from above: {@code FILM} pictures each, two ticks apart. */
+	private void afar(String name, Spot spot) {
+		double dx = spot.eyeX - spot.x;
+		double dz = spot.eyeZ - spot.z;
+		double long_ = Math.max(0.1, Math.hypot(dx, dz));
+
+		for (int blocks : new int[] {10, 30, 80}) {
+			double tiles = blocks / (double) Scale.BLOCKS_PER_TILE / long_;
+			look(spot, spot.x + dx * tiles, EYES / Scale.BLOCKS_PER_TILE, spot.z + dz * tiles, spot.x, blocks == 10 ? 5 : blocks / 8.0, spot.z, blocks == 80 ? 100 : 40);
+			daylight();
+			shot(name + "-" + blocks);
+			smoke(name + "-" + blocks);
+		}
+
+		for (int i = 0; i < 2 * FILM; i++) {
+			if (i == FILM) {
+				look(spot, spot.x + 9, 24, spot.z + 34, spot.x, 5, spot.z - 1, 100);
+				daylight();
+			}
+
+			this.context.waitTicks(2);
+			shot(String.format(Locale.ROOT, "film-%s-%d-%03d", name, i / FILM, i % FILM));
 		}
 	}
 
@@ -312,7 +341,7 @@ public final class PlacesTour implements FabricClientGameTest {
 						views[v][1], k == 0 ? "only fly" : "go in, charge and queue", middle(chip[k]), chip[k].length, Arrays.stream(chip[k]).sorted().skip(chip[k].length / 10).findFirst().orElse(Double.NaN), middle(thread[k]), most[0], most[1], most[2]));
 			}
 		}
-	
+
 		// Its window with the picture of it, opened as a player opens it.
 		this.game.getServer().runCommand("gamemode creative @a");
 		look(spot, spot.x + 3, 1.5, spot.z + 4, spot.x, 1.2, spot.z, 6);
@@ -403,6 +432,14 @@ public final class PlacesTour implements FabricClientGameTest {
 	/** What leaves a chimney, in four pictures half a second apart, and then under a roof a block above it, from the side and from above. */
 	private void plume(String name, double x, double z) {
 		String to = "execute in throughput:gallery run teleport @a %.3f %.3f %.3f 135 %d";
+
+		for (int blocks : new int[] {80, 30, 10}) {
+			double side = blocks * Math.sqrt(0.5);
+			this.game.getServer().runCommand(String.format(Locale.ROOT, to, x + side, Surfaces.PART_Y + 0.1, z + side, blocks == 10 ? -35 : blocks == 30 ? -22 : -10));
+			this.context.waitTicks(40);
+			shot("plume-" + name + "-at-" + blocks);
+		}
+
 		this.game.getServer().runCommand(String.format(Locale.ROOT, to, x + 9, Surfaces.PART_Y + 6.5, z + 9, -8));
 		this.context.waitTicks(30);
 
@@ -471,8 +508,8 @@ public final class PlacesTour implements FabricClientGameTest {
 		int written = this.context.computeOnClient(mc -> DynamicRenderer.INSTANCE.plumeCounts())[1] - before[1];
 
 		for (int k = 0; k < TIMES.length; k++) {
-			Throughput.LOG.info(String.format(Locale.ROOT, "PLACE %s: %d sources, drawn %d times over: graphics chip %.3f ms in the middle of %d pictures, render thread %.3f ms; writing the list %d us at most",
-					name, drawn[k], TIMES[k], middle(chip[k]), chip[k].length, middle(thread[k]), writing[k]));
+			Throughput.LOG.info(String.format(Locale.ROOT, "PLACE %s: %d sources, drawn %d times over: graphics chip %.3f ms in the middle of %d pictures, render thread %.3f ms; writing the list %d us at most, cover %.0f",
+					name, drawn[k], TIMES[k], middle(chip[k]), chip[k].length, middle(thread[k]), writing[k], (double) DynamicRenderer.INSTANCE.plumeCover()));
 		}
 
 		Throughput.LOG.info("PLACE {}: graphics chip turn by turn, none, once and 17 times over:{}", name, turns);

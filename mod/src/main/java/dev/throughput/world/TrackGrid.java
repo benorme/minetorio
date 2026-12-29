@@ -53,6 +53,16 @@ public final class TrackGrid {
 		};
 	}
 
+	/** Whether a piece lies on the grid. What the fourth demo let be laid need not, and nothing new joins that. */
+	public static boolean on(ChunkData.Rail r) {
+		return r.kind() == Layout.RAIL_OTHER || on(r.ax(), r.az(), r.aDir()) && on(r.bx(), r.bz(), r.bDir());
+	}
+
+	/** On which tiles an end belongs depends only on the line it lies on, of eight. */
+	private static boolean on(int x, int z, int dir) {
+		return Math.floorMod(x, 2 * TILE) == (0b0110_1101 >> (dir & 7) & 1) * TILE && Math.floorMod(z, 2 * TILE) == (0b1101_0110 >> (dir & 7) & 1) * TILE;
+	}
+
 	/** Both ends of a straight piece or a ramp that lies there, which is all that is held in the hand; null for any other. */
 	public static ChunkData.@Nullable Rail piece(Protos.EntityProto p, int x, int z, int dir) {
 		boolean ramp = p.variant() == Layout.RAIL_RAMP;

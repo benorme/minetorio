@@ -115,9 +115,9 @@ pub fn add(mut p: Prototypes) -> Prototypes {
         let mut fluid_boxes = vec![];
         if name == "zzz-spray" {
             let ports = vec![PipePort { pos: Pos::new(-FX / 2, FX / 2), dir: Dir::W, underground: 0 }];
-            fluid_boxes.push(FluidBox { volume: 100 * FLUID_ONE, role: 1, filter: FluidId::NONE, ports });
+            fluid_boxes.push(FluidBox { volume: 100 * FLUID_ONE, role: 1, filter: FluidId::NONE, through: true, ports });
         }
-        rows.push((name.into(), EntityProto { w, h: w, solid: true, mask: 1, mined, fluid_boxes, data, kind: KindId::NONE, turns: false }));
+        rows.push((name.into(), EntityProto { w, h: w, solid: true, mask: 1, mined, fluid_boxes, group: 0, data, kind: KindId::NONE, turns: false }));
     }
     p.entities = Table::new(rows).expect("unique names");
     for (name, i) in items.iter_mut().filter(|i| i.0.starts_with("zzz-")) {

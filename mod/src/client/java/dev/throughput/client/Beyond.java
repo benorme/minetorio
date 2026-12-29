@@ -12,9 +12,11 @@ import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.IntStream;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.util.Util;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -41,21 +43,30 @@ final class Beyond {
 	/** Ticks one has to look at something that stands before the ground it works on is shown: not at all one's glance passes over. */
 	private static final int LOOK = 6;
 
-	/** The ground of one kind that those standing round here work on. */
-	private record Ground(int kind, float[] sheets, float[] edges) {
+	/** Ground that those standing round here work on, as rectangles: where just these {@code kinds} do, or along the edge of all where one does. */
+	private record Ground(int kinds, float[] rects) {
 	}
 
 	private record Ring(double x, double z, int kind, float reach, float least) {
 	}
 
-	/** What the ground of those that stand was gathered for; it stays as long as this does. */
+	/** What was gathered of those that stand, for things in hand that care for such kinds, and round which sim chunk. */
+	private record Found(int hand, int surface, int cx, int cz, List<Ground> sheets, List<Ground> edges, List<Ring> rings) {
+	}
+
+	private static final Found NONE = new Found(-1, 0, 0, 0, List.of(), List.of(), List.of());
+
+	/** What the ground of those that stand is wanted for; what was gathered stays as long as this does. */
 	private static int hand = -1;
 	private static int surface;
 	private static int cx;
 	private static int cz;
 	private static final SimClient.@Nullable Statics[] seen = new SimClient.Statics[(2 * NEAR + 1) * (2 * NEAR + 1)];
-	private static List<Ground> grounds = List.of();
-	private static List<Ring> rings = List.of();
+	/** Of the last that was gathered. That is done aside: in a large factory it takes milliseconds, and no tick waits for it. */
+	private static volatile Found found = NONE;
+	private static volatile boolean gathering;
+	/** Something is different since the last gathering began. */
+	private static boolean stale;
 	/** What is looked at, and for how long. */
 	private static int looked = -1;
 	private static int since;
@@ -75,10 +86,16 @@ final class Beyond {
 		return kinds;
 	}
 
-	/** For tests: all round is looked at anew next time. */
-	static void forget() {
-		hand = -1;
-		Arrays.fill(seen, null);
+	/** For tests: whether what is shown is what is there. */
+	static boolean settled() {
+		return !stale && !gathering;
+	}
+
+	/** For tests: gathers all round once more, and waits for it. */
+	static void again(Protos protos) {
+		if (hand >= 0) {
+			gather(seen, protos, hand, surface, cx, cz);
+		}
 	}
 
 	/** After {@link Placing} and what is looked at are known. */
@@ -94,18 +111,36 @@ final class Beyond {
 		if (view == null || view.sim().protos() == null) {
 			if (hand >= 0) {
 				hand = -1;
-				grounds = List.of();
-				rings = List.of();
+				found = NONE;
+				stale = false;
 				Arrays.fill(seen, null);
 			}
 
 			return;
 		}
 
-		gather(view, kinds, Scale.chunk(mc.player.getBlockX()), Scale.chunk(mc.player.getBlockZ()));
+		look(view, kinds, Scale.chunk(mc.player.getBlockX()), Scale.chunk(mc.player.getBlockZ()));
+
+		if (stale && !gathering) {
+			stale = false;
+			gathering = true;
+			SimClient.Statics[] of = seen.clone();
+			Protos protos = view.sim().protos();
+			int s = surface;
+			int x = cx;
+			int z = cz;
+			Util.backgroundExecutor().execute(() -> {
+				try {
+					found = gather(of, protos, kinds, s, x, z);
+				} finally {
+					gathering = false;
+				}
+			});
+		}
 	}
 
-	private static void gather(ThroughputClient.View view, int kinds, int x, int z) {
+	/** Whether what lies round here is still what was gathered. */
+	private static void look(ThroughputClient.View view, int kinds, int x, int z) {
 		boolean stays = hand == kinds && surface == view.surface() && cx == x && cz == z;
 		boolean same = stays;
 
@@ -119,22 +154,22 @@ final class Beyond {
 			}
 		}
 
-		if (same) {
-			return;
-		}
-
+		stale |= !same;
 		hand = kinds;
 		surface = view.surface();
 		cx = x;
 		cz = z;
+	}
+
+	/** On any thread. */
+	private static Found gather(SimClient.@Nullable Statics[] of, Protos protos, int kinds, int surface, int x, int z) {
 		Cells[] cells = new Cells[COLOURS.length];
-		List<Ring> found = new ArrayList<>();
+		List<Ring> rings = new ArrayList<>();
 		IntOpenHashSet known = new IntOpenHashSet();
-		Protos protos = view.sim().protos();
 		int west = x - NEAR << 5;
 		int north = z - NEAR << 5;
 
-		for (SimClient.Statics s : seen) {
+		for (SimClient.Statics s : of) {
 			for (ChunkData.Entity e : s == null ? new ChunkData.Entity[0] : s.entities()) {
 				Protos.EntityProto p = protos.entity(e.proto());
 
@@ -146,7 +181,7 @@ final class Beyond {
 					if (a.kind() == Layout.AREA_RANGE) {
 						// A chunk lists what reaches into it from its neighbours too.
 						if (known.add(e.id())) {
-							found.add(new Ring(e.x() / 256.0, e.z() / 256.0, a.kind(), a.reach() / 256f, a.least() / 256f));
+							rings.add(new Ring(e.x() / 256.0, e.z() / 256.0, a.kind(), a.reach() / 256f, a.least() / 256f));
 						}
 					} else {
 						Cells c = cells[a.kind()] == null ? cells[a.kind()] = new Cells(SIDE) : cells[a.kind()];
@@ -157,20 +192,63 @@ final class Beyond {
 			}
 		}
 
-		List<Ground> out = new ArrayList<>();
+		// Where several kinds lie over one another there is one sheet, in the colour that all of them would have. In the middle of a factory
+		// they fill the picture, and each that does costs a tenth of a millisecond.
+		int[] kind = IntStream.range(0, cells.length).filter(k -> cells[k] != null).toArray();
+		Cells[] there = Arrays.stream(kind).mapToObj(k -> cells[k]).toArray(Cells[]::new);
+		List<Ground> sheets = new ArrayList<>();
+		List<Ground> edges = new ArrayList<>();
 
-		for (int k = 0; k < cells.length; k++) {
-			if (cells[k] != null) {
-				out.add(new Ground(k, cells[k].sheets(), cells[k].edges(WIDTH)));
+		for (int i = 0; i < there.length; i++) {
+			edges.add(new Ground(1 << kind[i], there[i].edges(WIDTH)));
+		}
+
+		for (int which = 1; which < 1 << there.length; which++) {
+			Cells just = Cells.just(there, which);
+
+			if (just != null) {
+				int all = 0;
+
+				for (int i = 0; i < there.length; i++) {
+					all |= (which >> i & 1) << kind[i];
+				}
+
+				sheets.add(new Ground(all, just.sheets()));
 			}
 		}
 
-		grounds = out;
-		rings = found;
+		return new Found(kinds, surface, x, z, sheets, edges, rings);
+	}
+
+	/** What is to be shown of it now: not what was gathered for something else that was in hand. */
+	private static Found now() {
+		Found f = found;
+		return f.hand == hand && f.surface == surface ? f : NONE;
 	}
 
 	private static int argb(int kind, float share, float seen) {
 		return COLOURS[kind] | (int) (share * seen) << 24;
+	}
+
+	/** The colour of the sheets of several kinds lying over one another, each higher than the last. */
+	static int sheet(int kinds, float seen) {
+		float a = (int) (SHEET * seen) / 255f;
+		float through = 1;
+		float r = 0;
+		float g = 0;
+		float b = 0;
+
+		for (int k = 0; k < COLOURS.length; k++) {
+			if ((kinds >> k & 1) != 0) {
+				through *= 1 - a;
+				r = r * (1 - a) + (COLOURS[k] >> 16 & 0xFF) * a;
+				g = g * (1 - a) + (COLOURS[k] >> 8 & 0xFF) * a;
+				b = b * (1 - a) + (COLOURS[k] & 0xFF) * a;
+			}
+		}
+
+		float all = 1 - through;
+		return all <= 0 ? 0 : Math.round(all * 255) << 24 | Math.round(r / all) << 16 | Math.round(g / all) << 8 | Math.round(b / all);
 	}
 
 	/** Once for every picture. */
@@ -186,16 +264,20 @@ final class Beyond {
 		Vec3 cam = context.levelState().cameraRenderState.pos;
 
 		if (view != null && hand >= 0 && share > 0) {
-			double x = Scale.blocks(cx - NEAR << 5) - cam.x;
-			double z = Scale.blocks(cz - NEAR << 5) - cam.z;
+			Found f = now();
+			double x = Scale.blocks(f.cx - NEAR << 5) - cam.x;
+			double z = Scale.blocks(f.cz - NEAR << 5) - cam.z;
 
-			for (Ground g : grounds) {
-				double y = view.y() + UP + g.kind * LAYER - cam.y;
-				Hologram.sheets(out, pose, x, y, z, g.sheets, argb(g.kind, SHEET, share), false);
-				Hologram.sheets(out, pose, x, y + LAYER / 2, z, g.edges, argb(g.kind, EDGE, share), true);
+			for (Ground g : f.sheets) {
+				Hologram.sheets(out, pose, x, view.y() + UP - cam.y, z, g.rects, sheet(g.kinds, share), false);
 			}
 
-			for (Ring r : rings) {
+			for (Ground g : f.edges) {
+				int kind = Integer.numberOfTrailingZeros(g.kinds);
+				Hologram.sheets(out, pose, x, view.y() + UP + (kind + 0.5) * LAYER - cam.y, z, g.rects, argb(kind, EDGE, share), true);
+			}
+
+			for (Ring r : f.rings) {
 				ring(out, pose, r.x, view.y() + UP, r.z, cam, r.kind, r.reach, r.least, share, false);
 			}
 		}
@@ -309,24 +391,70 @@ final class Beyond {
 		return new float[] {0, 0, w, width, 0, d - width, w, d, 0, width, width, d - width, w - width, width, w, d - width};
 	}
 
+	/** The tiles an area takes up. */
+	record Square(int x0, int z0, int x1, int z1) {
+		/** What of it lies round another, or all of it, as rectangles from its corner. */
+		float[] around(@Nullable Square in) {
+			float w = this.x1 - this.x0;
+			float d = this.z1 - this.z0;
+
+			if (in == null) {
+				return new float[] {0, 0, w, d};
+			}
+
+			float x0 = in.x0 - this.x0;
+			float z0 = in.z0 - this.z0;
+			float x1 = in.x1 - this.x0;
+			float z1 = in.z1 - this.z0;
+			return new float[] {0, 0, w, z0, 0, z1, w, d, 0, z0, x0, z1, x1, z0, w, z1};
+		}
+	}
+
+	private static Square square(Protos protos, ChunkData.Entity e, Protos.Area a) {
+		int reach = a.reach(protos.qualities.get(e.quality()));
+		// The core goes by whole tiles.
+		return new Square(Math.floorDiv(e.x() - reach, 256), Math.floorDiv(e.z() - reach, 256), -Math.floorDiv(-e.x() - reach, 256), -Math.floorDiv(-e.z() - reach, 256));
+	}
+
 	/** All that one machine works on. */
 	private static void areas(SubmitNodeCollector out, PoseStack pose, Vec3 cam, Protos protos, int y, ChunkData.Entity e, Protos.EntityProto p, float share) {
-		for (Protos.Area a : p.around().areas()) {
-			double up = y + UP + LAYER * (COLOURS.length + 1 + a.kind());
+		List<Protos.Area> all = p.around().areas();
+		int kinds = 0;
+
+		for (Protos.Area a : all) {
+			double up = y + UP + LAYER * (COLOURS.length + 1.5 + a.kind());
 
 			if (a.kind() == Layout.AREA_RANGE) {
-				ring(out, pose, e.x() / 256.0, up, e.z() / 256.0, cam, a.kind(), a.reach() / 256f, a.least() / 256f, share, true);
+				ring(out, pose, e.x() / 256.0, up - LAYER / 2, e.z() / 256.0, cam, a.kind(), a.reach() / 256f, a.least() / 256f, share, true);
 				continue;
 			}
 
-			int reach = a.reach(protos.qualities.get(e.quality()));
-			// The core goes by whole tiles.
-			int x0 = Math.floorDiv(e.x() - reach, 256);
-			int z0 = Math.floorDiv(e.z() - reach, 256);
-			float w = -Math.floorDiv(-e.x() - reach, 256) - x0;
-			float d = -Math.floorDiv(-e.z() - reach, 256) - z0;
-			Hologram.sheets(out, pose, Scale.block(x0) - cam.x, up - cam.y, Scale.block(z0) - cam.z, new float[] {0, 0, w, d}, argb(a.kind(), SHEET, share), false);
-			Hologram.sheets(out, pose, Scale.block(x0) - cam.x, up + LAYER / 2 - cam.y, Scale.block(z0) - cam.z, frame(w, d, WIDTH), argb(a.kind(), EDGE, share), true);
+			kinds |= 1 << a.kind();
+			Square s = square(protos, e, a);
+			Hologram.sheets(out, pose, Scale.block(s.x0) - cam.x, up - cam.y, Scale.block(s.z0) - cam.z, frame(s.x1 - s.x0, s.z1 - s.z0, WIDTH), argb(a.kind(), EDGE, share), true);
+		}
+
+		// All have the same middle, so each lies inside the next larger one. From the smallest outwards, no two sheets over one another.
+		Square in = null;
+
+		while (kinds != 0) {
+			Square next = null;
+			int kind = 0;
+
+			for (Protos.Area a : all) {
+				if ((kinds >> a.kind() & 1) != 0) {
+					Square s = square(protos, e, a);
+
+					if (next == null || s.x1 - s.x0 < next.x1 - next.x0) {
+						next = s;
+						kind = a.kind();
+					}
+				}
+			}
+
+			Hologram.sheets(out, pose, Scale.block(next.x0) - cam.x, y + UP + LAYER * (COLOURS.length + 1) - cam.y, Scale.block(next.z0) - cam.z, next.around(in), sheet(kinds, share), false);
+			kinds &= ~(1 << kind);
+			in = next;
 		}
 	}
 
@@ -348,14 +476,17 @@ final class Beyond {
 	/** For tests: what is shown now of the ground that others work on, as kind and number of tiles, and how many rings. */
 	static int[] shown() {
 		int[] out = new int[COLOURS.length];
+		Found f = now();
 
-		for (Ground g : grounds) {
-			for (int i = 0; i < g.sheets.length; i += 4) {
-				out[g.kind] += (int) ((g.sheets[i + 2] - g.sheets[i]) * (g.sheets[i + 3] - g.sheets[i + 1]));
+		for (Ground g : f.sheets) {
+			for (int k = 0; k < out.length; k++) {
+				for (int i = 0; i < g.rects.length && (g.kinds >> k & 1) != 0; i += 4) {
+					out[k] += (int) ((g.rects[i + 2] - g.rects[i]) * (g.rects[i + 3] - g.rects[i + 1]));
+				}
 			}
 		}
 
-		out[Layout.AREA_RANGE] += rings.size();
+		out[Layout.AREA_RANGE] += f.rings.size();
 		return out;
 	}
 }

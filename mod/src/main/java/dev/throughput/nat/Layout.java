@@ -20,7 +20,7 @@ public final class Layout {
 	/** Tiles per sim chunk edge. */
 	public static final int CHUNK = 32;
 
-	public static final int ABI_VERSION = 65;
+	public static final int ABI_VERSION = 81;
 
 	public static final int E_SMALL = -2;
 	public static final int E_NOT_FOUND = -3;
@@ -85,6 +85,7 @@ public final class Layout {
 
 	public static final int TILE_NONE = 0xFFFF;
 	public static final int ENTITY = 18;
+	public static final int PLANNED = 23;
 	public static final int SHAPE_BELT_LEFT = 1;
 	public static final int SHAPE_BELT_RIGHT = 2;
 	public static final int SHAPE_ENTRY = 3;
@@ -306,6 +307,7 @@ public final class Layout {
 	public static final byte EV_GHOST_REMOVED = 61;
 	public static final byte EV_DECONSTRUCT_MARKED = 62;
 	public static final byte EV_ROBOT_LOST = 63;
+	public static final byte EV_PLANS_CHANGED = 64;
 	public static final byte EV_SIGNAL_CHANGED = 70;
 	public static final byte EV_TRAIN_ARRIVED = 71;
 	public static final byte EV_TRAIN_DEPARTED = 72;
@@ -380,6 +382,7 @@ public final class Layout {
 	public static final byte AC_SET_COMBINATOR = 43;
 	public static final byte AC_SET_DEVICE = 44;
 	public static final byte AC_SET_FILTERING = 45;
+	public static final byte AC_COPY_SETTINGS = 46;
 	public static final byte AC_SET_PUMP_FILTER = 50;
 	public static final byte AC_FLUSH = 51;
 	public static final int ANY_BOX = 255;
@@ -499,6 +502,8 @@ public final class Layout {
 	public static final int PF_TURNS = 16;
 	/** It belongs in the supply area of a pole: it takes electricity or gives some. */
 	public static final int PF_WIRED = 32;
+	/** Track that stands on pillars. */
+	public static final int PF_HIGH = 64;
 
 	public static final int IF_FUEL = 1;
 	public static final int IF_MODULE = 2;

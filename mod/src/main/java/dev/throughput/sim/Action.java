@@ -275,6 +275,11 @@ public record Action(byte kind, byte[] payload) {
 		return toggle(Layout.AC_SET_FILTERING, entity, on);
 	}
 
+	/** Gives one what is set on another, as far as it goes over. */
+	public static Action copySettings(int from, int to) {
+		return settings(Layout.AC_COPY_SETTINGS, from, o -> o.i32(to));
+	}
+
 	// ---- fluids ----
 
 	/** A fluid of -1 lets any through. */

@@ -253,21 +253,21 @@ impl World {
         });
         for (e, class, way) in cliffs.chain(rocks).chain(trees) {
             // Somebody may have built here over the rim of the next chunk.
-            if self.placeable(&e, EntityId::NONE).is_ok() {
+            if self.placeable(&e, &[]).is_ok() {
                 let id = self.place_unlinked(e, class, self.protos.entities[e.proto.idx()].solid);
                 if way > 0 {
                     self.cliffs.insert(id, way);
                 }
-                self.site_built(&e);
+                self.site_built(EntityId::NONE, &e);
             }
         }
         self.combat.groves.remove(&(s.0, (cx, cy)));
         self.survey(s, cx, cy);
         for n in nests {
             // Where there is no room for one, there is none. Like those that creatures add, nobody built them.
-            if self.placeable(&n, EntityId::NONE).is_ok() {
+            if self.placeable(&n, &[]).is_ok() {
                 self.raise(n);
-                self.site_built(&n);
+                self.site_built(EntityId::NONE, &n);
             }
         }
         self.events.push(Event::TilesChanged { surface: s, cx, cy });
