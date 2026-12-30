@@ -3,6 +3,10 @@
 **Status: being talked through. Nothing of it is built, and nothing is to be begun before the owner says so (2026-12-30).** The owner's answers below stand above the first table and above Claude's thoughts.
 "Alpha" is the code name; in the game the mode is called "minetorio". The owner's words come first and in full. What is Claude's is marked so and decides nothing.
 
+## Two names, the owner's word
+
+**Tile** is a square of Factorio's grid, **Block** is one of Minecraft's. Both are written with a capital letter, everywhere and always. One Tile is 2 x 2 Blocks, and 2 Blocks high.
+
 ## The owner's points
 
 "Plan" is plan of record: the owner said that everything is, unless they made clear that it is open. "Open" is what they put as a question or a guess.
@@ -123,18 +127,34 @@ They stand above everything that Claude wrote further up. Where the two differ, 
 - **Cliff explosives stay late.** Calcite from Minecraft (B1) is not enough: their research needs Vulcanus' science pack and that of space. Until then one digs. Elevated rails need the production pack, so trains change levels late as well.
 - **Armour in between**: Factorio has light, heavy, modular, power, power 2 and mech armour. Only light and power have a partner so far.
 
+## The owner's second answers (30 December 2026)
+
+| # | Answer | |
+|---|---|---|
+| C1 | B3 was read rightly: landfill never costs more than one a Tile, however deep, and less by the share that is filled already | confirmed |
+| C2 | The one level is the median, reckoned from the land that the world generation makes, **without mountain ranges and ocean floors** | decided |
+| C3 | Lower factories without robots are fine for now. "Potentially we need to look into this a bit more" | decided for now |
+| C4 | Robots climb in the picture only; it takes no time | confirmed |
+| C5 | Trains change levels late, with elevated rails | confirmed |
+| C6 | **Vulcanus and the Nether are totally different places** | decided |
+| C7 | Factories stand on every second Block of height only, counted from the one level | decided |
+| C8 | The other modes stay for now. "minetorio" is probably the only one for 1.0 | decided |
+| C9 | Only items go through portals, no belts and no trains | decided |
+| C10 | Explosions, creepers', shells' and nuclear, break machines and leave holes | decided |
+| C11 | Death: one's things stay in a body, as in Factorio | decided |
+| C12 | The bag is forgiving: about 50 % more slots than in Factorio, with every armour | decided |
+| C13 | Against biters diamond equals power armour and netherite equals power armour MK2 (B11 is overtaken for netherite). Against Minecraft's mobs both are what they are in Minecraft | decided |
+| C14 | Enchantments add to it in proportion, as in Minecraft, against the attacks of both games | decided |
+| C15 | Factorio's armour takes modules as in Factorio; Minecraft's takes none | decided |
+| C16 | Veins underground: by pickaxe only | decided |
+| C17 | Oceans are Minecraft's in everything but frequency, size and shape, which are Factorio's | decided |
+
 ## Still open
 
-1. **Is Vulcanus the Nether?** Or is the Nether Minecraft's own, and portals work on Vulcanus too? If it is one place, an obsidian portal leads there without a rocket, long before Factorio allows it.
-2. **Levels an odd number of blocks apart.** A ramp climbs two blocks. Either factories stand only on every second block, counted from the one level, or there is a gentler ramp for one block as well.
-3. Is "minetorio" the only mode? What becomes of the flat world and of factories in ordinary Minecraft worlds?
-4. Goods through a portal: by hand only, or belts and trains too?
-5. What explosions do: may creepers, shells and nuclear bombs break machines and dig holes into the land?
-6. Death: do one's things lie on the ground as in Minecraft, or stay in a body as in Factorio?
-7. The player's bag: is it ever overloaded, and how many rows does it have?
-8. Heavy, modular, power 2 and mech armour against Minecraft's; which armour takes modules?
-9. Veins underground: by pickaxe only, or may drills work them?
-10. Oceans in Factorio's shapes or in Minecraft's?
+1. **Where do Nether portals work?** B16 says "on vulcanus", C6 says that the two have nothing to do with each other. Was Nauvis meant? And do portals work on the other planets?
+2. Factorio's armour is one piece, Minecraft's four. Does it take the place of all four? Can it be enchanted (C14)?
+3. Heavy, modular and mech armour have no partner. Proposal: they protect by Factorio's own numbers against biters, and against Minecraft's mobs in the same order between and above iron, diamond and netherite.
+4. Robots for lower factories (C3), later.
 
 ## The owner's words, in full
 
@@ -143,3 +163,7 @@ They stand above everything that Claude wrote further up. Where the two differ, 
 ### Second message, the answers
 
 > OK going to answer your questions, let me know what is still open once I have. Minecraft calcite should behave just as factorio calcite - I've got a big ol list of notes of stuff I want you to add/fix/change, I don't think I've mentioned this particular point already, but everything should use its minecraft icon everywhere unless it doesn't exist in miencrat, in which case we make our own in the minecraft style. Landfill costing 50 stone each - you misunderstand - placing landfill costs the same as if you were placing it in 2d, proportionally less the amount that is already filled in by minecraft blocks. We could simplify it a bit to save performance but that's the basic idea. On 64 everywhere, let's see and tack stacks of 64 but a chest or wagon is full when factorio's would be. This would require a "weight" value for each item (backend name btw, no user ever sees "weight" as its not in either game) that fills up according to what a factorio thing would carry. We just say "overloaded" when something is full of weight. I like your idea with roboports having to see the sky, let's do that, then have robots only fly in paths that allow them uninterrupted sky always above them - the idea being that they fly up and up out of a roboport until their path has sky for the whole route. Distance should be fine - see nether idea later. 7 minutes and beds are just for respawn on day length. The no monsters thing just applies to above ground at night. In caves and other dimensions there are still monsters. Biters don't attack villagers, they avoid them unless aggroed on the player or a turret or an artillery etc. On health bar - all attacks from both games take proportionally the exact same amount of health and use the miencraft healthbar (with a more granular health value behind the scenes). Full Iron armour is the equivalent of the lowest tier factorio armour, full diamond the same as power armour and full netherite maybe the netherite->diamond ratio better than factorio power armour. Hunger exists and you just farm animals / wheat to get food as normal. Planet trees may suck up pollution. On the single height - theres just the unified Y level (remember this also: the Y level should be the mathematically modal/median? or whatever average results in you having to add/remove the least amount of ground) for landfill, ore, and lakes. machines can be placed at any level, including under another factory. The world is NOT flat, the idea is simply that the player should want to make it so. The nether idea is that you can use a minecraft nether network to travel faster, as in minecraft, on vulcanus. We need a good system for visualising where your nether portals enter and exit when youre in the end (perhaps a nauvis map overlay that shows where you are in the overworld). The end behaves as normal
+
+### Third message, the second answers
+
+> landfill understanding is correct, I think 'Tile' for factorio voxels/pixels and 'Block' for minecraft voxels should be the names of record, but capitalised for my benefit. Don't forget this. The one level should be the median, but only set from the mathematical median of the world gen (not including mountains ranges or ocean floors). Lower factories not having robots is fine for now. Potentially we need to look into this a bit more. Robot's climing should only be visual and take no extra time, correct. Agreed on trains changing levels coming late. Still open answers: 1. Vulcanus and the nether are totally different 2. every second block 3. the other modes stay for now but minetorio is probably going to be the only one for 1.0 4. only items through portals, no belts or trains 5. Yes 6. Stay in a body 7. Your bag should be forgiving, it has maybe 50% more slots at every armour tier than in factorio. 8. I'd actually say power armour is the equivalent of diamond in terms of defense from biters (normal for minecraft mobs) and netherite is the equivalent of power armour MK2 (normal for minecraft mobs). Enchantments increase protection proportionally on top of that for both modes, same as minecraft. Factorio amour takes modules just as in factorio, but minecraft armour does not. 9. Pickaxe only. 10. Minecraft's in everything but actual shape, factorios in frequency, size and shape.
