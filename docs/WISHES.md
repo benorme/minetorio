@@ -153,6 +153,12 @@ Written down only: "Please just add these and the previous comment to the list."
 | 110 | **Minecraft's trees in the flat world** in place of the original's, but they go on doing what those do: take up pollution, burn under flamethrowers and so on | not begun |
 | 111 | **What is broken by hand vanishes and seems to give nothing**, so no wood for poles | cause partly known: things go straight into the bag, and nothing is seen or heard of it. In a copy of the owner's world 12 logs were in the bag. It has to be seen: the thing drops and is picked up, or a line says what came in. Whether a belt always comes back is to be tested |
 
+## Alpha: the world mode "minetorio" (2026-12-30)
+
+| # | Wish | State |
+|---|---|---|
+| 112 | **The mode that everything is made for from now on**: a mostly normal Minecraft world whose land is gentler, with Factorio's patches, one level for ore and factory, landfill and cliff explosives that level land, ramps for belts, and both games melded. All 28 points, facts and open questions: **`docs/ALPHA.md`** | being talked through with the owner; nothing is begun |
+
 ## Found by us, not asked for by the owner
 
 Gaps against the original that the tester and the agents met. They come after the owner's own wishes.
