@@ -162,6 +162,7 @@ They stand above everything that Claude wrote further up. Where the two differ, 
 ## Still open
 
 Nothing that a plan for building would have to wait for. Robots in lower factories (D5) and portals on other planets (D1) may come up again.
+**The big features come with Alpha** (the owner, 30 December): saves as in Factorio, the research screen, armour, spidertron and weapons, and what the owner still sends before 3 January. See "The order" in `docs/WISHES.md`.
 Next: a plan for building, in steps, shown to the owner before anything is begun; not before 3 January 2027, when the week's usage is new.
 
 ## The owner's words, in full

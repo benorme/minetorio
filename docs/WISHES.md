@@ -3,6 +3,15 @@
 The owner's wishes, so that none is lost. A line leaves this file only when the owner has seen the thing in the game and is
 content with it; "built" is not enough. Whoever picks one up writes the branch behind it. Newest list: 2026-12-30.
 
+## The order, agreed with the owner on 30 December 2026
+
+Work begins again on Sunday 3 January 2027, when the week's usage is new.
+
+1. **The seventh demo (v7)**: what is built or half built for it, and **all bugs**, those from both lists and every one the owner sends before Sunday.
+2. Meanwhile the new looks are drawn in batches, for the owner's yes by number: furnace, assemblers, labs, belts, inserters, then the pictures of goods.
+3. **The plan for Alpha** is shown to the owner. It is built after their yes.
+4. **The big features belong to Alpha**, not to a version of their own: saves (133), the research screen (136), armour, spidertron and weapons (70 to 72), and any more that the owner sends before Sunday. The plan for Alpha covers them.
+
 ## First: statistics
 
 | # | Wish | State |
@@ -160,7 +169,7 @@ Written down only; nothing of it is begun. "Cause" is what was read in the code 
 | # | Wish | State |
 |---|---|---|
 | 113 | **The first furnace drawn anew**: firebricks, beige, with narrower gaps between them, and yellow paint running down the sides | not begun; with 106 and 107 |
-| 114 | **The assemblers drawn anew**: the lower part of a fat, very steep pyramid with its top cut off. "A square of 4x4 at the base (in minecraft blocks) and maybe 3.5x3.5 at the top, four blocks up". The top is full of open machinery and gears, more advanced with each generation. The sides are panels with big rivets, four to a side going up. First light grey, second a dark weathered blue, third a weathered light green with a little blue. **Five examples** | not begun. An assembler covers 3 x 3 Tiles, which is 6 x 6 Blocks, so 4 x 4 leaves a rim of one Block. Claude's reading: the same proportions at full size, 6 x 6 below, 5.25 x 5.25 above, 6 high |
+| 114 | **The assemblers drawn anew**: the lower part of a fat, very steep pyramid with its top cut off. "A square of 4x4 at the base (in minecraft blocks) and maybe 3.5x3.5 at the top, four blocks up". The top is full of open machinery and gears, more advanced with each generation. The sides are panels with big rivets, four to a side going up. First light grey, second a dark weathered blue, third a weathered light green with a little blue. **Five examples** | not begun. An assembler covers 3 x 3 Tiles, which is 6 x 6 Blocks, so 4 x 4 is too small. **Decided (30 December): the same proportions at full size, 6 x 6 Blocks below, 5.25 x 5.25 above, 6 high** |
 | 115 | **Poles**: one cannot tell when a new pole no longer reaches the ones before and around it. A blue cable shows it and goes when out of reach. The pole sticks to the last place in reach until one is a little further away, then goes where one points; the owner would take one Tile and asks for a view | not begun. Claude: one Tile, and a cable to every pole it would be joined to |
 | 116 | **Labs drawn anew**: a geodesic dome of blue glass like a greenhouse, dark at rest, glowing brightly at work, with a little door | not begun |
 | 117 | While a thing is about to be placed over water, the water right under its outline is not drawn; one sees through it | not begun |
@@ -172,14 +181,14 @@ Written down only; nothing of it is begun. "Cause" is what was read in the code 
 | 123 | One cannot type into the search of the menu for making by hand | cause not found yet. The field takes letters only after it was clicked |
 | 124 | A belt that joins another from the side leaves a gap | not begun; with 96 |
 | 125 | Making a thing by hand seems to make only the end result, not the parts in between, even if one has none. Factorio makes the parts | cause: the parts are made first and paid for, but the screen shows only the end result. The line of jobs has to show them. To be tried in the game |
-| 126 | The bag holds as much as Factorio's | not begun. For Alpha the owner's later word holds: about 50 % more (`docs/ALPHA.md`, C12) |
+| 126 | The bag holds as much as Factorio's | not begun. **Decided:** Factorio's size in the modes of today, about 50 % more in Alpha (`docs/ALPHA.md`, C12) |
 | 127 | **The line round what one points at follows the visible shape of the thing**, not a box round it | not begun; changes 37 |
-| 128 | **Belts stand on legs**, because their underside moves below them; lower than now, with air between belt and ground | not begun; changes 96 |
+| 128 | **Belts stand on legs**, because their underside moves below them; lower than now, with air between belt and ground | not begun; changes 96. **Decided:** legs, and a belt switched off by a wire stands still (130) |
 | 129 | The blue outline of a belt about to be placed does not bend where the belt will be a corner | not begun |
 | 130 | **The belt's surface sometimes stops moving.** It moves all the time | cause not looked for yet. A belt switched off by a wire stands still in Factorio too |
 | 131 | A right click on a chest with a belt in the hand places the belt instead of opening the chest. "Is this symptomatic of a wider issue?" | cause: yes, it is so with every machine, by a switch that waited for the owner's word (`Placing.MACHINES_OPEN`). Now: a click opens, crouching builds against it |
 | 132 | **A machine names the wrong reason.** An assembler for magazines said "Needs ingredients" with three magazines inside; in truth the arm that takes them out had no power. It should have said that the output is full | cause found: arms bring nothing more once enough finished goods lie inside, so it runs dry and says so (`State.java`). The core knows better (`crafter_is_backed_up`). An arm without power should be seen as well |
-| 133 | **Saves as in Factorio**: save at any time while playing, under a name; autosaves besides; leaving saves to the last save. "I need save scumming lol" | not begun. Claude: leaving also offers not to save, else a mishap overwrites the save one wanted to go back to |
+| 133 | **Saves as in Factorio**: save at any time while playing, under a name; autosaves besides; leaving saves to the last save. "I need save scumming lol" | not begun. **Decided:** there is also "leave without saving", else a mishap overwrites the save one wanted to go back to |
 | 134 | Bullets leave a gun barrel slanting downwards while the barrel stays level | not begun |
 | 135 | "Iron ore 253" and the like stand on the ore one points at, not in the middle of the screen | not begun; changes 53 |
 | 136 | **The research screen made anew**: a tree as in Factorio, good buttons, pictures, clear and complete | not begun; with 98 |
