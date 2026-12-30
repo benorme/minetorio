@@ -149,12 +149,20 @@ They stand above everything that Claude wrote further up. Where the two differ, 
 | C16 | Veins underground: by pickaxe only | decided |
 | C17 | Oceans are Minecraft's in everything but frequency, size and shape, which are Factorio's | decided |
 
+## The owner's third answers (30 December 2026)
+
+| # | Answer | |
+|---|---|---|
+| D1 | B16 meant Nauvis: the network of Nether portals makes travel faster **on Nauvis**. On other planets portals do not work, for now | decided |
+| D2 | Factorio's armour takes all four armour places | decided |
+| D3 | Only Minecraft's armour can be enchanted | decided |
+| D4 | Heavy, modular and mech armour keep Factorio's own values against biters. Against Minecraft's mobs heavy and modular lie between iron and diamond, mech above netherite | decided |
+| D5 | Robots for lower factories are left for later | decided |
+
 ## Still open
 
-1. **Where do Nether portals work?** B16 says "on vulcanus", C6 says that the two have nothing to do with each other. Was Nauvis meant? And do portals work on the other planets?
-2. Factorio's armour is one piece, Minecraft's four. Does it take the place of all four? Can it be enchanted (C14)?
-3. Heavy, modular and mech armour have no partner. Proposal: they protect by Factorio's own numbers against biters, and against Minecraft's mobs in the same order between and above iron, diamond and netherite.
-4. Robots for lower factories (C3), later.
+Nothing that a plan for building would have to wait for. Robots in lower factories (D5) and portals on other planets (D1) may come up again.
+Next: a plan for building, in steps, shown to the owner before anything is begun; not before 3 January 2027, when the week's usage is new.
 
 ## The owner's words, in full
 
@@ -167,3 +175,7 @@ They stand above everything that Claude wrote further up. Where the two differ, 
 ### Third message, the second answers
 
 > landfill understanding is correct, I think 'Tile' for factorio voxels/pixels and 'Block' for minecraft voxels should be the names of record, but capitalised for my benefit. Don't forget this. The one level should be the median, but only set from the mathematical median of the world gen (not including mountains ranges or ocean floors). Lower factories not having robots is fine for now. Potentially we need to look into this a bit more. Robot's climing should only be visual and take no extra time, correct. Agreed on trains changing levels coming late. Still open answers: 1. Vulcanus and the nether are totally different 2. every second block 3. the other modes stay for now but minetorio is probably going to be the only one for 1.0 4. only items through portals, no belts or trains 5. Yes 6. Stay in a body 7. Your bag should be forgiving, it has maybe 50% more slots at every armour tier than in factorio. 8. I'd actually say power armour is the equivalent of diamond in terms of defense from biters (normal for minecraft mobs) and netherite is the equivalent of power armour MK2 (normal for minecraft mobs). Enchantments increase protection proportionally on top of that for both modes, same as minecraft. Factorio amour takes modules just as in factorio, but minecraft armour does not. 9. Pickaxe only. 10. Minecraft's in everything but actual shape, factorios in frequency, size and shape.
+
+### Fourth message, the third answers
+
+> 1. I meant on nauvis, portals do not work on other planets. For now. 2. Agreed 3. Only minecraft's 4. Agreed. 5. yup
