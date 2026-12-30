@@ -1,7 +1,7 @@
 # What the owner asked for
 
 The owner's wishes, so that none is lost. A line leaves this file only when the owner has seen the thing in the game and is
-content with it; "built" is not enough. Whoever picks one up writes the branch behind it. Newest list: 2026-12-28.
+content with it; "built" is not enough. Whoever picks one up writes the branch behind it. Newest list: 2026-12-30.
 
 ## First: statistics
 
@@ -20,7 +20,7 @@ The owner on the graphs: drawn at the screen's full real resolution, not in bloc
 | 4 | Ore fields in the worlds Minecraft makes | **in the main version since 2026-12-28**, waits for the owner to try it |
 | 5 | A flat factory world with a generator of our own that comes out like the original's: density, size, content, spacing and shape of ore, water, forests, cliffs, nests | **in the main version since 2026-12-28 and in the fourth demo**, waits for the owner to try it. Known: the red desert is too orange, the drawing of ore repeats where it lies thin, fewer lakes than the original and more copper and oil 600 to 1,000 tiles out. Decided by the owner on 2026-12-28: **no message about ore**; one finds it with eyes and map, and the starting ore lies where the original puts it (measured over many maps, being made the same) |
 | 6 | **Map mode** (large, later): the whole factory from above, as in the original. Place, remove and rotate from the map, blueprints, open the inventories of machines from afar, what an ore field still holds when one points at it, and everything else that map does | **the first part is in the main version since 2026-12-29**: the factory from above, what a machine makes and whether it runs, what an ore field holds. Being built: seen from close, trains and stops. Building, blueprints and opening machines from the map come later |
-| 7 | **Get into trains**, with a proper cockpit view | the cab is drawn (770, waits for a yes); a first seat with the view out of it is being tested (`land/cockpit`). Driving by hand: the original is measured first |
+| 7 | **Get into trains**, with a proper cockpit view | the cab is drawn (770, waits for a yes); a first seat with the view out of it is being tested (`land/cockpit`). Driving by hand: the original is measured first. The cab has the owner's yes (29 December); driving is built (`land/driving`), to be joined |
 | 8 | Everything is tested from the basics against the real game: one machine in and out, two onto a belt, items a minute, for every item there is | in the main version and in every check: 201 of 278 scenes agree (one machine 56 of 70, onto a belt 8 of 9, belts 27 of 30, arms 79 of 125, pumps 0 of 5, trains 31 of 39). 43 of 115 kinds stand in a scene. Next: refinery, chemical plant, long pipes, generators |
 
 ## Polish
@@ -78,23 +78,23 @@ effects), **D** (the roboport, waits for a yes to drawings), **E** (trains, toge
 | 34 | Removing a pole does not always remove all its cables | **in the main version since 2026-12-29**: cables go with their pole |
 | 35 | A new pole often gets only one cable, not one to each pole in reach. Check what the original does | **in the main version since 2026-12-29**: the cables of 7,350 new and 2,660 removed poles are those of the original |
 | 36 | One reaches **1.5 times as far** when placing | **in the main version since 2026-12-29**. Waits for the owner to try it |
-| 37 | The box round what one points at is more subtle, half transparent | **in the main version since 2026-12-29**. Waits for the owner to try it |
+| 37 | The box round what one points at is more subtle, half transparent | **in the main version since 2026-12-29**. Waits for the owner to try it. **Changed by 127**: the line follows the shape of the thing |
 | 38 | **F on a belt picks up what lies on it, also while walking along.** F is the owner's key for picking a block as well | **in the main version since 2026-12-29**: a tap picks, holding the key gathers what lies within one tile, as measured in the original |
 | 39 | Pointing at an inserter shows its direction, in the way of 42 | **in the main version since 2026-12-29**. Waits for the owner to try it |
 | 40 | The inserter one is about to place has its arm the way the arrow points | **in the main version since 2026-12-29**. Waits for the owner to try it |
 | 41 | An inserter at rest hangs over the side it takes from | **in the main version since 2026-12-29**, with 40: the inserter shown before it is placed had its arm turned aside |
 | 42 | Placing an inserter: **a line across, one tile away, where it takes from, and the arrow one tile away, where it puts down**, not an arrow at the inserter's own front | **in the main version since 2026-12-29**. Waits for the owner to try it |
-| 43 | **The small lamps on assemblers go red when nothing is made**, and so on every machine that can have it | built (`land/lamps`): green, red, dark without power (744), amber when goods cannot leave (745). **Needs the owner's yes** to 744, 745, 746 |
+| 43 | **The small lamps on assemblers go red when nothing is made**, and so on every machine that can have it | built, and the drawings 744 to 746 have the owner's yes (29 December). Comes with the seventh demo |
 | 44 | Placing an underground belt outlines the part under the ground in blue on the surface; the outline goes when the other end is too far | **in the main version since 2026-12-29**. Waits for the owner to try it |
 | 45 | **Steam from steam engines is far too small: massive and billowing.** Boiler smoke is better, but denser and a bit larger. Both last longer as they rise | **in the main version since 2026-12-29**: as massive as in the film, for 0.1 to 0.2 ms a picture at the densest hall. Waits for the owner to see it |
 | 46 | **The roboport drawn anew**: antennas in the present manner, but a round tower that bulges in the middle and is thicker at the ground than at the top; one large round opening at the top through which robots fly in and out; the antennas near the top, where they look good; robots charge hovering over small spikes with wire wound round them, and electricity arcs across to them | **in the main version since 2026-12-29**: drawing 765, approved on 2026-12-29. Waits for the owner to see it in the game |
 | 47 | More movement of robots in and round roboports | **in the main version since 2026-12-29** with 46: queueing, charging with arcs, sinking in, rising out |
 | 48 | **Laying track as in the original**: place the first piece, then the unplaced track grows after the player in blue, with curves where one goes left or right | **in the main version since 2026-12-29**, with branches from the middle of a line and whole bends. The tester plays it. Waits for the owner to try it |
 | 49 | Track can be placed inside other track | **in the main version since 2026-12-29**: 99.5 % of two million pairs of pieces as in the original |
-| 50 | **Wagons fill up visibly** with the very goods that are in them | built (`land/wagon-loads`). Drawn anew because a full wagon looked like an empty one from the ground: 800, with 801 (smoke as hard as the engine works) and 802 (the cab). **Needs the owner's yes** |
-| 51 | Pumps attach to the wagon itself when they fill or empty it, with a small animation | drawn and filmed: 771. **Needs the owner's yes** |
+| 50 | **Wagons fill up visibly** with the very goods that are in them | built (`land/wagon-loads`); drawing 800 has the owner's yes (29 December). To be joined for the seventh demo |
+| 51 | Pumps attach to the wagon itself when they fill or empty it, with a small animation | the hose is drawn anew as 803 and has the owner's yes (29 December). Being built (`land/engine-smoke`) |
 | 52 | Locomotives and wagons cannot be taken away, and one walks through them | **in the main version since 2026-12-29**: one stands on trains, and a wagon is taken away with what is in it, proven with the original's rules. The same for a locomotive is still to be seen |
-| 53 | Standing over an ore field, a line of text by the crosshair says which ore it is | **in the main version since 2026-12-29**. Waits for the owner to try it |
+| 53 | Standing over an ore field, a line of text by the crosshair says which ore it is | **in the main version since 2026-12-29**. Waits for the owner to try it. **Changed by 135**: the line belongs on the ore, not in the middle of the screen |
 | 54 | **The burner drill in a new world does not seem to work at the original's speed**, nor does the bar in its menu | **in the main version since 2026-12-29** as far as the drill and its speed go. **Cause found**: new creative worlds began with the bonuses of the owner's factory. The bar in the menu moves with the machine since the 29th |
 | 55 | Production figures are kept for ever, also after leaving the save | **proven** in the game: leaving, ending the game, a killed game (only what came after the last save is gone, five minutes at most), a game killed in the middle of saving. Left: the same with a copy of the owner's factory |
 | 56 | **The view stutters while one turns**: it stops at intervals | **measured on a quiet Mac**, three times each, turning in the owner's factory: 120 pictures a second with the edge smoothing of Distant Horizons off, 105 to 107 with it on, when the view also stands still for one picture some 14 times a second. Ours takes 0.15 to 0.45 ms of 9. Whether that was the stutter, only the owner can say |
@@ -140,9 +140,9 @@ Written down only: "Please just add these and the previous comment to the list."
 | 93 | Breaking a belt takes much longer than in Factorio (there a tenth of a second at mining speed 1), and **the belt does not seem to come back** | not begun; see 111 |
 | 94 | Burner inserters do not seem to feed themselves with coal as in Factorio | not begun; the core is meant to do it (`docs/DESIGN.md` §8, "Fuel"), so first find out why not here |
 | 95 | Burner drills and the like do not show how much of a piece of fuel is used up | not begun |
-| 96 | **Belts look different**: flat on the ground without legs, so not so tall; with sides, because goods of a belt that runs into the side of another clip through that side; visible rollers, over and under which the belt runs, a single belt being a whole loop that grows with each belt added. Arrows: slightly dark yellow for the slowest, slightly dark red for the second, slightly dark light blue for the third, slightly dark green for the fastest. The colours are the owner's own word | not begun; replaces the belts approved before; drawn first, needs the owner's yes by number |
+| 96 | **Belts look different**: flat on the ground without legs, so not so tall; with sides, because goods of a belt that runs into the side of another clip through that side; visible rollers, over and under which the belt runs, a single belt being a whole loop that grows with each belt added. Arrows: slightly dark yellow for the slowest, slightly dark red for the second, slightly dark light blue for the third, slightly dark green for the fastest. The colours are the owner's own word | not begun; replaces the belts approved before; drawn first, needs the owner's yes by number. **Changed by 128**: with legs after all |
 | 97 | **Making by hand is always open**, as a menu beside the inventory, and the inventory does not move for it | not begun |
-| 98 | The research screen could not be opened. It is on Y and only opens while no other window does; nothing in the game says so. Whether Y failed is not known | not begun; at the least it has to be easy to find, from the inventory too |
+| 98 | The research screen could not be opened. It is on Y and only opens while no other window does; nothing in the game says so. Whether Y failed is not known | not begun; at the least it has to be easy to find, from the inventory too. The screen itself: 136 |
 | 103 | The picture of the electronic circuit is green | not begun; with 92 |
 | 104 | Where the ingredients of a thing are listed, the raw materials for all of it are listed too | not begun |
 | 105 | **Inserters redesigned from the ground up**, slightly smaller. Burner inserter black or dark grey, the normal one dark yellow, fast darkish light blue, long darkish red, bulk darkish green, stack inserter dirty white. **At least five totally different designs** in these colours, at least one of them minimalist: "in terms of the thickeness of its arms and teh complexity of its shape only" | not begun; drawn first, needs the owner's yes by number. The colours are the owner's own word. Arms approved before this are not built any more until the choice is made |
@@ -153,11 +153,42 @@ Written down only: "Please just add these and the previous comment to the list."
 | 110 | **Minecraft's trees in the flat world** in place of the original's, but they go on doing what those do: take up pollution, burn under flamethrowers and so on | not begun |
 | 111 | **What is broken by hand vanishes and seems to give nothing**, so no wood for poles | cause partly known: things go straight into the bag, and nothing is seen or heard of it. In a copy of the owner's world 12 logs were in the bag. It has to be seen: the thing drops and is picked up, or a line says what came in. Whether a belt always comes back is to be tested |
 
+## The owner's list of 30 December 2026
+
+Written down only; nothing of it is begun. "Cause" is what was read in the code that day, not yet tried in the game. Every new look needs the owner's yes by number.
+
+| # | Wish | State |
+|---|---|---|
+| 113 | **The first furnace drawn anew**: firebricks, beige, with narrower gaps between them, and yellow paint running down the sides | not begun; with 106 and 107 |
+| 114 | **The assemblers drawn anew**: the lower part of a fat, very steep pyramid with its top cut off. "A square of 4x4 at the base (in minecraft blocks) and maybe 3.5x3.5 at the top, four blocks up". The top is full of open machinery and gears, more advanced with each generation. The sides are panels with big rivets, four to a side going up. First light grey, second a dark weathered blue, third a weathered light green with a little blue. **Five examples** | not begun. An assembler covers 3 x 3 Tiles, which is 6 x 6 Blocks, so 4 x 4 leaves a rim of one Block. Claude's reading: the same proportions at full size, 6 x 6 below, 5.25 x 5.25 above, 6 high |
+| 115 | **Poles**: one cannot tell when a new pole no longer reaches the ones before and around it. A blue cable shows it and goes when out of reach. The pole sticks to the last place in reach until one is a little further away, then goes where one points; the owner would take one Tile and asks for a view | not begun. Claude: one Tile, and a cable to every pole it would be joined to |
+| 116 | **Labs drawn anew**: a geodesic dome of blue glass like a greenhouse, dark at rest, glowing brightly at work, with a little door | not begun |
+| 117 | While a thing is about to be placed over water, the water right under its outline is not drawn; one sees through it | not begun |
+| 118 | **Offshore pumps** can be placed on land, and do not snap to the places marked green beside water | not begun |
+| 119 | The pipe is not a full circle: its underside is cut off | not begun |
+| 120 | **All pipe connections look the same**, are as wide as the pipes one lays, easy to see and "tastefully distinctive". On many buildings they are narrower and hard to find | not begun |
+| 121 | **The mod runs on Windows** | the core and the mod pass their tests on Windows at GitHub, but the jar of the sixth demo holds the core for Macs with Apple's chips only. One jar with all of them is to be made, and tried on a real Windows computer |
+| 122 | **Science packs are conical flasks** with a clear coloured liquid; the automation pack is red | not begun; with 92 |
+| 123 | One cannot type into the search of the menu for making by hand | cause not found yet. The field takes letters only after it was clicked |
+| 124 | A belt that joins another from the side leaves a gap | not begun; with 96 |
+| 125 | Making a thing by hand seems to make only the end result, not the parts in between, even if one has none. Factorio makes the parts | cause: the parts are made first and paid for, but the screen shows only the end result. The line of jobs has to show them. To be tried in the game |
+| 126 | The bag holds as much as Factorio's | not begun. For Alpha the owner's later word holds: about 50 % more (`docs/ALPHA.md`, C12) |
+| 127 | **The line round what one points at follows the visible shape of the thing**, not a box round it | not begun; changes 37 |
+| 128 | **Belts stand on legs**, because their underside moves below them; lower than now, with air between belt and ground | not begun; changes 96 |
+| 129 | The blue outline of a belt about to be placed does not bend where the belt will be a corner | not begun |
+| 130 | **The belt's surface sometimes stops moving.** It moves all the time | cause not looked for yet. A belt switched off by a wire stands still in Factorio too |
+| 131 | A right click on a chest with a belt in the hand places the belt instead of opening the chest. "Is this symptomatic of a wider issue?" | cause: yes, it is so with every machine, by a switch that waited for the owner's word (`Placing.MACHINES_OPEN`). Now: a click opens, crouching builds against it |
+| 132 | **A machine names the wrong reason.** An assembler for magazines said "Needs ingredients" with three magazines inside; in truth the arm that takes them out had no power. It should have said that the output is full | cause found: arms bring nothing more once enough finished goods lie inside, so it runs dry and says so (`State.java`). The core knows better (`crafter_is_backed_up`). An arm without power should be seen as well |
+| 133 | **Saves as in Factorio**: save at any time while playing, under a name; autosaves besides; leaving saves to the last save. "I need save scumming lol" | not begun. Claude: leaving also offers not to save, else a mishap overwrites the save one wanted to go back to |
+| 134 | Bullets leave a gun barrel slanting downwards while the barrel stays level | not begun |
+| 135 | "Iron ore 253" and the like stand on the ore one points at, not in the middle of the screen | not begun; changes 53 |
+| 136 | **The research screen made anew**: a tree as in Factorio, good buttons, pictures, clear and complete | not begun; with 98 |
+
 ## Alpha: the world mode "minetorio" (2026-12-30)
 
 | # | Wish | State |
 |---|---|---|
-| 112 | **The mode that everything is made for from now on**: a mostly normal Minecraft world whose land is gentler, with Factorio's patches, one level for ore and factory, landfill and cliff explosives that level land, ramps for belts, and both games melded. All 28 points, facts and open questions: **`docs/ALPHA.md`** | being talked through with the owner; nothing is begun |
+| 112 | **The mode that everything is made for from now on**: a mostly normal Minecraft world whose land is gentler, with Factorio's patches, one level for ore and factory, landfill and cliff explosives that level land, ramps for belts, and both games melded. All 28 points, facts and open questions: **`docs/ALPHA.md`** | the rules are settled (30 December); next is a plan for building, shown to the owner first |
 
 ## Found by us, not asked for by the owner
 
