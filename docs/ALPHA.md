@@ -1,6 +1,6 @@
 # Alpha: the world mode "minetorio"
 
-**Status: being talked through. Nothing of it is built, and nothing is to be begun before the owner says so (2026-12-30).**
+**Status: being talked through. Nothing of it is built, and nothing is to be begun before the owner says so (2026-12-30).** The owner's answers below stand above the first table and above Claude's thoughts.
 "Alpha" is the code name; in the game the mode is called "minetorio". The owner's words come first and in full. What is Claude's is marked so and decides nothing.
 
 ## The owner's points
@@ -51,7 +51,7 @@ Read from the original's data and from our own code, 2026-12-30.
 - **A day on Nauvis** is 7 minutes, Minecraft's 20. **Health** is 250 there, 20 here.
 - **Heights today**: in ordinary worlds every level that is built on is a flat map of its own, and the maps know nothing of each other. No belt, wire or pipe goes from one to another.
 
-## What Claude thinks
+## What Claude thought first (before the answers; 1, 2, 5 and 6 are overtaken)
 
 1. **One map, and every spot has one height.** The owner's ramp is an ordinary belt "to the game's mind". That works if the core keeps one flat map and height is only a mark on each tile, not a second map. Then ramps,
    robots, power and trains cost nothing and behave as in Factorio to the tick. What it rules out: one machine above another, so also a factory in a cave under the factory. That is A18's own wish.
@@ -89,17 +89,57 @@ Read from the original's data and from our own code, 2026-12-30.
 | Death | a body with one's things | things lie on the ground | one of them |
 | Map | radar, chart | maps in the hand | ours; it shows heights |
 
-## Open, for the owner
+## The owner's answers (30 December 2026)
 
-1. One map with one height for every spot, as in 1 above? It decides how everything else is built.
-2. Stacks shown as Minecraft's but counted as Factorio's, or 64 everywhere with the effects above?
-3. Robots: must see the sky, or really be steered round buildings?
-4. Landfill in deep water: one a tile, or by volume?
-5. Caves and dungeons: monsters there or none anywhere?
-6. Day of 7 or of 20 minutes? Hunger or none? Nether and End or not?
-7. Is "minetorio" the only mode? What becomes of the flat world and of factories in ordinary Minecraft worlds?
-8. Patches as often as in Factorio although one walks three times as long, or a faster way to walk?
+They stand above everything that Claude wrote further up. Where the two differ, the answer holds.
+
+| # | Answer | |
+|---|---|---|
+| B1 | Minecraft's calcite is Factorio's calcite, in everything | decided |
+| B2 | Everything shows its Minecraft picture everywhere. Only what Minecraft does not have gets one of ours, in Minecraft's style (wish 92) | decided |
+| B3 | Landfill costs what it costs in Factorio's flat world, **less the share that blocks fill already**. "We could simplify it a bit to save performance but that's the basic idea" | decided. Read as: never more than one a tile, however deep; a tile half filled costs half |
+| B4 | One sees and takes stacks of 64. A chest or wagon is full when Factorio's would be. Behind it every item has a "weight", a word no player ever sees. When it is full the game says **"overloaded"** | decided |
+| B5 | Roboports must see the sky. **Robots only fly where the sky is open above them all the way**: they rise from the roboport until their whole path has it | decided |
+| B6 | Distances are fine, because of the Nether (B16) | decided |
+| B7 | A day is 7 minutes. Beds only set where one comes back to life | decided |
+| B8 | No monsters above ground at night. In caves and in other dimensions there are monsters | decided |
+| B9 | Biters do not attack villagers and keep away from them, unless they are roused by the player, a turret, artillery and so on | decided |
+| B10 | One health bar, Minecraft's, with a finer value behind it. Every attack of either game takes exactly the share of health that it takes in its own | decided: 12.5 of Factorio's points are one of Minecraft's |
+| B11 | Full iron armour equals Factorio's lowest armour, full diamond equals power armour, full netherite is better than power armour by as much as it is better than diamond | decided ("maybe" for netherite) |
+| B12 | Hunger exists; one farms animals and wheat as usual | decided |
+| B13 | Planted trees may take up pollution | decided |
+| B14 | **The one level is that of landfill, ore and lakes.** It is the average height that makes one add and remove the least ground | decided. That average is the **median** |
+| B15 | **Machines can stand on any level, also under another factory.** "The world is NOT flat, the idea is simply that the player should want to make it so." So A15 is a yes, and Claude's "one map with one height for every spot" is off | decided |
+| B16 | A network of Nether portals makes travel faster, "as in minecraft, on vulcanus". One must be able to see where portals come in and go out, perhaps with the map of Nauvis laid over it, showing where one is in the overworld | decided; what it says about Vulcanus is open, see 1 below |
+| B17 | The End behaves as normal | decided |
+
+## What follows from the answers (Claude)
+
+- **Levels.** Every level is a flat map of its own, as today in ordinary worlds, and gets links to others: ramps, elevated rails, wires. Within a level all is Factorio's to the tick. Pollution, biters, research and robots belong to the planet, not to a level.
+  Proposal: arms, beacons and the reach of a pole work on their own level only; wires, and pipes on ramps like belts, go between levels.
+- **A lower factory has no robots**, since it does not see the sky (B5). It is also dark, so monsters appear there unless it is lit (B8).
+- **Robots' climbing takes no time in the core**, only in the picture. Otherwise every flight would differ from Factorio's. The height is that of the highest thing on the straight line, looked up once a flight.
+- **Weight is counted in Factorio's slots**: each kind of item fills slots of its own, as there. Else a chest with many kinds would hold more than in Factorio. Limits on chests and filters in wagons of imported saves go on working.
+- **Cliff explosives stay late.** Calcite from Minecraft (B1) is not enough: their research needs Vulcanus' science pack and that of space. Until then one digs. Elevated rails need the production pack, so trains change levels late as well.
+- **Armour in between**: Factorio has light, heavy, modular, power, power 2 and mech armour. Only light and power have a partner so far.
+
+## Still open
+
+1. **Is Vulcanus the Nether?** Or is the Nether Minecraft's own, and portals work on Vulcanus too? If it is one place, an obsidian portal leads there without a rocket, long before Factorio allows it.
+2. **Levels an odd number of blocks apart.** A ramp climbs two blocks. Either factories stand only on every second block, counted from the one level, or there is a gentler ramp for one block as well.
+3. Is "minetorio" the only mode? What becomes of the flat world and of factories in ordinary Minecraft worlds?
+4. Goods through a portal: by hand only, or belts and trains too?
+5. What explosions do: may creepers, shells and nuclear bombs break machines and dig holes into the land?
+6. Death: do one's things lie on the ground as in Minecraft, or stay in a body as in Factorio?
+7. The player's bag: is it ever overloaded, and how many rows does it have?
+8. Heavy, modular, power 2 and mech armour against Minecraft's; which armour takes modules?
+9. Veins underground: by pickaxe only, or may drills work them?
+10. Oceans in Factorio's shapes or in Minecraft's?
 
 ## The owner's words, in full
 
 > MAJOR - please make sure every point here is recorded. Don't start implementing now as we are still low on usage, but I'd like to brainstorm this a bit with you. Most of what I'm about to say is plan of record unless I make it clear it's up for discussion. I'm thinking about have a new world creation mode just called "minetorio" where the idea is that its our default (or only) game mode that we make stuff for. You should still be able to open factorio worlds though. I think the idea is that it's a mostly normal minecraft world for nauvis (full underground, villages, dungeons, strongholds, underground cities, deepslate, same ore mechanics, etc) but have factorio patches of ore and stuff in the factorio frequency, as we do in the current factorio in a minecraft world preset. The difference is the terrain gen and height levels of the minecraft world. I am sort of wedded to the idea that the factory should exist on a single Y level and you have to clear out the land/ infill valleys etc to allow this. The current plan I have is that all ore also exists on the same level and you just belt it around to your factory. I think we should do this with landfill - when you place landfill it does the thing where it fills in area and gets used up accordingly even if it's not over water - it just flattens everything up to the right level. This should use up a fraction of the landfill assuming a single landfill is a cube that occupies an up/down (what I'm calling Y) dimension in the same length as the z/x. So if you fill in something exactly half a landfill height it doesn't use up one (but obfuscates that you've lost a half a landfill and the next time you use a half it decreases by one or if you use a whole that gets tracked across). Also, landfill will always fill to the same height, that of the ore and your factory. In addition I think we use cliff explosives to level stuff to the exact same Y level too, but for stuff above that level. This is the way I thought of to deal with the fact that a player may accidentally not build their machines on the same Y level as the ore patches. This will only really work if our general terrain height is less volatile than in minecraft. I don't necessarily want massive plains but a few hillocks and valleys and streams etc are what we should have. Not just featureless flat. In addition, and only after a certain grace period from spawn, we should have small and very high mountain ranges to add some real features. I think we can keep biomes as they are mostly, but just scale them in line with what we're needing. Oceans should be present too, but potentially in the factorio shapes. Let me know what you think, because having machines able to be placed on a different Y level to ore should also probably be a requirement but I'm not sure. The other idea I had was to keep everything I just said the same (same ore Y level, same Y level for landfill, cliff explosive behaviour as mentioned, flatter landscape, etc) but in order to allow some machines to be placed at different Y levels, allow both rails and belts to have a way to travel up as well as down. For belts this would be I think a 1 across 1 high only permissible gradient that I think to the games mind should just be a regular belt placed facing in the same direction as another belt (no turns allowed going up, but we could have a perpendicular upwards/downwards belt feed into the side of the belt above/below it) and just behave normally but be displayed as a supported ramp. For trains we need elevated rails as the mechanism for moving trains between Y levels. The current philosophy for this major feature - let's codename it Alpha - is that we meld each game's features as much as possible without creating any new features or behaviours where possible (no new block for transport belts going up, no multi-layer satisfactory style factories, wood from minecraft trees is the same as factorio wood, landfill works on minecraft oceans etc). One issue I've come across is the differing stack sizes - I think we ought to standardise on one. The way I thought to do this was increase the inventory size of factorio trains and chests and the player to allow us to just use minecraft stack sizes everywhere. Let me know if there is some impact on production from using Minecraft stack sizes that I haven't thought about. Please also write out a list of stuff that is important to meld between the two. One that I thought of was making bots seamless across different levels, and blocked by buildings unless we leave a hole for them to route through. Stuff like biters should spawn naturally and in the same frequency as in factorio in an Alpha world. I guess factorio cars and tanks should be able to travel up and down blocks in the new version? Lakes should be on the universal Y level too? Animals and bees and stuff should not be attacked by biters either and I think mobs should not spawn at night. Other factorio planets should have similar terrain gen to nauvis, in that it's not perfectly flat, but stuff like Vulcanus would be cool to do stuff like single lone volcanoes instead of mountain ranges, the ice planet probably should be almost totally flat, etc. Let me know what you think of this any any ideas you have and anything I haven't thought of.
+
+### Second message, the answers
+
+> OK going to answer your questions, let me know what is still open once I have. Minecraft calcite should behave just as factorio calcite - I've got a big ol list of notes of stuff I want you to add/fix/change, I don't think I've mentioned this particular point already, but everything should use its minecraft icon everywhere unless it doesn't exist in miencrat, in which case we make our own in the minecraft style. Landfill costing 50 stone each - you misunderstand - placing landfill costs the same as if you were placing it in 2d, proportionally less the amount that is already filled in by minecraft blocks. We could simplify it a bit to save performance but that's the basic idea. On 64 everywhere, let's see and tack stacks of 64 but a chest or wagon is full when factorio's would be. This would require a "weight" value for each item (backend name btw, no user ever sees "weight" as its not in either game) that fills up according to what a factorio thing would carry. We just say "overloaded" when something is full of weight. I like your idea with roboports having to see the sky, let's do that, then have robots only fly in paths that allow them uninterrupted sky always above them - the idea being that they fly up and up out of a roboport until their path has sky for the whole route. Distance should be fine - see nether idea later. 7 minutes and beds are just for respawn on day length. The no monsters thing just applies to above ground at night. In caves and other dimensions there are still monsters. Biters don't attack villagers, they avoid them unless aggroed on the player or a turret or an artillery etc. On health bar - all attacks from both games take proportionally the exact same amount of health and use the miencraft healthbar (with a more granular health value behind the scenes). Full Iron armour is the equivalent of the lowest tier factorio armour, full diamond the same as power armour and full netherite maybe the netherite->diamond ratio better than factorio power armour. Hunger exists and you just farm animals / wheat to get food as normal. Planet trees may suck up pollution. On the single height - theres just the unified Y level (remember this also: the Y level should be the mathematically modal/median? or whatever average results in you having to add/remove the least amount of ground) for landfill, ore, and lakes. machines can be placed at any level, including under another factory. The world is NOT flat, the idea is simply that the player should want to make it so. The nether idea is that you can use a minecraft nether network to travel faster, as in minecraft, on vulcanus. We need a good system for visualising where your nether portals enter and exit when youre in the end (perhaps a nauvis map overlay that shows where you are in the overworld). The end behaves as normal
